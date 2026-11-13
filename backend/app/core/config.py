@@ -1,0 +1,109 @@
+import json
+from typing import List, Optional, Union
+from pydantic import field_validator
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    PROJECT_NAME: str = "EduFlow"
+    ENVIRONMENT: str = "development"
+    HOST: str = "0.0.0.0"
+    PORT: int = 8020
+    SECRET_KEY: str = "eduflow-super-secret-jwt-key-2026-secure-random-32chars"
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 1 day
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 14
+    DATABASE_URL: str = "sqlite+aiosqlite:///./eduflow.db"
+
+    # Razorpay Payment Gateway Settings
+    RAZORPAY_KEY_ID: str = "rzp_test_placeholder_key"
+    RAZORPAY_KEY_SECRET: str = "rzp_test_placeholder_secret"
+    RAZORPAY_WEBHOOK_SECRET: str = "rzp_test_placeholder_webhook"
+
+    # Multi-tenancy / domains
+    # Main portal lives on BASE_DOMAIN, each institution workspace on <slug>.BASE_DOMAIN
+    BASE_DOMAIN: Optional[str] = None
+    PUBLIC_SCHEME: Optional[str] = None
+    PUBLIC_PORT: Optional[str] = None
+    API_HOSTS: Union[List[str], str] = []
+
+    # Payments & seeding
+    PAYMENT_SIMULATION: Optional[bool] = None
+    SEED_DEMO_DATA: Optional[bool] = None
+
+    # Frontend & CORS
+    FRONTEND_URL: str = "http://localhost:5175"
+    CORS_ORIGINS: Union[List[str], str] = [
+        "http://localhost:5175",
+        "http://127.0.0.1:5175",
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "http://localhost:8080",
+    ]
+
+    @property
+    def payment_simulation_enabled(self) -> bool:
+        if self.PAYMENT_SIMULATION is not None:
+            return bool(self.PAYMENT_SIMULATION)
+        return self.ENVIRONMENT == "development"
+
+    @property
+    def seed_demo_enabled(self) -> bool:
+        if self.SEED_DEMO_DATA is not None:
+            return bool(self.SEED_DEMO_DATA)
+        return self.ENVIRONMENT == "development"
+
+    @property
+    def _dev(self) -> bool:
+        return self.ENVIRONMENT == "development"
+
+    @property
+    def base_domain(self) -> str:
+        raw = self.BASE_DOMAIN or ("localhost" if self._dev else "eduflow.logybyte.in")
+        return raw.strip().lower().strip(".")
+
+    @property
+    def public_scheme(self) -> str:
+        return self.PUBLIC_SCHEME or ("http" if self._dev else "https")
+
+    @property
+    def public_port(self) -> str:
+        if self.PUBLIC_PORT is not None:
+            return self.PUBLIC_PORT
+        return "5175" if self._dev and self.base_domain == "localhost" else ""
+
+    def tenant_url(self, slug: str) -> str:
+        port = f":{self.public_port}" if self.public_port else ""
+        return f"{self.public_scheme}://{slug}.{self.base_domain}{port}"
+
+    def main_url(self) -> str:
+        port = f":{self.public_port}" if self.public_port else ""
+        return f"{self.public_scheme}://{self.base_domain}{port}"
+
+    @field_validator("PAYMENT_SIMULATION", "SEED_DEMO_DATA", "BASE_DOMAIN", "PUBLIC_SCHEME", "PUBLIC_PORT", mode="before")
+    @classmethod
+    def empty_means_default(cls, v):
+        if isinstance(v, str) and v.strip() == "":
+            return None
+        return v
+
+    @field_validator("CORS_ORIGINS", "API_HOSTS", mode="before")
+    @classmethod
+    def parse_list_field(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            if v.startswith("[") and v.endswith("]"):
+                try:
+                    return json.loads(v)
+                except Exception:
+                    pass
+            return [i.strip() for i in v.split(",") if i.strip()]
+        return v
+
+    class Config:
+        env_file = ".env"
+        extra = "ignore"
+
+
+settings = Settings()

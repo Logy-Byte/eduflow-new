@@ -1,0 +1,217 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../core/api_service.dart';
+import '../core/constants.dart';
+import '../state/auth_provider.dart';
+
+class FeesScreen extends StatefulWidget {
+  const FeesScreen({super.key});
+
+  @override
+  State<FeesScreen> createState() => _FeesScreenState();
+}
+
+class _FeesScreenState extends State<FeesScreen> {
+  List<dynamic> _invoices = [];
+  Map<String, dynamic>? _summary;
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFees();
+  }
+
+  Future<void> _loadFees() async {
+    setState(() => _isLoading = true);
+    try {
+      final invRes = await ApiService().get('/fees/invoices');
+      final sumRes = await ApiService().get('/fees/summary');
+      setState(() {
+        _invoices = invRes is List ? invRes : [];
+        _summary = sumRes is Map<String, dynamic> ? sumRes : null;
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  void _showCollectPaymentDialog(dynamic inv) {
+    final amountCtrl = TextEditingController(text: '${inv['total_amount'] - inv['paid_amount']}');
+    String paymentMethod = 'upi';
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: Text('Collect Fee Payment - ${inv['invoice_number']}'),
+              content: SizedBox(
+                width: 380,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Student: ${inv['student_name']} (Roll: ${inv['roll_number']})'),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: amountCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Payment Amount (INR) *'),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: paymentMethod,
+                      decoration: const InputDecoration(labelText: 'Payment Mode'),
+                      items: const [
+                        DropdownMenuItem(value: 'upi', child: Text('UPI / QR Code')),
+                        DropdownMenuItem(value: 'cash', child: Text('Cash Counter')),
+                        DropdownMenuItem(value: 'card', child: Text('Debit / Credit Card')),
+                        DropdownMenuItem(value: 'netbanking', child: Text('Net Banking')),
+                      ],
+                      onChanged: (val) => setDialogState(() => paymentMethod = val ?? 'upi'),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
+                  onPressed: () async {
+                    final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                    if (amt <= 0) return;
+                    try {
+                      await ApiService().post('/fees/payments', {
+                        'invoice_id': inv['id'],
+                        'amount': amt,
+                        'payment_method': paymentMethod,
+                      });
+                      Navigator.pop(ctx);
+                      _loadFees();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Payment recorded & receipt issued!'), backgroundColor: Colors.green),
+                        );
+                      }
+                    } catch (e) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e')));
+                    }
+                  },
+                  child: const Text('Record Payment'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final canCollect = auth.hasPermission('fees.collect');
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Fee Structures, Challans & Payments', style: TextStyle(fontWeight: FontWeight.bold)),
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // KPI Overview
+                  if (_summary != null)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _summaryItem('Total Billed', '₹${_summary!['total_billed']}', Colors.black87),
+                            _summaryItem('Collected', '₹${_summary!['total_collected']}', Colors.green.shade700),
+                            _summaryItem('Pending Dues', '₹${_summary!['pending_amount']}', Colors.red.shade700),
+                            _summaryItem('Collection %', '${_summary!['collection_rate_percent']}%', AppConstants.primaryIndigo),
+                          ],
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 24),
+
+                  const Text('Student Fee Invoices', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+
+                  // Invoices List
+                  Expanded(
+                    child: _invoices.isEmpty
+                        ? const Center(child: Text('No fee invoices generated.'))
+                        : ListView.separated(
+                            itemCount: _invoices.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 8),
+                            itemBuilder: (context, i) {
+                              final inv = _invoices[i];
+                              final isPaid = inv['status'] == 'paid';
+                              return Card(
+                                child: ListTile(
+                                  leading: CircleAvatar(
+                                    backgroundColor: isPaid ? Colors.green.shade50 : Colors.amber.shade50,
+                                    child: Icon(
+                                      isPaid ? Icons.check_circle_outline : Icons.receipt_outlined,
+                                      color: isPaid ? Colors.green.shade700 : Colors.amber.shade800,
+                                    ),
+                                  ),
+                                  title: Text('${inv['title']} • ${inv['invoice_number']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  subtitle: Text('Student: ${inv['student_name']} • Total: ₹${inv['total_amount']} • Paid: ₹${inv['paid_amount']}'),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: isPaid ? Colors.green.shade50 : Colors.amber.shade50,
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                          (inv['status'] ?? 'unpaid').toUpperCase(),
+                                          style: TextStyle(
+                                            color: isPaid ? Colors.green.shade800 : Colors.amber.shade900,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ),
+                                      if (!isPaid && canCollect) ...[
+                                        const SizedBox(width: 8),
+                                        OutlinedButton(
+                                          onPressed: () => _showCollectPaymentDialog(inv),
+                                          child: const Text('Collect'),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _summaryItem(String label, String value, Color color) {
+    return Column(
+      children: [
+        Text(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+        const SizedBox(height: 4),
+        Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color)),
+      ],
+    );
+  }
+}

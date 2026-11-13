@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  eduflow-db:
+    image: postgres:15-alpine
+    container_name: eduflow-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: eduflow_user
+      POSTGRES_PASSWORD: eduflow_secure_password_2026
+      POSTGRES_DB: eduflow_prod
+    ports:
+      - "5434:5432"
+    volumes:
+      - eduflow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eduflow_user -d eduflow_prod"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  eduflow-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: eduflow-api
+    restart: always
+    depends_on:
+      eduflow-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://eduflow_user:eduflow_secure_password_2026@eduflow-db:5432/eduflow_prod
+      ENVIRONMENT: production
+      PORT: 8020
+      HOST: 0.0.0.0
+      SECRET_KEY: eduflow-enterprise-production-jwt-key-2026-very-secure
+      BASE_DOMAIN: eduflow.logybyte.in
+      PUBLIC_SCHEME: https
+      FRONTEND_URL: https://eduflow.logybyte.in
+      PAYMENT_SIMULATION: "false"
+      SEED_DEMO_DATA: "true"
+    ports:
+      - "8020:8020"
+
+volumes:
+  eduflow_pgdata:

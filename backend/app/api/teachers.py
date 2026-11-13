@@ -1,0 +1,121 @@
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.api.deps import get_current_user, require_permission
+from app.core.db import get_db
+from app.core.security import get_password_hash
+from app.models import Department, Role, TeacherProfile, User
+from app.schemas.schemas import TeacherCreate, TeacherOut
+
+router = APIRouter(prefix="/teachers", tags=["Teachers & Faculty"])
+
+
+@router.get("", response_model=List[TeacherOut])
+async def list_teachers(
+    department_id: Optional[int] = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    query = (
+        select(TeacherProfile)
+        .options(
+            selectinload(TeacherProfile.user),
+            selectinload(TeacherProfile.department),
+        )
+        .where(TeacherProfile.organization_id == user.organization_id)
+    )
+    if department_id:
+        query = query.where(TeacherProfile.department_id == department_id)
+
+    res = await db.execute(query.order_by(TeacherProfile.id))
+    profiles = res.scalars().all()
+
+    output = []
+    for p in profiles:
+        u = p.user
+        dept_name = p.department.name if p.department else None
+        output.append({
+            "id": p.id,
+            "user_id": p.user_id,
+            "full_name": u.full_name,
+            "email": u.email,
+            "phone": u.phone,
+            "department_id": p.department_id,
+            "department_name": dept_name,
+            "employee_code": p.employee_code,
+            "qualification": p.qualification,
+            "specialization": p.specialization,
+            "designation": p.designation,
+        })
+    return output
+
+
+@router.post("", response_model=TeacherOut)
+async def add_teacher(
+    data: TeacherCreate,
+    user: User = Depends(require_permission("teachers.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    role_res = await db.execute(
+        select(Role).where(Role.organization_id == user.organization_id, Role.key == "teacher")
+    )
+    teacher_role = role_res.scalar_one_or_none()
+    if not teacher_role:
+        raise HTTPException(status_code=400, detail="Teacher role not configured")
+
+    existing = await db.execute(
+        select(User).where(User.organization_id == user.organization_id, User.email == data.email.lower().strip())
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Email already exists in this institution")
+
+    new_user = User(
+        organization_id=user.organization_id,
+        campus_id=user.campus_id,
+        role_id=teacher_role.id,
+        email=data.email.lower().strip(),
+        hashed_password=get_password_hash(data.password or "teacher123"),
+        full_name=data.full_name,
+        phone=data.phone,
+        user_type="teacher",
+        is_active=True,
+    )
+    db.add(new_user)
+    await db.flush()
+
+    profile = TeacherProfile(
+        user_id=new_user.id,
+        organization_id=user.organization_id,
+        campus_id=user.campus_id,
+        department_id=data.department_id,
+        employee_code=data.employee_code or f"EMP-{new_user.id:03d}",
+        qualification=data.qualification,
+        specialization=data.specialization,
+        designation=data.designation or "Senior Faculty",
+    )
+    db.add(profile)
+    await db.commit()
+    await db.refresh(profile)
+
+    dept_name = None
+    if data.department_id:
+        d_res = await db.execute(select(Department).where(Department.id == data.department_id))
+        d_obj = d_res.scalar_one_or_none()
+        dept_name = d_obj.name if d_obj else None
+
+    return {
+        "id": profile.id,
+        "user_id": new_user.id,
+        "full_name": new_user.full_name,
+        "email": new_user.email,
+        "phone": new_user.phone,
+        "department_id": profile.department_id,
+        "department_name": dept_name,
+        "employee_code": profile.employee_code,
+        "qualification": profile.qualification,
+        "specialization": profile.specialization,
+        "designation": profile.designation,
+    }

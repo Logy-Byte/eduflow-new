@@ -1,0 +1,173 @@
+from datetime import datetime, timezone
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.api.deps import get_current_user, require_permission
+from app.core.db import get_db
+from app.models import FeeCategory, FeeInvoice, FeePayment, StudentProfile, User
+from app.schemas.schemas import (
+    FeeCategoryCreate,
+    FeeInvoiceCreate,
+    FeeInvoiceOut,
+    FeePaymentCreate,
+    FeePaymentOut,
+)
+
+router = APIRouter(prefix="/fees", tags=["Fees & Invoicing"])
+
+
+@router.get("/invoices", response_model=List[FeeInvoiceOut])
+async def list_invoices(
+    student_id: Optional[int] = None,
+    status_filter: Optional[str] = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    query = (
+        select(FeeInvoice)
+        .options(
+            selectinload(FeeInvoice.student).selectinload(StudentProfile.user)
+        )
+        .where(FeeInvoice.organization_id == user.organization_id)
+    )
+    if student_id:
+        query = query.where(FeeInvoice.student_id == student_id)
+    if status_filter:
+        query = query.where(FeeInvoice.status == status_filter)
+
+    res = await db.execute(query.order_by(FeeInvoice.due_date.desc()))
+    invoices = res.scalars().all()
+
+    return [
+        {
+            "id": inv.id,
+            "student_id": inv.student_id,
+            "student_name": inv.student.user.full_name if inv.student and inv.student.user else None,
+            "roll_number": inv.student.roll_number if inv.student else None,
+            "invoice_number": inv.invoice_number,
+            "title": inv.title,
+            "total_amount": inv.total_amount,
+            "paid_amount": inv.paid_amount,
+            "due_date": inv.due_date,
+            "status": inv.status,
+            "created_at": inv.created_at,
+        }
+        for inv in invoices
+    ]
+
+
+@router.post("/invoices", response_model=FeeInvoiceOut)
+async def create_invoice(
+    data: FeeInvoiceCreate,
+    user: User = Depends(require_permission("fees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    sp_res = await db.execute(select(StudentProfile).where(StudentProfile.id == data.student_id))
+    student = sp_res.scalar_one_or_none()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    inv_num = f"INV-{datetime.now().strftime('%Y%m')}-{data.student_id:04d}"
+    invoice = FeeInvoice(
+        organization_id=user.organization_id,
+        student_id=data.student_id,
+        invoice_number=inv_num,
+        title=data.title,
+        total_amount=data.total_amount,
+        paid_amount=0.0,
+        due_date=data.due_date,
+        status="unpaid",
+    )
+    db.add(invoice)
+    await db.commit()
+    await db.refresh(invoice)
+
+    u_res = await db.execute(select(User).where(User.id == student.user_id))
+    u = u_res.scalar_one_or_none()
+
+    return {
+        "id": invoice.id,
+        "student_id": student.id,
+        "student_name": u.full_name if u else None,
+        "roll_number": student.roll_number,
+        "invoice_number": invoice.invoice_number,
+        "title": invoice.title,
+        "total_amount": invoice.total_amount,
+        "paid_amount": 0.0,
+        "due_date": invoice.due_date,
+        "status": invoice.status,
+        "created_at": invoice.created_at,
+    }
+
+
+@router.post("/payments", response_model=FeePaymentOut)
+async def record_payment(
+    data: FeePaymentCreate,
+    user: User = Depends(require_permission("fees.collect")),
+    db: AsyncSession = Depends(get_db),
+):
+    inv_res = await db.execute(
+        select(FeeInvoice).where(FeeInvoice.id == data.invoice_id, FeeInvoice.organization_id == user.organization_id)
+    )
+    invoice = inv_res.scalar_one_or_none()
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    receipt_no = f"REC-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    payment = FeePayment(
+        organization_id=user.organization_id,
+        invoice_id=invoice.id,
+        amount=data.amount,
+        payment_method=data.payment_method,
+        transaction_reference=data.transaction_reference or receipt_no,
+        receipt_number=receipt_no,
+    )
+    db.add(payment)
+
+    # Update invoice paid amount
+    invoice.paid_amount += data.amount
+    if invoice.paid_amount >= invoice.total_amount:
+        invoice.status = "paid"
+    elif invoice.paid_amount > 0:
+        invoice.status = "partial"
+
+    await db.commit()
+    await db.refresh(payment)
+
+    return {
+        "id": payment.id,
+        "invoice_id": payment.invoice_id,
+        "amount": payment.amount,
+        "payment_method": payment.payment_method,
+        "receipt_number": payment.receipt_number,
+        "transaction_reference": payment.transaction_reference,
+        "paid_at": payment.paid_at,
+    }
+
+
+@router.get("/summary")
+async def fee_summary(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res_tot = await db.execute(
+        select(func.sum(FeeInvoice.total_amount), func.sum(FeeInvoice.paid_amount)).where(
+            FeeInvoice.organization_id == user.organization_id
+        )
+    )
+    row = res_tot.first()
+    total_billed = float(row[0] or 0.0)
+    total_collected = float(row[1] or 0.0)
+    pending_amount = max(0.0, total_billed - total_collected)
+    collection_rate = round((total_collected / total_billed * 100), 1) if total_billed > 0 else 0.0
+
+    return {
+        "total_billed": total_billed,
+        "total_collected": total_collected,
+        "pending_amount": pending_amount,
+        "collection_rate_percent": collection_rate,
+        "currency": user.organization.currency,
+    }

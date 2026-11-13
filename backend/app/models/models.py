@@ -1,0 +1,547 @@
+from datetime import datetime, date, timezone
+from sqlalchemy import (
+    Column, Integer, String, Float, Boolean, DateTime, Date, Text,
+    ForeignKey, JSON, UniqueConstraint, Index
+)
+from sqlalchemy.orm import relationship
+from app.core.db import Base
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+class Plan(Base):
+    __tablename__ = "plans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)
+    slug = Column(String(60), unique=True, nullable=False, index=True)
+    description = Column(Text, default="")
+    monthly_price = Column(Float, default=0.0)
+    annual_price = Column(Float, default=0.0)
+    currency = Column(String(10), default="INR")
+    features = Column(JSON, default=list)
+    limits = Column(JSON, default=dict)  # {"max_students": 500, "max_campuses": 2, "max_storage_gb": 20}
+    is_popular = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class Organization(Base):
+    """Educational Institution / School / College / University."""
+    __tablename__ = "organizations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(150), nullable=False)
+    slug = Column(String(64), unique=True, nullable=False, index=True)
+    institution_type = Column(String(50), default="k12_school")  # k12_school, college, university, institute
+    board_affiliation = Column(String(100), default="CBSE")  # CBSE, ICSE, Cambridge, IB, State Board, University
+    email = Column(String(150), nullable=True)
+    phone = Column(String(40), nullable=True)
+    address = Column(Text, nullable=True)
+    logo_url = Column(String(500), nullable=True)
+    website = Column(String(200), nullable=True)
+    timezone = Column(String(64), default="Asia/Kolkata")
+    currency = Column(String(10), default="INR")
+
+    plan_id = Column(Integer, ForeignKey("plans.id"), nullable=True)
+    subscription_status = Column(String(30), default="trial")  # trial, active, expired, cancelled
+    trial_ends_at = Column(DateTime(timezone=True), nullable=True)
+    subscription_ends_at = Column(DateTime(timezone=True), nullable=True)
+
+    theme_config = Column(JSON, default=lambda: {"primaryColor": "#4f46e5", "mode": "light"})
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    plan = relationship("Plan")
+    campuses = relationship("Campus", back_populates="organization", cascade="all, delete-orphan")
+
+
+class SubscriptionPayment(Base):
+    __tablename__ = "subscription_payments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    plan_id = Column(Integer, ForeignKey("plans.id"), nullable=False)
+    amount = Column(Float, nullable=False)
+    currency = Column(String(10), default="INR")
+    billing_cycle = Column(String(20), default="monthly")
+    razorpay_order_id = Column(String(120), nullable=True)
+    razorpay_payment_id = Column(String(120), unique=True, nullable=True)
+    status = Column(String(30), default="pending")  # pending, captured, failed
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    plan = relationship("Plan")
+
+
+class Campus(Base):
+    """Campuses or Branches of an Educational Institution."""
+    __tablename__ = "campuses"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(150), nullable=False)
+    code = Column(String(30), nullable=True)
+    address = Column(Text, nullable=True)
+    phone = Column(String(40), nullable=True)
+    is_main = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    organization = relationship("Organization", back_populates="campuses")
+
+
+class AcademicYear(Base):
+    """Academic Year / Session (e.g. 2026-2027)."""
+    __tablename__ = "academic_years"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(50), nullable=False)  # e.g. "2026-2027"
+    start_date = Column(Date, nullable=False)
+    end_date = Column(Date, nullable=False)
+    is_current = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class Role(Base):
+    __tablename__ = "roles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(80), nullable=False)
+    key = Column(String(50), nullable=False)
+    description = Column(String(255), default="")
+    permissions = Column(JSON, default=list)
+    is_system = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "key", name="uq_eduflow_roles_org_key"),
+    )
+
+
+class Department(Base):
+    """Academic Department (e.g., Mathematics, Computer Science, Humanities)."""
+    __tablename__ = "departments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    name = Column(String(100), nullable=False)
+    code = Column(String(20), nullable=True)
+    description = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class ClassRoom(Base):
+    """Rooms, Lecture Halls, Laboratories."""
+    __tablename__ = "class_rooms"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    room_number = Column(String(40), nullable=False)
+    building = Column(String(80), default="Main Wing")
+    capacity = Column(Integer, default=40)
+    room_type = Column(String(40), default="classroom")  # classroom, lab, library, auditorium
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class SchoolClass(Base):
+    """Class & Section (e.g. Grade 10 - Section A)."""
+    __tablename__ = "school_classes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True)
+    name = Column(String(80), nullable=False)  # Grade 10
+    section = Column(String(20), default="A")  # A, B, C
+    room_id = Column(Integer, ForeignKey("class_rooms.id"), nullable=True)
+    class_teacher_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    capacity = Column(Integer, default=45)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
+    email = Column(String(150), nullable=False, index=True)
+    hashed_password = Column(String(255), nullable=False)
+    full_name = Column(String(120), nullable=False)
+    phone = Column(String(40), nullable=True)
+    avatar_url = Column(String(500), nullable=True)
+    user_type = Column(String(30), default="staff")  # owner, principal, teacher, student, parent, staff
+    is_platform_admin = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    organization = relationship("Organization")
+    role = relationship("Role")
+    campus = relationship("Campus")
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "email", name="uq_eduflow_users_org_email"),
+    )
+
+
+class StudentProfile(Base):
+    """Detailed profile of an enrolled student."""
+    __tablename__ = "student_profiles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, unique=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True)
+    roll_number = Column(String(30), nullable=True)
+    admission_number = Column(String(40), nullable=True, index=True)
+    admission_date = Column(Date, default=date.today)
+    dob = Column(Date, nullable=True)
+    gender = Column(String(20), default="other")  # male, female, other
+    blood_group = Column(String(10), nullable=True)
+    emergency_contact = Column(String(40), nullable=True)
+    parent_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    parent_name = Column(String(120), nullable=True)
+    parent_phone = Column(String(40), nullable=True)
+    parent_email = Column(String(150), nullable=True)
+    address = Column(Text, nullable=True)
+    medical_notes = Column(Text, nullable=True)
+    status = Column(String(30), default="active")  # active, graduated, suspended, withdrawn
+
+    user = relationship("User", foreign_keys=[user_id])
+    school_class = relationship("SchoolClass", foreign_keys=[class_id])
+
+
+class TeacherProfile(Base):
+    """Detailed profile of a faculty member."""
+    __tablename__ = "teacher_profiles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, unique=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
+    employee_code = Column(String(40), nullable=True, index=True)
+    qualification = Column(String(150), nullable=True)  # M.Sc, Ph.D, B.Ed
+    specialization = Column(String(120), nullable=True)
+    joining_date = Column(Date, default=date.today)
+    designation = Column(String(80), default="Senior Faculty")
+
+    user = relationship("User")
+    department = relationship("Department")
+
+
+class Subject(Base):
+    """Academic Course / Subject."""
+    __tablename__ = "subjects"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True)
+    name = Column(String(100), nullable=False)  # Mathematics, Physics
+    code = Column(String(30), nullable=True)  # MATH101
+    credits = Column(Float, default=1.0)
+    teacher_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    syllabus_description = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    teacher = relationship("User", foreign_keys=[teacher_id])
+    school_class = relationship("SchoolClass", foreign_keys=[class_id])
+
+
+class TimetableSlot(Base):
+    """Weekly Period Timetable Slot."""
+    __tablename__ = "timetable_slots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    teacher_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    room_id = Column(Integer, ForeignKey("class_rooms.id"), nullable=True)
+    day_of_week = Column(Integer, nullable=False)  # 0=Monday, 1=Tuesday, ... 5=Saturday
+    period_number = Column(Integer, nullable=False)  # 1 to 8
+    start_time = Column(String(10), nullable=False)  # "09:00"
+    end_time = Column(String(10), nullable=False)  # "09:45"
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    subject = relationship("Subject")
+    teacher = relationship("User")
+    room = relationship("ClassRoom")
+
+
+class StudentAttendance(Base):
+    """Daily or Period Attendance."""
+    __tablename__ = "student_attendances"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False)
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=False)
+    date = Column(Date, nullable=False, default=date.today)
+    status = Column(String(20), default="present")  # present, absent, late, excused
+    remarks = Column(String(255), nullable=True)
+    marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("student_id", "date", name="uq_eduflow_student_attendance_date"),
+    )
+
+
+class StaffAttendance(Base):
+    """Faculty & Staff Attendance."""
+    __tablename__ = "staff_attendances"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    date = Column(Date, nullable=False, default=date.today)
+    check_in = Column(DateTime(timezone=True), nullable=True)
+    check_out = Column(DateTime(timezone=True), nullable=True)
+    status = Column(String(20), default="present")  # present, absent, half_day, leave
+    total_hours = Column(Float, default=0.0)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "date", name="uq_eduflow_staff_attendance_date"),
+    )
+
+
+class Assignment(Base):
+    """LMS Coursework & Homework."""
+    __tablename__ = "assignments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    teacher_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    title = Column(String(180), nullable=False)
+    description = Column(Text, nullable=True)
+    due_date = Column(DateTime(timezone=True), nullable=False)
+    max_marks = Column(Float, default=100.0)
+    attachment_url = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    subject = relationship("Subject")
+    teacher = relationship("User")
+    school_class = relationship("SchoolClass")
+
+
+class AssignmentSubmission(Base):
+    """Student Homework Submission."""
+    __tablename__ = "assignment_submissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    assignment_id = Column(Integer, ForeignKey("assignments.id"), nullable=False)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False)
+    submitted_at = Column(DateTime(timezone=True), default=utcnow)
+    content = Column(Text, nullable=True)
+    file_url = Column(String(500), nullable=True)
+    marks_awarded = Column(Float, nullable=True)
+    feedback = Column(Text, nullable=True)
+    status = Column(String(20), default="submitted")  # submitted, graded, late
+
+    assignment = relationship("Assignment")
+    student = relationship("StudentProfile")
+
+
+class Exam(Base):
+    """Examination (Midterm, Board Exams, Unit Tests)."""
+    __tablename__ = "exams"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True)
+    name = Column(String(120), nullable=False)  # Midterm Examinations 2026
+    exam_type = Column(String(40), default="term")  # term, unit, final, quiz
+    start_date = Column(Date, nullable=False)
+    end_date = Column(Date, nullable=False)
+    is_published = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class ExamSchedule(Base):
+    """Exam Subject Date & Timing."""
+    __tablename__ = "exam_schedules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    exam_id = Column(Integer, ForeignKey("exams.id"), nullable=False)
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    exam_date = Column(Date, nullable=False)
+    start_time = Column(String(10), nullable=False)  # "10:00"
+    end_time = Column(String(10), nullable=False)  # "13:00"
+    max_marks = Column(Float, default=100.0)
+    passing_marks = Column(Float, default=35.0)
+
+    exam = relationship("Exam")
+    subject = relationship("Subject")
+    school_class = relationship("SchoolClass")
+
+
+class StudentGrade(Base):
+    """Exam Marks & Report Cards."""
+    __tablename__ = "student_grades"
+
+    id = Column(Integer, primary_key=True, index=True)
+    exam_schedule_id = Column(Integer, ForeignKey("exam_schedules.id"), nullable=False)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False)
+    marks_obtained = Column(Float, nullable=False)
+    grade_letter = Column(String(5), default="A")  # A+, A, B, C, F
+    remarks = Column(String(200), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    exam_schedule = relationship("ExamSchedule")
+    student = relationship("StudentProfile")
+
+
+class FeeCategory(Base):
+    """Fee Categories (Tuition, Lab, Transport, Library)."""
+    __tablename__ = "fee_categories"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    description = Column(String(255), nullable=True)
+
+
+class FeeStructure(Base):
+    """Class Fee Schedule."""
+    __tablename__ = "fee_structures"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=False)
+    fee_category_id = Column(Integer, ForeignKey("fee_categories.id"), nullable=False)
+    amount = Column(Float, nullable=False)
+    frequency = Column(String(30), default="term")  # monthly, term, annual
+
+    fee_category = relationship("FeeCategory")
+    school_class = relationship("SchoolClass")
+
+
+class FeeInvoice(Base):
+    """Student Fee Challan / Invoice."""
+    __tablename__ = "fee_invoices"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False)
+    invoice_number = Column(String(60), nullable=False, index=True)
+    title = Column(String(150), default="Term Fee Invoice")
+    total_amount = Column(Float, nullable=False)
+    paid_amount = Column(Float, default=0.0)
+    due_date = Column(Date, nullable=False)
+    status = Column(String(30), default="unpaid")  # unpaid, partial, paid, overdue
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    student = relationship("StudentProfile")
+
+
+class FeePayment(Base):
+    """Fee Payment Transaction Record."""
+    __tablename__ = "fee_payments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    invoice_id = Column(Integer, ForeignKey("fee_invoices.id"), nullable=False)
+    amount = Column(Float, nullable=False)
+    payment_method = Column(String(40), default="upi")  # cash, upi, card, netbanking, cheque, razorpay
+    transaction_reference = Column(String(120), nullable=True)
+    receipt_number = Column(String(60), nullable=False)
+    paid_at = Column(DateTime(timezone=True), default=utcnow)
+
+    invoice = relationship("FeeInvoice")
+
+
+class LibraryBook(Base):
+    """Library Books Catalogue."""
+    __tablename__ = "library_books"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    title = Column(String(200), nullable=False)
+    author = Column(String(120), nullable=False)
+    isbn = Column(String(40), nullable=True, index=True)
+    category = Column(String(80), default="General")
+    total_copies = Column(Integer, default=5)
+    available_copies = Column(Integer, default=5)
+    rack_number = Column(String(40), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class BookIssue(Base):
+    """Book Issue & Return Circulation."""
+    __tablename__ = "book_issues"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    book_id = Column(Integer, ForeignKey("library_books.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)  # student or teacher
+    issue_date = Column(Date, default=date.today)
+    due_date = Column(Date, nullable=False)
+    return_date = Column(Date, nullable=True)
+    fine_amount = Column(Float, default=0.0)
+    status = Column(String(30), default="issued")  # issued, returned, overdue
+
+    book = relationship("LibraryBook")
+    user = relationship("User")
+
+
+class Notice(Base):
+    """School Bulletin & Announcements."""
+    __tablename__ = "notices"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    title = Column(String(200), nullable=False)
+    content = Column(Text, nullable=False)
+    target_audience = Column(String(30), default="all")  # all, teachers, students, parents
+    priority = Column(String(20), default="normal")  # normal, high, urgent
+    attachment_url = Column(String(500), nullable=True)
+    published_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    publisher = relationship("User", foreign_keys=[published_by])
+
+
+class ChatMessage(Base):
+    """Direct & Campus Chat Messaging."""
+    __tablename__ = "chat_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    sender_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    recipient_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # Null if channel
+    channel = Column(String(60), default="general")  # general, teachers, grade10
+    message = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    sender = relationship("User", foreign_keys=[sender_id])
+
+
+class ActivityLog(Base):
+    """Audit Trail."""
+    __tablename__ = "activity_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    action = Column(String(100), nullable=False)
+    entity_type = Column(String(60), nullable=True)
+    entity_id = Column(Integer, nullable=True)
+    details = Column(JSON, default=dict)
+    ip_address = Column(String(60), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)

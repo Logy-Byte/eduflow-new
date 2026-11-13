@@ -1,0 +1,263 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../core/api_service.dart';
+
+class UserProfile {
+  final int id;
+  final String email;
+  final String fullName;
+  final String? phone;
+  final String userType;
+  final String roleKey;
+  final String roleName;
+  final int? campusId;
+  final List<String> permissions;
+
+  UserProfile({
+    required this.id,
+    required this.email,
+    required this.fullName,
+    this.phone,
+    required this.userType,
+    required this.roleKey,
+    required this.roleName,
+    this.campusId,
+    required this.permissions,
+  });
+
+  factory UserProfile.fromJson(Map<String, dynamic> json) {
+    return UserProfile(
+      id: json['id'] ?? 0,
+      email: json['email'] ?? '',
+      fullName: json['full_name'] ?? '',
+      phone: json['phone'],
+      userType: json['user_type'] ?? 'staff',
+      roleKey: json['role_key'] ?? 'teacher',
+      roleName: json['role_name'] ?? 'Faculty',
+      campusId: json['campus_id'],
+      permissions: (json['permissions'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+    );
+  }
+}
+
+class OrgProfile {
+  final int id;
+  final String name;
+  final String slug;
+  final String institutionType;
+  final String? boardAffiliation;
+  final String currency;
+  final String timezone;
+  final String subscriptionStatus;
+  final String planName;
+
+  OrgProfile({
+    required this.id,
+    required this.name,
+    required this.slug,
+    required this.institutionType,
+    this.boardAffiliation,
+    required this.currency,
+    required this.timezone,
+    required this.subscriptionStatus,
+    required this.planName,
+  });
+
+  factory OrgProfile.fromJson(Map<String, dynamic> json) {
+    return OrgProfile(
+      id: json['id'] ?? 0,
+      name: json['name'] ?? '',
+      slug: json['slug'] ?? 'demo',
+      institutionType: json['institution_type'] ?? 'k12_school',
+      boardAffiliation: json['board_affiliation'],
+      currency: json['currency'] ?? 'INR',
+      timezone: json['timezone'] ?? 'Asia/Kolkata',
+      subscriptionStatus: json['subscription_status'] ?? 'trial',
+      planName: json['plan_name'] ?? 'Academy',
+    );
+  }
+}
+
+class CampusItem {
+  final int id;
+  final String name;
+  final String? code;
+  final bool isMain;
+
+  CampusItem({
+    required this.id,
+    required this.name,
+    this.code,
+    required this.isMain,
+  });
+
+  factory CampusItem.fromJson(Map<String, dynamic> json) {
+    return CampusItem(
+      id: json['id'] ?? 0,
+      name: json['name'] ?? '',
+      code: json['code'],
+      isMain: json['is_main'] ?? false,
+    );
+  }
+}
+
+class AuthProvider extends ChangeNotifier {
+  UserProfile? _user;
+  OrgProfile? _org;
+  List<CampusItem> _campuses = [];
+  int? _activeCampusId;
+  String _slug = 'demo';
+  bool _isLoading = false;
+  bool _isDarkMode = false;
+  String? _errorMessage;
+
+  UserProfile? get user => _user;
+  OrgProfile? get org => _org;
+  List<CampusItem> get campuses => _campuses;
+  int? get activeCampusId => _activeCampusId;
+  String get slug => _slug;
+  bool get isLoading => _isLoading;
+  bool get isDarkMode => _isDarkMode;
+  bool get isAuthenticated => _user != null;
+  String? get errorMessage => _errorMessage;
+
+  CampusItem? get currentCampus {
+    if (_campuses.isEmpty) return null;
+    return _campuses.firstWhere(
+      (c) => c.id == _activeCampusId,
+      orElse: () => _campuses.first,
+    );
+  }
+
+  Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    _isDarkMode = prefs.getBool('eduflow_dark_mode') ?? false;
+    _slug = prefs.getString('eduflow_slug') ?? 'demo';
+    final token = prefs.getString('eduflow_token');
+
+    if (token != null && token.isNotEmpty) {
+      try {
+        await ApiService().init();
+        final res = await ApiService().get('/auth/me');
+        if (res != null) {
+          _user = UserProfile.fromJson(res);
+          if (res['organization'] != null) {
+            _org = OrgProfile.fromJson(res['organization']);
+          }
+          final campRes = await ApiService().get('/campuses');
+          if (campRes is List) {
+            _campuses = campRes.map((c) => CampusItem.fromJson(c)).toList();
+            _activeCampusId = _user?.campusId ?? (_campuses.isNotEmpty ? _campuses.first.id : null);
+          }
+        }
+      } catch (e) {
+        await logout();
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<bool> login(String email, String password, [String? slug]) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      if (slug != null && slug.isNotEmpty) {
+        _slug = slug.trim().toLowerCase();
+      }
+
+      ApiService().setSession(slug: _slug);
+
+      final res = await ApiService().post('/auth/login', {
+        'email': email,
+        'password': password,
+      });
+
+      final token = res['access_token'];
+      _user = UserProfile.fromJson(res['user']);
+      _org = OrgProfile.fromJson(res['organization']);
+
+      if (res['campuses'] is List) {
+        _campuses = (res['campuses'] as List)
+            .map((c) => CampusItem.fromJson(c))
+            .toList();
+      }
+
+      _activeCampusId = _user?.campusId ?? (_campuses.isNotEmpty ? _campuses.first.id : null);
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('eduflow_token', token);
+      await prefs.setString('eduflow_slug', _slug);
+      if (_activeCampusId != null) {
+        await prefs.setString('eduflow_campus_id', _activeCampusId.toString());
+      }
+
+      ApiService().setSession(
+        token: token,
+        slug: _slug,
+        campusId: _activeCampusId?.toString(),
+      );
+
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _isLoading = false;
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> switchCampus(int campusId) async {
+    try {
+      final res = await ApiService().post('/auth/switch-campus', {
+        'campus_id': campusId,
+      });
+      if (res != null) {
+        _activeCampusId = campusId;
+        final token = res['access_token'];
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('eduflow_campus_id', campusId.toString());
+        if (token != null) {
+          await prefs.setString('eduflow_token', token);
+          ApiService().setSession(token: token, campusId: campusId.toString());
+        }
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('Error switching campus: $e');
+    }
+  }
+
+  Future<void> logout() async {
+    _user = null;
+    _org = null;
+    _campuses = [];
+    _activeCampusId = null;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('eduflow_token');
+    await prefs.remove('eduflow_campus_id');
+
+    ApiService().clearSession();
+    notifyListeners();
+  }
+
+  void toggleDarkMode() async {
+    _isDarkMode = !_isDarkMode;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('eduflow_dark_mode', _isDarkMode);
+    notifyListeners();
+  }
+
+  bool hasPermission(String perm) {
+    if (_user == null) return false;
+    if (_user!.roleKey == 'owner') return true;
+    return _user!.permissions.contains(perm);
+  }
+}

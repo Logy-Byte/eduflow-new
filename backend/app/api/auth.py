@@ -1,0 +1,339 @@
+from datetime import datetime, date, timedelta, timezone
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core.config import settings
+from app.core.db import get_db
+from app.core.permissions import DEFAULT_ROLES, ALL_PERMISSIONS
+from app.core.security import (
+    create_access_token,
+    create_handoff_token,
+    create_refresh_token,
+    decode_token,
+    get_password_hash,
+    verify_password,
+)
+from app.core.tenancy import extract_tenant_slug, slugify
+from app.models import AcademicYear, Campus, Organization, Plan, Role, SchoolClass, User
+from app.schemas.schemas import (
+    LoginRequest,
+    RegisterSchoolRequest,
+    SwitchCampusRequest,
+    TokenResponse,
+)
+
+public_router = APIRouter(prefix="/auth", tags=["Authentication"])
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+@public_router.post("/register-school")
+async def register_school(req: RegisterSchoolRequest, db: AsyncSession = Depends(get_db)):
+    """Creates a new School/Institute tenant with default campus, academic year, and owner."""
+    raw_slug = req.desired_subdomain or slugify(req.school_name)
+    slug = slugify(raw_slug)
+
+    # Check unique slug
+    res = await db.execute(select(Organization).where(Organization.slug == slug))
+    if res.scalar_one_or_none():
+        slug = f"{slug}-{datetime.now().strftime('%M%S')}"
+
+    # Default Plan (Growth Academy or default)
+    plan_res = await db.execute(select(Plan).where(Plan.is_active == True).order_by(Plan.id))
+    default_plan = plan_res.scalars().first()
+
+    now = datetime.now(timezone.utc)
+    trial_ends = now + timedelta(days=14)
+
+    # 1. Create Organization
+    org = Organization(
+        name=req.school_name,
+        slug=slug,
+        institution_type=req.institution_type or "k12_school",
+        board_affiliation=req.board_affiliation or "CBSE",
+        email=req.admin_email,
+        phone=req.phone,
+        plan_id=default_plan.id if default_plan else None,
+        subscription_status="trial",
+        trial_ends_at=trial_ends,
+        theme_config={"primaryColor": "#4f46e5", "mode": "light"},
+        is_active=True,
+    )
+    db.add(org)
+    await db.flush()
+
+    # 2. Create Built-in Roles
+    roles_map = {}
+    for role_key, role_data in DEFAULT_ROLES.items():
+        role = Role(
+            organization_id=org.id,
+            name=role_data["name"],
+            key=role_key,
+            description=role_data["description"],
+            permissions=role_data["permissions"],
+            is_system=True,
+        )
+        db.add(role)
+        await db.flush()
+        roles_map[role_key] = role
+
+    # 3. Create Default Campus
+    main_campus = Campus(
+        organization_id=org.id,
+        name=f"{req.school_name} - Main Campus",
+        code="CAMP-01",
+        is_main=True,
+        is_active=True,
+    )
+    db.add(main_campus)
+    await db.flush()
+
+    # 4. Create Default Academic Year (2026-2027)
+    curr_year = datetime.now().year
+    acad_year = AcademicYear(
+        organization_id=org.id,
+        name=f"{curr_year}-{curr_year + 1}",
+        start_date=date(curr_year, 6, 1),
+        end_date=date(curr_year + 1, 5, 31),
+        is_current=True,
+    )
+    db.add(acad_year)
+    await db.flush()
+
+    # 5. Create Default Starter Classes (Grade 9 & Grade 10)
+    c9a = SchoolClass(
+        organization_id=org.id,
+        campus_id=main_campus.id,
+        academic_year_id=acad_year.id,
+        name="Grade 9",
+        section="A",
+        capacity=40,
+    )
+    c10a = SchoolClass(
+        organization_id=org.id,
+        campus_id=main_campus.id,
+        academic_year_id=acad_year.id,
+        name="Grade 10",
+        section="A",
+        capacity=40,
+    )
+    db.add_all([c9a, c10a])
+
+    # 6. Create Owner User
+    owner_role = roles_map["owner"]
+    owner_user = User(
+        organization_id=org.id,
+        campus_id=main_campus.id,
+        role_id=owner_role.id,
+        email=req.admin_email.lower().strip(),
+        hashed_password=get_password_hash(req.admin_password),
+        full_name=req.admin_name,
+        phone=req.phone,
+        user_type="owner",
+        is_platform_admin=False,
+        is_active=True,
+    )
+    db.add(owner_user)
+    await db.commit()
+    await db.refresh(owner_user)
+
+    handoff_token = create_handoff_token(owner_user.id, org.id, main_campus.id)
+    tenant_url = settings.tenant_url(org.slug)
+
+    return {
+        "status": "success",
+        "message": f"School '{req.school_name}' registered successfully with 14-day trial.",
+        "slug": org.slug,
+        "tenant_url": tenant_url,
+        "handoff_token": handoff_token,
+    }
+
+
+@public_router.post("/login", response_model=TokenResponse)
+async def login(req: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    email = req.email.lower().strip()
+    slug = extract_tenant_slug(request)
+
+    query = (
+        select(User)
+        .options(
+            selectinload(User.role),
+            selectinload(User.organization).selectinload(Organization.plan),
+            selectinload(User.campus),
+        )
+        .join(Organization, User.organization_id == Organization.id)
+        .where(User.email == email, User.is_active == True)
+    )
+
+    if slug:
+        query = query.where(Organization.slug == slug)
+
+    res = await db.execute(query)
+    users = res.scalars().all()
+
+    if not users:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    user = None
+    for u in users:
+        if verify_password(req.password, u.hashed_password):
+            user = u
+            break
+
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    org = user.organization
+    if not org.is_active:
+        raise HTTPException(status_code=403, detail="School account is suspended")
+
+    # Get campuses for this org
+    campuses_res = await db.execute(select(Campus).where(Campus.organization_id == org.id, Campus.is_active == True))
+    campuses = [
+        {"id": c.id, "name": c.name, "code": c.code, "is_main": c.is_main}
+        for c in campuses_res.scalars().all()
+    ]
+
+    active_campus_id = user.campus_id or (campuses[0]["id"] if campuses else None)
+
+    token_data = {
+        "sub": str(user.id),
+        "org_id": org.id,
+        "campus_id": active_campus_id,
+        "email": user.email,
+        "role_key": user.role.key if user.role else "teacher",
+    }
+    access_token = create_access_token(token_data)
+    refresh_token = create_refresh_token(token_data)
+
+    permissions = list(ALL_PERMISSIONS) if (user.is_platform_admin or (user.role and user.role.key == "owner")) else list(user.role.permissions or [])
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "refresh_token": refresh_token,
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "full_name": user.full_name,
+            "user_type": user.user_type,
+            "role_key": user.role.key if user.role else "staff",
+            "role_name": user.role.name if user.role else "Staff",
+            "campus_id": active_campus_id,
+            "permissions": permissions,
+        },
+        "organization": {
+            "id": org.id,
+            "name": org.name,
+            "slug": org.slug,
+            "institution_type": org.institution_type,
+            "board_affiliation": org.board_affiliation,
+            "currency": org.currency,
+            "timezone": org.timezone,
+            "subscription_status": org.subscription_status,
+            "plan_name": org.plan.name if org.plan else "Trial",
+        },
+        "campuses": campuses,
+    }
+
+
+@public_router.get("/find-school")
+async def find_school(q: str, db: AsyncSession = Depends(get_db)):
+    """Allows user to find their school by email or school slug."""
+    term = q.strip().lower()
+    # Check if term is slug
+    res_slug = await db.execute(select(Organization).where(Organization.slug == term, Organization.is_active == True))
+    org_by_slug = res_slug.scalar_one_or_none()
+    if org_by_slug:
+        return {
+            "found": True,
+            "institutions": [{
+                "id": org_by_slug.id,
+                "name": org_by_slug.name,
+                "slug": org_by_slug.slug,
+                "tenant_url": settings.tenant_url(org_by_slug.slug),
+            }]
+        }
+
+    # Search by user email
+    res_users = await db.execute(
+        select(Organization)
+        .join(User, User.organization_id == Organization.id)
+        .where(User.email == term, Organization.is_active == True)
+        .distinct()
+    )
+    orgs = res_users.scalars().all()
+    return {
+        "found": len(orgs) > 0,
+        "institutions": [
+            {
+                "id": o.id,
+                "name": o.name,
+                "slug": o.slug,
+                "tenant_url": settings.tenant_url(o.slug),
+            }
+            for o in orgs
+        ]
+    }
+
+
+@router.post("/switch-campus")
+async def switch_campus(
+    req: SwitchCampusRequest,
+    user: User = Depends(get_db),  # placeholder replaced below
+    db: AsyncSession = Depends(get_db),
+):
+    from app.api.deps import get_current_user
+    current_user = await get_current_user(request=None, db=db)
+    # verify campus belongs to org
+    res = await db.execute(select(Campus).where(Campus.id == req.campus_id, Campus.organization_id == current_user.organization_id))
+    campus = res.scalar_one_or_none()
+    if not campus:
+        raise HTTPException(status_code=404, detail="Campus not found")
+
+    current_user.campus_id = campus.id
+    await db.commit()
+
+    token_data = {
+        "sub": str(current_user.id),
+        "org_id": current_user.organization_id,
+        "campus_id": campus.id,
+        "email": current_user.email,
+        "role_key": current_user.role.key if current_user.role else "teacher",
+    }
+    return {
+        "status": "success",
+        "campus_id": campus.id,
+        "campus_name": campus.name,
+        "access_token": create_access_token(token_data),
+    }
+
+
+@router.get("/me")
+async def me(request: Request, db: AsyncSession = Depends(get_db)):
+    from app.api.deps import get_current_user
+    user = await get_current_user(request=request, db=db)
+    perms = ALL_PERMISSIONS if (user.is_platform_admin or (user.role and user.role.key == "owner")) else (user.role.permissions if user.role else [])
+
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "user_type": user.user_type,
+        "phone": user.phone,
+        "avatar_url": user.avatar_url,
+        "role_key": user.role.key if user.role else "staff",
+        "role_name": user.role.name if user.role else "Staff",
+        "campus_id": user.campus_id,
+        "permissions": list(perms),
+        "organization": {
+            "id": user.organization.id,
+            "name": user.organization.name,
+            "slug": user.organization.slug,
+            "institution_type": user.organization.institution_type,
+            "board_affiliation": user.organization.board_affiliation,
+            "subscription_status": user.organization.subscription_status,
+        }
+    }

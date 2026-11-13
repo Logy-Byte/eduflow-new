@@ -1,0 +1,575 @@
+from datetime import datetime, date
+from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, EmailStr, Field
+
+
+# ---------------- Auth & Organization ----------------
+class RegisterSchoolRequest(BaseModel):
+    school_name: str = Field(..., min_length=2, max_length=150)
+    desired_subdomain: Optional[str] = None
+    admin_name: str = Field(..., min_length=2, max_length=100)
+    admin_email: EmailStr
+    admin_password: str = Field(..., min_length=6)
+    institution_type: Optional[str] = "k12_school"  # k12_school, college, university
+    phone: Optional[str] = None
+    board_affiliation: Optional[str] = "CBSE"
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class SwitchCampusRequest(BaseModel):
+    campus_id: int
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    refresh_token: Optional[str] = None
+    user: Dict[str, Any]
+    organization: Dict[str, Any]
+    campuses: List[Dict[str, Any]] = []
+
+
+class OrganizationOut(BaseModel):
+    id: int
+    name: str
+    slug: str
+    institution_type: str
+    board_affiliation: Optional[str]
+    email: Optional[str]
+    phone: Optional[str]
+    address: Optional[str]
+    logo_url: Optional[str]
+    website: Optional[str]
+    timezone: str
+    currency: str
+    subscription_status: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class OrganizationUpdate(BaseModel):
+    name: Optional[str] = None
+    institution_type: Optional[str] = None
+    board_affiliation: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    logo_url: Optional[str] = None
+    website: Optional[str] = None
+    timezone: Optional[str] = None
+    currency: Optional[str] = None
+
+
+# ---------------- Campuses & Academic Years ----------------
+class CampusCreate(BaseModel):
+    name: str
+    code: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    is_main: bool = False
+
+
+class CampusOut(BaseModel):
+    id: int
+    name: str
+    code: Optional[str]
+    address: Optional[str]
+    phone: Optional[str]
+    is_main: bool
+    is_active: bool
+
+    class Config:
+        from_attributes = True
+
+
+class AcademicYearCreate(BaseModel):
+    name: str  # e.g. "2026-2027"
+    start_date: date
+    end_date: date
+    is_current: bool = False
+
+
+class AcademicYearOut(BaseModel):
+    id: int
+    name: str
+    start_date: date
+    end_date: date
+    is_current: bool
+
+    class Config:
+        from_attributes = True
+
+
+# ---------------- Classes & Rooms ----------------
+class ClassRoomCreate(BaseModel):
+    room_number: str
+    building: Optional[str] = "Main Wing"
+    capacity: int = 40
+    room_type: Optional[str] = "classroom"
+
+
+class ClassRoomOut(BaseModel):
+    id: int
+    room_number: str
+    building: Optional[str]
+    capacity: int
+    room_type: str
+
+    class Config:
+        from_attributes = True
+
+
+class SchoolClassCreate(BaseModel):
+    name: str  # Grade 10
+    section: str = "A"
+    campus_id: Optional[int] = None
+    academic_year_id: Optional[int] = None
+    room_id: Optional[int] = None
+    class_teacher_id: Optional[int] = None
+    capacity: int = 45
+
+
+class SchoolClassOut(BaseModel):
+    id: int
+    name: str
+    section: str
+    campus_id: Optional[int]
+    room_id: Optional[int]
+    class_teacher_id: Optional[int]
+    capacity: int
+
+    class Config:
+        from_attributes = True
+
+
+# ---------------- Students & Teachers ----------------
+class StudentCreate(BaseModel):
+    full_name: str
+    email: EmailStr
+    password: Optional[str] = "student123"
+    class_id: int
+    roll_number: Optional[str] = None
+    admission_number: Optional[str] = None
+    dob: Optional[date] = None
+    gender: Optional[str] = "other"
+    blood_group: Optional[str] = None
+    phone: Optional[str] = None
+    parent_name: Optional[str] = None
+    parent_phone: Optional[str] = None
+    parent_email: Optional[EmailStr] = None
+    address: Optional[str] = None
+
+
+class StudentUpdate(BaseModel):
+    full_name: Optional[str] = None
+    class_id: Optional[int] = None
+    roll_number: Optional[str] = None
+    phone: Optional[str] = None
+    parent_name: Optional[str] = None
+    parent_phone: Optional[str] = None
+    parent_email: Optional[EmailStr] = None
+    status: Optional[str] = None
+
+
+class StudentOut(BaseModel):
+    id: int
+    user_id: int
+    full_name: str
+    email: str
+    class_id: Optional[int]
+    class_name: Optional[str] = None
+    roll_number: Optional[str]
+    admission_number: Optional[str]
+    dob: Optional[date]
+    gender: Optional[str]
+    blood_group: Optional[str]
+    phone: Optional[str]
+    parent_name: Optional[str]
+    parent_phone: Optional[str]
+    status: str
+
+    class Config:
+        from_attributes = True
+
+
+class TeacherCreate(BaseModel):
+    full_name: str
+    email: EmailStr
+    password: Optional[str] = "teacher123"
+    phone: Optional[str] = None
+    department_id: Optional[int] = None
+    employee_code: Optional[str] = None
+    qualification: Optional[str] = None
+    specialization: Optional[str] = None
+    designation: Optional[str] = "Senior Faculty"
+
+
+class TeacherOut(BaseModel):
+    id: int
+    user_id: int
+    full_name: str
+    email: str
+    phone: Optional[str]
+    department_id: Optional[int]
+    department_name: Optional[str] = None
+    employee_code: Optional[str]
+    qualification: Optional[str]
+    specialization: Optional[str]
+    designation: Optional[str]
+
+    class Config:
+        from_attributes = True
+
+
+# ---------------- Subjects & Timetable ----------------
+class SubjectCreate(BaseModel):
+    name: str
+    code: Optional[str] = None
+    class_id: Optional[int] = None
+    credits: float = 1.0
+    teacher_id: Optional[int] = None
+    syllabus_description: Optional[str] = None
+
+
+class SubjectOut(BaseModel):
+    id: int
+    name: str
+    code: Optional[str]
+    class_id: Optional[int]
+    class_name: Optional[str] = None
+    credits: float
+    teacher_id: Optional[int]
+    teacher_name: Optional[str] = None
+    syllabus_description: Optional[str]
+
+    class Config:
+        from_attributes = True
+
+
+class TimetableSlotCreate(BaseModel):
+    class_id: int
+    subject_id: int
+    teacher_id: Optional[int] = None
+    room_id: Optional[int] = None
+    day_of_week: int  # 0=Monday ... 5=Saturday
+    period_number: int  # 1 to 8
+    start_time: str  # "09:00"
+    end_time: str  # "09:45"
+
+
+class TimetableSlotOut(BaseModel):
+    id: int
+    class_id: int
+    subject_id: int
+    subject_name: Optional[str] = None
+    teacher_id: Optional[int]
+    teacher_name: Optional[str] = None
+    room_id: Optional[int]
+    room_number: Optional[str] = None
+    day_of_week: int
+    period_number: int
+    start_time: str
+    end_time: str
+
+    class Config:
+        from_attributes = True
+
+
+# ---------------- Attendance ----------------
+class StudentAttendanceItem(BaseModel):
+    student_id: int
+    status: str = "present"  # present, absent, late, excused
+    remarks: Optional[str] = None
+
+
+class BatchAttendanceRequest(BaseModel):
+    class_id: int
+    date: date
+    attendances: List[StudentAttendanceItem]
+
+
+class StudentAttendanceOut(BaseModel):
+    id: int
+    student_id: int
+    student_name: Optional[str] = None
+    roll_number: Optional[str] = None
+    class_id: int
+    date: date
+    status: str
+    remarks: Optional[str]
+
+    class Config:
+        from_attributes = True
+
+
+# ---------------- LMS Coursework & Assignments ----------------
+class AssignmentCreate(BaseModel):
+    class_id: int
+    subject_id: int
+    title: str
+    description: Optional[str] = None
+    due_date: datetime
+    max_marks: float = 100.0
+    attachment_url: Optional[str] = None
+
+
+class AssignmentOut(BaseModel):
+    id: int
+    class_id: int
+    class_name: Optional[str] = None
+    subject_id: int
+    subject_name: Optional[str] = None
+    teacher_id: int
+    teacher_name: Optional[str] = None
+    title: str
+    description: Optional[str]
+    due_date: datetime
+    max_marks: float
+    created_at: datetime
+    submissions_count: Optional[int] = 0
+
+    class Config:
+        from_attributes = True
+
+
+class SubmissionCreate(BaseModel):
+    content: Optional[str] = None
+    file_url: Optional[str] = None
+
+
+class GradeSubmissionRequest(BaseModel):
+    marks_awarded: float
+    feedback: Optional[str] = None
+
+
+class SubmissionOut(BaseModel):
+    id: int
+    assignment_id: int
+    student_id: int
+    student_name: Optional[str] = None
+    roll_number: Optional[str] = None
+    submitted_at: datetime
+    content: Optional[str]
+    file_url: Optional[str]
+    marks_awarded: Optional[float]
+    feedback: Optional[str]
+    status: str
+
+    class Config:
+        from_attributes = True
+
+
+# ---------------- Examinations ----------------
+class ExamCreate(BaseModel):
+    name: str
+    exam_type: Optional[str] = "term"
+    start_date: date
+    end_date: date
+    academic_year_id: Optional[int] = None
+
+
+class ExamScheduleCreate(BaseModel):
+    exam_id: int
+    class_id: int
+    subject_id: int
+    exam_date: date
+    start_time: str
+    end_time: str
+    max_marks: float = 100.0
+    passing_marks: float = 35.0
+
+
+class ExamOut(BaseModel):
+    id: int
+    name: str
+    exam_type: str
+    start_date: date
+    end_date: date
+    is_published: bool
+
+    class Config:
+        from_attributes = True
+
+
+class GradeEntry(BaseModel):
+    student_id: int
+    marks_obtained: float
+    grade_letter: Optional[str] = "A"
+    remarks: Optional[str] = None
+
+
+class BatchGradeRequest(BaseModel):
+    exam_schedule_id: int
+    grades: List[GradeEntry]
+
+
+class StudentGradeOut(BaseModel):
+    id: int
+    exam_schedule_id: int
+    subject_name: Optional[str] = None
+    student_id: int
+    student_name: Optional[str] = None
+    marks_obtained: float
+    grade_letter: str
+    remarks: Optional[str]
+
+    class Config:
+        from_attributes = True
+
+
+# ---------------- Fees & Payments ----------------
+class FeeCategoryCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+
+
+class FeeInvoiceCreate(BaseModel):
+    student_id: int
+    title: str = "Term Fee Invoice"
+    total_amount: float
+    due_date: date
+
+
+class FeePaymentCreate(BaseModel):
+    invoice_id: int
+    amount: float
+    payment_method: str = "upi"  # cash, upi, card, netbanking, razorpay
+    transaction_reference: Optional[str] = None
+
+
+class FeeInvoiceOut(BaseModel):
+    id: int
+    student_id: int
+    student_name: Optional[str] = None
+    roll_number: Optional[str] = None
+    invoice_number: str
+    title: str
+    total_amount: float
+    paid_amount: float
+    due_date: date
+    status: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class FeePaymentOut(BaseModel):
+    id: int
+    invoice_id: int
+    amount: float
+    payment_method: str
+    receipt_number: str
+    transaction_reference: Optional[str]
+    paid_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ---------------- Library ----------------
+class LibraryBookCreate(BaseModel):
+    title: str
+    author: str
+    isbn: Optional[str] = None
+    category: Optional[str] = "General"
+    total_copies: int = 5
+    rack_number: Optional[str] = None
+
+
+class LibraryBookOut(BaseModel):
+    id: int
+    title: str
+    author: str
+    isbn: Optional[str]
+    category: str
+    total_copies: int
+    available_copies: int
+    rack_number: Optional[str]
+
+    class Config:
+        from_attributes = True
+
+
+class BookIssueRequest(BaseModel):
+    book_id: int
+    user_id: int
+    due_date: date
+
+
+class ReturnBookRequest(BaseModel):
+    fine_amount: float = 0.0
+
+
+# ---------------- Notices & Chat ----------------
+class NoticeCreate(BaseModel):
+    title: str
+    content: str
+    target_audience: Optional[str] = "all"  # all, teachers, students, parents
+    priority: Optional[str] = "normal"  # normal, high, urgent
+    attachment_url: Optional[str] = None
+
+
+class NoticeOut(BaseModel):
+    id: int
+    title: str
+    content: str
+    target_audience: str
+    priority: str
+    attachment_url: Optional[str]
+    created_at: datetime
+    publisher_name: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ChatMessageCreate(BaseModel):
+    recipient_id: Optional[int] = None
+    channel: Optional[str] = "general"
+    message: str
+
+
+class ChatMessageOut(BaseModel):
+    id: int
+    sender_id: int
+    sender_name: Optional[str] = None
+    recipient_id: Optional[int]
+    channel: str
+    message: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ---------------- Roles ----------------
+class RoleCreate(BaseModel):
+    name: str
+    key: str
+    description: Optional[str] = ""
+    permissions: List[str] = []
+
+
+class RoleUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    permissions: Optional[List[str]] = None
+
+
+class RoleOut(BaseModel):
+    id: int
+    name: str
+    key: str
+    description: Optional[str]
+    permissions: List[str]
+    is_system: bool
+
+    class Config:
+        from_attributes = True

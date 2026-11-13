@@ -1,0 +1,137 @@
+from datetime import datetime, timezone
+from typing import List, Optional
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core.db import get_db
+from app.core.permissions import ALL_PERMISSIONS
+from app.core.security import decode_token
+from app.core.tenancy import extract_tenant_slug
+from app.models import ActivityLog, Campus, Organization, Role, User
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+
+async def get_request_org(request: Request, db: AsyncSession = Depends(get_db)) -> Optional[Organization]:
+    slug = extract_tenant_slug(request)
+    if not slug:
+        return None
+    res = await db.execute(select(Organization).where(Organization.slug == slug, Organization.is_active == True))
+    return res.scalar_one_or_none()
+
+
+async def get_current_user(
+    request: Request,
+    token: str = Depends(oauth2_scheme),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    payload = decode_token(token)
+    if not payload or payload.get("type") != "access":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+
+    user_id = payload.get("sub")
+    org_id = payload.get("org_id")
+    if not user_id or not org_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token claims")
+
+    res = await db.execute(
+        select(User)
+        .options(selectinload(User.role), selectinload(User.organization).selectinload(Organization.plan))
+        .where(User.id == int(user_id), User.organization_id == int(org_id))
+    )
+    user = res.scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
+
+    if not user.organization or not user.organization.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Institution workspace is suspended")
+
+    # Strict cross-tenant host check
+    host_slug = extract_tenant_slug(request)
+    if host_slug and host_slug != user.organization.slug:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token does not belong to this institution")
+
+    return user
+
+
+def get_user_permissions(user: User) -> List[str]:
+    if user.is_platform_admin:
+        return list(ALL_PERMISSIONS)
+    if user.role:
+        if user.role.key == "owner":
+            return list(ALL_PERMISSIONS)
+        return list(user.role.permissions or [])
+    return []
+
+
+def require_permission(permission: str):
+    async def _guard(user: User = Depends(get_current_user)) -> User:
+        perms = set(get_user_permissions(user))
+        if permission not in perms:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Missing required permission: {permission}",
+            )
+        return user
+
+    return _guard
+
+
+def require_active_subscription(user: User = Depends(get_current_user)) -> User:
+    org = user.organization
+    if not org:
+        raise HTTPException(status_code=403, detail="No institution found")
+    now = datetime.now(timezone.utc)
+    if org.subscription_status == "active":
+        if org.subscription_ends_at and org.subscription_ends_at.replace(tzinfo=timezone.utc) < now:
+            raise HTTPException(status_code=402, detail="Subscription expired. Please renew your plan.")
+        return user
+    if org.subscription_status == "trial":
+        if org.trial_ends_at and org.trial_ends_at.replace(tzinfo=timezone.utc) < now:
+            raise HTTPException(status_code=402, detail="Trial period ended. Please upgrade to a plan.")
+        return user
+    raise HTTPException(status_code=402, detail="No active institution subscription")
+
+
+async def get_campus_context(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Optional[int]:
+    """Resolves campus_id from request header or user's assigned campus."""
+    header_val = request.headers.get("x-campus-id")
+    if header_val:
+        try:
+            return int(header_val)
+        except ValueError:
+            pass
+    return user.campus_id
+
+
+async def record_activity(
+    db: AsyncSession,
+    org_id: int,
+    user_id: Optional[int],
+    action: str,
+    entity_type: Optional[str] = None,
+    entity_id: Optional[int] = None,
+    details: Optional[dict] = None,
+    ip_address: Optional[str] = None,
+):
+    try:
+        log = ActivityLog(
+            organization_id=org_id,
+            user_id=user_id,
+            action=action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            details=details or {},
+            ip_address=ip_address,
+        )
+        db.add(log)
+        await db.commit()
+    except Exception as e:
+        print(f"[EduFlow ActivityLog] Error writing audit log: {e}")

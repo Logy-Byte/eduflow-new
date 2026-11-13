@@ -1,0 +1,200 @@
+name: Build & Send EduFlow APK to Telegram
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - deploy
+      - prod
+    paths:
+      - 'frontend_flutter/**'
+      - '.github/workflows/flutter-apk-telegram.yml'
+  workflow_dispatch:
+    inputs:
+      build_target:
+        description: 'APK build target (arm64-v8a or universal)'
+        required: false
+        default: 'arm64'
+        type: choice
+        options:
+          - 'arm64'
+          - 'universal'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-send-telegram:
+    name: Build Android APK & Send to Telegram
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Cache Flutter Pub Packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.pub-cache
+            frontend_flutter/.dart_tool
+          key: ${{ runner.os }}-pub-${{ hashFiles('frontend_flutter/pubspec.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
+
+      - name: Install Dependencies
+        working-directory: frontend_flutter
+        run: flutter pub get
+
+      - name: Build Android Release APK
+        working-directory: frontend_flutter
+        run: |
+          if [ "${{ github.event.inputs.build_target }}" = "universal" ]; then
+            echo "Building universal release APK..."
+            flutter build apk --release --android-skip-build-dependency-validation
+          else
+            echo "Building split-per-abi release APK (arm64-v8a optimized for Telegram <50MB limit)..."
+            flutter build apk --release --split-per-abi --android-skip-build-dependency-validation
+          fi
+
+      - name: Locate APK & Extract Metadata
+        id: apk-info
+        working-directory: frontend_flutter
+        run: |
+          APK_PATH=$(find build/app/outputs/flutter-apk -type f -name "*arm64-v8a*.apk" | head -n 1)
+          
+          if [ -z "$APK_PATH" ]; then
+            APK_PATH=$(find build/app/outputs/flutter-apk -type f -name "*release*.apk" | head -n 1)
+          fi
+
+          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
+            echo "::error::No release APK found in build/app/outputs/flutter-apk"
+            exit 1
+          fi
+
+          echo "Found APK at: $APK_PATH"
+          APK_SIZE=$(du -h "$APK_PATH" | cut -f1)
+          APK_BYTES=$(stat -c%s "$APK_PATH" 2>/dev/null || wc -c < "$APK_PATH" | tr -d ' ')
+          echo "APK Size: $APK_SIZE ($APK_BYTES bytes)"
+
+          VERSION=$(grep '^version: ' pubspec.yaml | cut -d ' ' -f 2 | tr -d '\r\n')
+          COMMIT_SHA=$(git rev-parse --short HEAD)
+          COMMIT_MSG=$(git log -1 --pretty=%B | head -n 1)
+
+          echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
+          echo "apk_size=$APK_SIZE" >> "$GITHUB_OUTPUT"
+          echo "apk_bytes=$APK_BYTES" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+          echo "commit_msg=$COMMIT_MSG" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK as Pipeline Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eduflow-release-apk
+          path: frontend_flutter/${{ steps.apk-info.outputs.apk_path }}
+          retention-days: 14
+
+      - name: Send APK Document to Telegram
+        if: success()
+        working-directory: frontend_flutter
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.TELEGRAM_CHANNEL_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::warning::TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID/TELEGRAM_CHANNEL_ID secret is not set. Skipping Telegram notification."
+            exit 0
+          fi
+
+          APK_FILE="${{ steps.apk-info.outputs.apk_path }}"
+          APP_NAME="EduFlow — School & University OS"
+          VERSION="${{ steps.apk-info.outputs.version }}"
+          APK_SIZE="${{ steps.apk-info.outputs.apk_size }}"
+          APK_BYTES="${{ steps.apk-info.outputs.apk_bytes }}"
+          COMMIT_SHA="${{ steps.apk-info.outputs.commit_sha }}"
+          COMMIT_MSG="${{ steps.apk-info.outputs.commit_msg }}"
+          BRANCH="${GITHUB_REF#refs/heads/}"
+          TIMESTAMP=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
+          RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          CAPTION=$(printf "%s\n" \
+            "🎓 <b>${APP_NAME}</b>" \
+            "🏷️ <b>Version:</b> ${VERSION}" \
+            "📦 <b>File Size:</b> ${APK_SIZE}" \
+            "⚙️ <b>Build Run:</b> #${GITHUB_RUN_NUMBER}" \
+            "🌿 <b>Branch:</b> ${BRANCH}" \
+            "🔗 <b>Commit:</b> <code>${COMMIT_SHA}</code>" \
+            "📝 <b>Message:</b> ${COMMIT_MSG}" \
+            "🕒 <b>Built At:</b> ${TIMESTAMP}" \
+            "✅ <b>Status:</b> Build Successful")
+
+          if [ "$APK_BYTES" -gt 50000000 ]; then
+            echo "::warning::APK file size ($APK_SIZE) exceeds Telegram 50MB limit. Sending notification message with artifact link instead."
+            MSG=$(printf "%s\n" \
+              "${CAPTION}" \
+              "" \
+              "⚠️ <i>APK size (${APK_SIZE}) exceeds Telegram's 50MB direct bot upload limit.</i>" \
+              "⬇️ <a href=\"${RUN_URL}\">Download APK from GitHub Actions Artifacts</a>")
+            curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              -d chat_id="${TELEGRAM_CHAT_ID}" \
+              -d parse_mode="HTML" \
+              -d text="${MSG}"
+          else
+            echo "Sending APK to Telegram chat/channel ${TELEGRAM_CHAT_ID}..."
+            HTTP_RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+              -F chat_id="${TELEGRAM_CHAT_ID}" \
+              -F document=@"${APK_FILE}" \
+              -F parse_mode="HTML" \
+              -F caption="${CAPTION}")
+
+            HTTP_CODE=$(echo "$HTTP_RESPONSE" | tail -n1)
+            RESPONSE_BODY=$(echo "$HTTP_RESPONSE" | sed '$d')
+
+            if [ "$HTTP_CODE" -ne 200 ]; then
+              echo "::error::Telegram API responded with HTTP ${HTTP_CODE}: ${RESPONSE_BODY}"
+              exit 1
+            fi
+
+            echo "APK successfully dispatched to Telegram."
+          fi
+
+      - name: Send Failure Alert to Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.TELEGRAM_CHANNEL_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            exit 0
+          fi
+
+          COMMIT_SHA=$(git rev-parse --short HEAD || echo "unknown")
+          BRANCH="${GITHUB_REF#refs/heads/}"
+          RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          FAIL_MSG=$(printf "%s\n" \
+            "❌ <b>EduFlow Flutter Android Build FAILED</b>" \
+            "🌿 <b>Branch:</b> ${BRANCH}" \
+            "🔗 <b>Commit:</b> <code>${COMMIT_SHA}</code>" \
+            "⚙️ <b>Run:</b> #${GITHUB_RUN_NUMBER}" \
+            "🌐 <b>Logs:</b> <a href=\"${RUN_URL}\">View Pipeline Details</a>")
+
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_CHAT_ID}" \
+            -d parse_mode="HTML" \
+            -d text="${FAIL_MSG}"

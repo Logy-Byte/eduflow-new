@@ -1,0 +1,97 @@
+name: Deploy EduFlow Platform
+
+on:
+  push:
+    branches:
+      - deploy
+      - prod
+      - main
+      - master
+    paths:
+      - 'backend/**'
+      - 'frontend_flutter/**'
+      - 'deploy/**'
+      - 'docker-compose.yml'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+jobs:
+  # -------------------------------------------------------------
+  # Development Environment Deployment
+  # -------------------------------------------------------------
+  deploy-dev:
+    if: github.ref == 'refs/heads/deploy' || github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, dev]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Sync Files to Dev Server
+        run: |
+          rsync -rlpt --delete \
+            --exclude='.git' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='node_modules' \
+            --exclude='.venv' \
+            --exclude='__pycache__' \
+            --exclude='*.db' \
+            --exclude='*.sqlite' \
+            --exclude='.dart_tool' \
+            --exclude='build' \
+            . /opt/stacks/eduflow-dev/
+
+      - name: Deploy Dev with Docker Compose & PostgreSQL
+        working-directory: /opt/stacks/eduflow-dev
+        run: |
+          if [ ! -f .env ]; then
+            echo "Creating initial .env from .env.example..."
+            cp .env.example .env
+          fi
+          docker compose -p eduflow-dev build
+          docker compose -p eduflow-dev up -d eduflow-db
+          # Run database migrations and seeding
+          docker compose -p eduflow-dev run --rm -w /app eduflow-backend python migrate.py
+          docker compose -p eduflow-dev run --rm -w /app eduflow-backend python -c "import asyncio; from app.seed import seed_data; asyncio.run(seed_data())"
+          docker compose -p eduflow-dev up -d
+          docker image prune -f
+
+  # -------------------------------------------------------------
+  # Production Environment Deployment
+  # -------------------------------------------------------------
+  deploy-prod:
+    if: github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    runs-on: [self-hosted, production]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Sync Files to Production Server
+        run: |
+          rsync -rlpt --delete \
+            --exclude='.git' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='node_modules' \
+            --exclude='.venv' \
+            --exclude='__pycache__' \
+            --exclude='*.db' \
+            --exclude='*.sqlite' \
+            --exclude='.dart_tool' \
+            --exclude='build' \
+            . /opt/stacks/eduflow-prod/
+
+      - name: Deploy Prod with Docker Compose & PostgreSQL
+        working-directory: /opt/stacks/eduflow-prod
+        run: |
+          if [ ! -f .env ]; then
+            echo "Creating initial .env from .env.production.example..."
+            cp .env.production.example .env
+          fi
+          docker compose -p eduflow-prod build
+          docker compose -p eduflow-prod up -d eduflow-db
+          # Run database migrations and seeding
+          docker compose -p eduflow-prod run --rm -w /app eduflow-backend python migrate.py
+          docker compose -p eduflow-prod run --rm -w /app eduflow-backend python -c "import asyncio; from app.seed import seed_data; asyncio.run(seed_data())"
+          docker compose -p eduflow-prod up -d
+          docker image prune -f
