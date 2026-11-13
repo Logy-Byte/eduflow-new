@@ -154,7 +154,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 const SizedBox(width: 12),
                 IconButton.filled(
-                  style: IconButton.filledStyleFrom(backgroundColor: AppConstants.primaryIndigo),
+                  style: IconButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
                   icon: const Icon(Icons.send, size: 20, color: Colors.white),
                   onPressed: _sendMessage,
                 ),
