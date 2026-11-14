@@ -8,7 +8,7 @@ android {
         resValues = true
     }
     
-    namespace = "in.logybyte.eduflow"
+    namespace = "com.logybyte.eduflow"
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
@@ -18,7 +18,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "in.logybyte.eduflow"
+        applicationId = "com.logybyte.eduflow"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

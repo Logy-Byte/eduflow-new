@@ -1,4 +1,4 @@
-package in.logybyte.eduflow
+package com.logybyte.eduflow
 
 import io.flutter.embedding.android.FlutterActivity
 
