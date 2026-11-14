@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
 from app.core.security import get_password_hash
-from app.models import Department, Role, TeacherProfile, User
+from app.models import Department, Role, Shift, TeacherProfile, User
 from app.schemas.schemas import TeacherCreate, TeacherOut
 
 router = APIRouter(prefix="/teachers", tags=["Teachers & Faculty"])
@@ -16,6 +16,8 @@ router = APIRouter(prefix="/teachers", tags=["Teachers & Faculty"])
 @router.get("", response_model=List[TeacherOut])
 async def list_teachers(
     department_id: Optional[int] = None,
+    shift_id: Optional[int] = None,
+    employment_type: Optional[str] = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -24,11 +26,16 @@ async def list_teachers(
         .options(
             selectinload(TeacherProfile.user),
             selectinload(TeacherProfile.department),
+            selectinload(TeacherProfile.shift),
         )
         .where(TeacherProfile.organization_id == user.organization_id)
     )
     if department_id:
         query = query.where(TeacherProfile.department_id == department_id)
+    if shift_id:
+        query = query.where(TeacherProfile.shift_id == shift_id)
+    if employment_type:
+        query = query.where(TeacherProfile.employment_type == employment_type)
 
     res = await db.execute(query.order_by(TeacherProfile.id))
     profiles = res.scalars().all()
@@ -37,6 +44,7 @@ async def list_teachers(
     for p in profiles:
         u = p.user
         dept_name = p.department.name if p.department else None
+        shift_name = p.shift.name if p.shift else None
         output.append({
             "id": p.id,
             "user_id": p.user_id,
@@ -45,10 +53,15 @@ async def list_teachers(
             "phone": u.phone,
             "department_id": p.department_id,
             "department_name": dept_name,
+            "shift_id": p.shift_id,
+            "shift_name": shift_name,
             "employee_code": p.employee_code,
             "qualification": p.qualification,
             "specialization": p.specialization,
             "designation": p.designation,
+            "employment_type": p.employment_type or "permanent",
+            "max_weekly_hours": p.max_weekly_hours or 24.0,
+            "hourly_rate": p.hourly_rate or 0.0,
         })
     return output
 
@@ -91,10 +104,14 @@ async def add_teacher(
         organization_id=user.organization_id,
         campus_id=user.campus_id,
         department_id=data.department_id,
+        shift_id=data.shift_id,
         employee_code=data.employee_code or f"EMP-{new_user.id:03d}",
         qualification=data.qualification,
         specialization=data.specialization,
         designation=data.designation or "Senior Faculty",
+        employment_type=data.employment_type or "permanent",
+        max_weekly_hours=data.max_weekly_hours or 24.0,
+        hourly_rate=data.hourly_rate or 0.0,
     )
     db.add(profile)
     await db.commit()
@@ -106,6 +123,12 @@ async def add_teacher(
         d_obj = d_res.scalar_one_or_none()
         dept_name = d_obj.name if d_obj else None
 
+    shift_name = None
+    if data.shift_id:
+        s_res = await db.execute(select(Shift).where(Shift.id == data.shift_id))
+        s_obj = s_res.scalar_one_or_none()
+        shift_name = s_obj.name if s_obj else None
+
     return {
         "id": profile.id,
         "user_id": new_user.id,
@@ -114,8 +137,13 @@ async def add_teacher(
         "phone": new_user.phone,
         "department_id": profile.department_id,
         "department_name": dept_name,
+        "shift_id": profile.shift_id,
+        "shift_name": shift_name,
         "employee_code": profile.employee_code,
         "qualification": profile.qualification,
         "specialization": profile.specialization,
         "designation": profile.designation,
+        "employment_type": profile.employment_type,
+        "max_weekly_hours": profile.max_weekly_hours,
+        "hourly_rate": profile.hourly_rate,
     }

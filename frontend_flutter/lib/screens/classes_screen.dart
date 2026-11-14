@@ -65,16 +65,35 @@ class _ClassesScreenState extends State<ClassesScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: AppConstants.primaryLight,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  'Section ${c['section']}',
-                                  style: const TextStyle(color: AppConstants.primaryIndigo, fontWeight: FontWeight.bold, fontSize: 11),
-                                ),
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: AppConstants.primaryLight,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      'Section ${c['section']}',
+                                      style: const TextStyle(color: AppConstants.primaryIndigo, fontWeight: FontWeight.bold, fontSize: 11),
+                                    ),
+                                  ),
+                                  if (c['shift_name'] != null) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.amber.shade50,
+                                        border: Border.all(color: Colors.amber.shade200),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        c['shift_name'],
+                                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                               Icon(Icons.meeting_room_outlined, color: Colors.grey.shade400, size: 20),
                             ],

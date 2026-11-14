@@ -23,6 +23,10 @@ PERMISSION_GROUPS: List[Dict] = [
         {"key": "classes.view", "label": "View classes, sections & rooms"},
         {"key": "classes.manage", "label": "Create & organize classes & batches"},
     ]},
+    {"module": "shifts", "label": "Shifts & Timing Management", "permissions": [
+        {"key": "shifts.view", "label": "View academic & batch shifts"},
+        {"key": "shifts.manage", "label": "Configure shifts, batch hours & faculty workload limits"},
+    ]},
     {"module": "subjects", "label": "Subjects & Curriculum", "permissions": [
         {"key": "subjects.view", "label": "View subject catalog & syllabus"},
         {"key": "subjects.manage", "label": "Add / edit subjects & credit hours"},
@@ -96,6 +100,7 @@ DEFAULT_ROLES: Dict[str, Dict] = {
             "students.view", "students.manage",
             "teachers.view", "teachers.manage",
             "classes.view", "classes.manage",
+            "shifts.view", "shifts.manage",
             "subjects.view", "subjects.manage",
             "timetable.view", "timetable.manage",
             "attendance.view", "attendance.manage",

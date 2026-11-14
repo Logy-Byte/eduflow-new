@@ -12,6 +12,7 @@ from app.seed import seed_data
 from app.api.auth import public_router, router as auth_router
 from app.api.organization import router as org_router
 from app.api.campuses import router as campuses_router
+from app.api.shifts import router as shifts_router
 from app.api.academic_years import router as ay_router
 from app.api.classes import router as classes_router
 from app.api.students import router as students_router
@@ -83,7 +84,7 @@ app.add_middleware(
 )
 
 for r in (
-    public_router, auth_router, org_router, campuses_router, ay_router,
+    public_router, auth_router, org_router, campuses_router, shifts_router, ay_router,
     classes_router, students_router, teachers_router, subjects_router,
     tt_router, att_router, assignments_router, exams_router, fees_router,
     library_router, notices_router, chat_router, dashboard_router,

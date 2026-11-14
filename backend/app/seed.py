@@ -24,6 +24,7 @@ from app.models import (
     Plan,
     Role,
     SchoolClass,
+    Shift,
     StudentAttendance,
     StudentGrade,
     StudentProfile,
@@ -159,6 +160,43 @@ async def seed_data():
             is_current=True,
         )
         db.add(acad_year)
+        await db.flush()
+
+        # Shifts & Batch Timings (Schools, Colleges & Coaching Centers)
+        shift_morn = Shift(
+            organization_id=school.id,
+            campus_id=campus_main.id,
+            name="Morning Regular Shift",
+            code="MORN",
+            shift_type="morning",
+            start_time="07:45",
+            end_time="13:30",
+            description="Primary & High School regular academic curriculum shift",
+            is_active=True,
+        )
+        shift_eve = Shift(
+            organization_id=school.id,
+            campus_id=campus_city.id,
+            name="Evening Entrance Coaching & Test Series",
+            code="EVE-JEE",
+            shift_type="evening",
+            start_time="16:30",
+            end_time="20:30",
+            description="IIT-JEE, NEET & Olympiad crash and repeater coaching batches",
+            is_active=True,
+        )
+        shift_wkd = Shift(
+            organization_id=school.id,
+            campus_id=campus_city.id,
+            name="Weekend University & Fast-Track Intensive",
+            code="WKD-FST",
+            shift_type="weekend",
+            start_time="09:00",
+            end_time="17:00",
+            description="Executive degree, coding bootcamp & weekend test prep",
+            is_active=True,
+        )
+        db.add_all([shift_morn, shift_eve, shift_wkd])
         await db.flush()
 
         # Departments
@@ -320,29 +358,38 @@ async def seed_data():
             organization_id=school.id,
             campus_id=campus_main.id,
             department_id=dept_sci.id,
+            shift_id=shift_morn.id,
             employee_code="FAC-001",
             qualification="Ph.D in Applied Mathematics, Cambridge",
             specialization="Calculus & Mathematical Modeling",
             designation="Head of Department",
+            employment_type="permanent",
+            max_weekly_hours=20.0,
+            hourly_rate=0.0,
         )
         tp2 = TeacherProfile(
             user_id=teacher_cs.id,
             organization_id=school.id,
-            campus_id=campus_main.id,
+            campus_id=campus_city.id,
             department_id=dept_cs.id,
+            shift_id=shift_eve.id,
             employee_code="FAC-002",
             qualification="M.Tech Computer Science, IIT",
             specialization="Algorithms, Machine Learning & Robotics",
-            designation="Senior Faculty",
+            designation="Competitive Exam Mentor & Senior Lecturer",
+            employment_type="visiting_lecturer",
+            max_weekly_hours=16.0,
+            hourly_rate=1500.0,
         )
         db.add_all([tp1, tp2])
         await db.flush()
 
-        # Classes
+        # Classes & Batches (School Classes + Coaching Batches)
         c10a = SchoolClass(
             organization_id=school.id,
             campus_id=campus_main.id,
             academic_year_id=acad_year.id,
+            shift_id=shift_morn.id,
             name="Grade 10",
             section="A",
             room_id=r101.id,
@@ -353,6 +400,7 @@ async def seed_data():
             organization_id=school.id,
             campus_id=campus_main.id,
             academic_year_id=acad_year.id,
+            shift_id=shift_morn.id,
             name="Grade 10",
             section="B",
             capacity=40,
@@ -361,11 +409,23 @@ async def seed_data():
             organization_id=school.id,
             campus_id=campus_main.id,
             academic_year_id=acad_year.id,
+            shift_id=shift_morn.id,
             name="Grade 12",
             section="Science",
             capacity=35,
         )
-        db.add_all([c10a, c10b, c12sci])
+        c_jee = SchoolClass(
+            organization_id=school.id,
+            campus_id=campus_city.id,
+            academic_year_id=acad_year.id,
+            shift_id=shift_eve.id,
+            name="JEE Advanced Super-30",
+            section="Evening Batch",
+            room_id=lab1.id,
+            class_teacher_id=teacher_cs.id,
+            capacity=30,
+        )
+        db.add_all([c10a, c10b, c12sci, c_jee])
         await db.flush()
 
         # Student Profiles
@@ -374,6 +434,7 @@ async def seed_data():
             organization_id=school.id,
             campus_id=campus_main.id,
             class_id=c10a.id,
+            shift_id=shift_morn.id,
             roll_number="10A-01",
             admission_number="ADM-2026-0101",
             admission_date=date(2026, 6, 5),
@@ -435,6 +496,7 @@ async def seed_data():
         tt1 = TimetableSlot(
             organization_id=school.id,
             class_id=c10a.id,
+            shift_id=shift_morn.id,
             subject_id=sub_math.id,
             teacher_id=teacher_math.id,
             room_id=r101.id,
@@ -446,6 +508,7 @@ async def seed_data():
         tt2 = TimetableSlot(
             organization_id=school.id,
             class_id=c10a.id,
+            shift_id=shift_morn.id,
             subject_id=sub_cs.id,
             teacher_id=teacher_cs.id,
             room_id=lab1.id,
@@ -454,7 +517,19 @@ async def seed_data():
             start_time="09:50",
             end_time="10:35",
         )
-        db.add_all([tt1, tt2])
+        tt3 = TimetableSlot(
+            organization_id=school.id,
+            class_id=c_jee.id,
+            shift_id=shift_eve.id,
+            subject_id=sub_cs.id,
+            teacher_id=teacher_cs.id,
+            room_id=lab1.id,
+            day_of_week=0,  # Monday
+            period_number=1,
+            start_time="17:00",
+            end_time="18:30",
+        )
+        db.add_all([tt1, tt2, tt3])
 
         # Today's Attendance
         today = date.today()

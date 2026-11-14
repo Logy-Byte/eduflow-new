@@ -136,6 +136,26 @@ class Department(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
+class Shift(Base):
+    """Academic / Batch Shift (Morning, Regular/Afternoon, Evening, Weekend)."""
+    __tablename__ = "shifts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    name = Column(String(80), nullable=False)  # Morning Shift, Evening Super-30 Batch
+    code = Column(String(30), nullable=True)  # MORN, EVE, WKD
+    shift_type = Column(String(40), default="regular")  # morning, afternoon, evening, weekend, crash_batch
+    start_time = Column(String(10), nullable=False)  # "08:00"
+    end_time = Column(String(10), nullable=False)  # "13:30"
+    description = Column(Text, nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    organization = relationship("Organization")
+    campus = relationship("Campus")
+
+
 class ClassRoom(Base):
     """Rooms, Lecture Halls, Laboratories."""
     __tablename__ = "class_rooms"
@@ -161,9 +181,12 @@ class SchoolClass(Base):
     name = Column(String(80), nullable=False)  # Grade 10
     section = Column(String(20), default="A")  # A, B, C
     room_id = Column(Integer, ForeignKey("class_rooms.id"), nullable=True)
+    shift_id = Column(Integer, ForeignKey("shifts.id"), nullable=True)
     class_teacher_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     capacity = Column(Integer, default=45)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    shift = relationship("Shift")
 
 
 class User(Base):
@@ -201,6 +224,7 @@ class StudentProfile(Base):
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
     class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True)
+    shift_id = Column(Integer, ForeignKey("shifts.id"), nullable=True)
     roll_number = Column(String(30), nullable=True)
     admission_number = Column(String(40), nullable=True, index=True)
     admission_date = Column(Date, default=date.today)
@@ -218,6 +242,7 @@ class StudentProfile(Base):
 
     user = relationship("User", foreign_keys=[user_id])
     school_class = relationship("SchoolClass", foreign_keys=[class_id])
+    shift = relationship("Shift", foreign_keys=[shift_id])
 
 
 class TeacherProfile(Base):
@@ -229,14 +254,19 @@ class TeacherProfile(Base):
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
     department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
+    shift_id = Column(Integer, ForeignKey("shifts.id"), nullable=True)
     employee_code = Column(String(40), nullable=True, index=True)
     qualification = Column(String(150), nullable=True)  # M.Sc, Ph.D, B.Ed
     specialization = Column(String(120), nullable=True)
     joining_date = Column(Date, default=date.today)
     designation = Column(String(80), default="Senior Faculty")
+    employment_type = Column(String(40), default="permanent")  # permanent, visiting_lecturer, adjunct, tutor
+    max_weekly_hours = Column(Float, default=24.0)
+    hourly_rate = Column(Float, default=0.0)
 
     user = relationship("User")
     department = relationship("Department")
+    shift = relationship("Shift")
 
 
 class Subject(Base):
@@ -265,6 +295,7 @@ class TimetableSlot(Base):
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=False)
     subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    shift_id = Column(Integer, ForeignKey("shifts.id"), nullable=True)
     teacher_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     room_id = Column(Integer, ForeignKey("class_rooms.id"), nullable=True)
     day_of_week = Column(Integer, nullable=False)  # 0=Monday, 1=Tuesday, ... 5=Saturday
@@ -276,6 +307,7 @@ class TimetableSlot(Base):
     subject = relationship("Subject")
     teacher = relationship("User")
     room = relationship("ClassRoom")
+    shift = relationship("Shift")
 
 
 class StudentAttendance(Base):

@@ -66,7 +66,42 @@ class OrganizationUpdate(BaseModel):
     currency: Optional[str] = None
 
 
-# ---------------- Campuses & Academic Years ----------------
+# ---------------- Campuses, Academic Years & Shifts ----------------
+class ShiftCreate(BaseModel):
+    name: str  # Morning Shift, Evening Super-30 Batch
+    code: Optional[str] = None
+    shift_type: Optional[str] = "regular"  # morning, afternoon, evening, weekend, crash_batch
+    start_time: str  # "08:00"
+    end_time: str  # "13:30"
+    campus_id: Optional[int] = None
+    description: Optional[str] = None
+
+
+class ShiftUpdate(BaseModel):
+    name: Optional[str] = None
+    code: Optional[str] = None
+    shift_type: Optional[str] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class ShiftOut(BaseModel):
+    id: int
+    name: str
+    code: Optional[str]
+    shift_type: str
+    start_time: str
+    end_time: str
+    campus_id: Optional[int]
+    description: Optional[str]
+    is_active: bool
+
+    class Config:
+        from_attributes = True
+
+
 class CampusCreate(BaseModel):
     name: str
     code: Optional[str] = None
@@ -129,6 +164,7 @@ class SchoolClassCreate(BaseModel):
     name: str  # Grade 10
     section: str = "A"
     campus_id: Optional[int] = None
+    shift_id: Optional[int] = None
     academic_year_id: Optional[int] = None
     room_id: Optional[int] = None
     class_teacher_id: Optional[int] = None
@@ -140,6 +176,8 @@ class SchoolClassOut(BaseModel):
     name: str
     section: str
     campus_id: Optional[int]
+    shift_id: Optional[int] = None
+    shift_name: Optional[str] = None
     room_id: Optional[int]
     class_teacher_id: Optional[int]
     capacity: int
@@ -154,6 +192,7 @@ class StudentCreate(BaseModel):
     email: EmailStr
     password: Optional[str] = "student123"
     class_id: int
+    shift_id: Optional[int] = None
     roll_number: Optional[str] = None
     admission_number: Optional[str] = None
     dob: Optional[date] = None
@@ -169,6 +208,7 @@ class StudentCreate(BaseModel):
 class StudentUpdate(BaseModel):
     full_name: Optional[str] = None
     class_id: Optional[int] = None
+    shift_id: Optional[int] = None
     roll_number: Optional[str] = None
     phone: Optional[str] = None
     parent_name: Optional[str] = None
@@ -184,6 +224,8 @@ class StudentOut(BaseModel):
     email: str
     class_id: Optional[int]
     class_name: Optional[str] = None
+    shift_id: Optional[int] = None
+    shift_name: Optional[str] = None
     roll_number: Optional[str]
     admission_number: Optional[str]
     dob: Optional[date]
@@ -204,10 +246,14 @@ class TeacherCreate(BaseModel):
     password: Optional[str] = "teacher123"
     phone: Optional[str] = None
     department_id: Optional[int] = None
+    shift_id: Optional[int] = None
     employee_code: Optional[str] = None
     qualification: Optional[str] = None
     specialization: Optional[str] = None
     designation: Optional[str] = "Senior Faculty"
+    employment_type: Optional[str] = "permanent"  # permanent, visiting_lecturer, adjunct, tutor
+    max_weekly_hours: Optional[float] = 24.0
+    hourly_rate: Optional[float] = 0.0
 
 
 class TeacherOut(BaseModel):
@@ -218,10 +264,15 @@ class TeacherOut(BaseModel):
     phone: Optional[str]
     department_id: Optional[int]
     department_name: Optional[str] = None
+    shift_id: Optional[int] = None
+    shift_name: Optional[str] = None
     employee_code: Optional[str]
     qualification: Optional[str]
     specialization: Optional[str]
     designation: Optional[str]
+    employment_type: Optional[str] = "permanent"
+    max_weekly_hours: Optional[float] = 24.0
+    hourly_rate: Optional[float] = 0.0
 
     class Config:
         from_attributes = True
@@ -255,6 +306,7 @@ class SubjectOut(BaseModel):
 class TimetableSlotCreate(BaseModel):
     class_id: int
     subject_id: int
+    shift_id: Optional[int] = None
     teacher_id: Optional[int] = None
     room_id: Optional[int] = None
     day_of_week: int  # 0=Monday ... 5=Saturday
@@ -268,6 +320,8 @@ class TimetableSlotOut(BaseModel):
     class_id: int
     subject_id: int
     subject_name: Optional[str] = None
+    shift_id: Optional[int] = None
+    shift_name: Optional[str] = None
     teacher_id: Optional[int]
     teacher_name: Optional[str] = None
     room_id: Optional[int]
