@@ -44,12 +44,7 @@ jobs:
       - name: Deploy Dev with Docker Compose & PostgreSQL
         working-directory: /opt/stacks/eduflow-dev
         run: |
-          if [ ! -f .env ]; then
-            echo "Creating initial .env from .env.example..."
-            cp .env.example .env
-          fi
           docker compose -p eduflow-dev build
-          docker compose -p eduflow-dev up -d eduflow-db
           # Run database migrations and seeding
           docker compose -p eduflow-dev run --rm -w /app eduflow-backend python migrate.py
           docker compose -p eduflow-dev run --rm -w /app eduflow-backend python -c "import asyncio; from app.seed import seed_data; asyncio.run(seed_data())"
@@ -84,12 +79,7 @@ jobs:
       - name: Deploy Prod with Docker Compose & PostgreSQL
         working-directory: /opt/stacks/eduflow-prod
         run: |
-          if [ ! -f .env ]; then
-            echo "Creating initial .env from .env.production.example..."
-            cp .env.production.example .env
-          fi
           docker compose -p eduflow-prod build
-          docker compose -p eduflow-prod up -d eduflow-db
           # Run database migrations and seeding
           docker compose -p eduflow-prod run --rm -w /app eduflow-backend python migrate.py
           docker compose -p eduflow-prod run --rm -w /app eduflow-backend python -c "import asyncio; from app.seed import seed_data; asyncio.run(seed_data())"
