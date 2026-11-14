@@ -7,9 +7,6 @@ on:
       - master
       - deploy
       - prod
-    paths:
-      - 'frontend_flutter/**'
-      - '.github/workflows/flutter-apk-telegram.yml'
   workflow_dispatch:
     inputs:
       build_target:
