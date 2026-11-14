@@ -13,6 +13,7 @@ async def init_db_schema():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     print("[EduFlow Migration] All database tables created/verified successfully.")
+    await engine.dispose()
 
 
 def run_migrations():
