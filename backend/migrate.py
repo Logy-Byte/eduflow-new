@@ -1,7 +1,18 @@
+import asyncio
 import os
 import sys
 from alembic.config import Config
 from alembic import command
+from app.core.db import engine, Base
+# Import all models to ensure they are registered on Base.metadata
+import app.models.models  # noqa: F401
+
+
+async def init_db_schema():
+    print("[EduFlow Migration] Ensuring all tables exist via Base.metadata.create_all...")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    print("[EduFlow Migration] All database tables created/verified successfully.")
 
 
 def run_migrations():
@@ -9,20 +20,24 @@ def run_migrations():
     ini_path = os.path.join(backend_dir, "alembic.ini")
     script_dir = os.path.join(backend_dir, "alembic")
 
-    print(f"[EduFlow Migration] Initializing migrations from: {ini_path}")
-
-    if not os.path.isfile(ini_path):
-        print(f"[EduFlow Migration] Note: {ini_path} not found or using direct metadata reflection.", file=sys.stderr)
-        return
-
-    alembic_cfg = Config(ini_path)
-    alembic_cfg.set_main_option("script_location", script_dir)
-
+    # 1. Direct DDL synchronization to guarantee all tables exist in PostgreSQL/SQLite
     try:
-        command.upgrade(alembic_cfg, "head")
-        print("[EduFlow Migration] Database schema upgraded to head successfully.")
+        asyncio.run(init_db_schema())
     except Exception as e:
-        print(f"[EduFlow Migration] Migration notice: {e}", file=sys.stderr)
+        print(f"[EduFlow Migration] Error during schema initialization: {e}", file=sys.stderr)
+        raise
+
+    # 2. Alembic migration execution
+    if os.path.isfile(ini_path):
+        print(f"[EduFlow Migration] Initializing Alembic migrations from: {ini_path}")
+        alembic_cfg = Config(ini_path)
+        alembic_cfg.set_main_option("script_location", script_dir)
+
+        try:
+            command.upgrade(alembic_cfg, "head")
+            print("[EduFlow Migration] Database schema upgraded to head successfully.")
+        except Exception as e:
+            print(f"[EduFlow Migration] Alembic notice: {e}", file=sys.stderr)
 
 
 if __name__ == "__main__":

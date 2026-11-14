@@ -48,7 +48,7 @@ jobs:
           # Run database migrations and seeding
           docker compose -p eduflow-dev run --rm -w /app eduflow-backend python migrate.py
           docker compose -p eduflow-dev run --rm -w /app eduflow-backend python -c "import asyncio; from app.seed import seed_data; asyncio.run(seed_data())"
-          docker compose -p eduflow-dev up -d
+          docker compose -p eduflow-dev up -d --remove-orphans
           docker image prune -f
 
   # -------------------------------------------------------------
@@ -83,5 +83,5 @@ jobs:
           # Run database migrations and seeding
           docker compose -p eduflow-prod run --rm -w /app eduflow-backend python migrate.py
           docker compose -p eduflow-prod run --rm -w /app eduflow-backend python -c "import asyncio; from app.seed import seed_data; asyncio.run(seed_data())"
-          docker compose -p eduflow-prod up -d
+          docker compose -p eduflow-prod up -d --remove-orphans
           docker image prune -f
