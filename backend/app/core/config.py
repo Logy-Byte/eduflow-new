@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     BASE_DOMAIN: Optional[str] = None
     PUBLIC_SCHEME: Optional[str] = None
     PUBLIC_PORT: Optional[str] = None
-    API_HOSTS: Union[List[str], str] = []
+    API_HOSTS: Union[List[str], str] = ["api.eduflow.logybyte.in"]
 
     # Payments & seeding
     PAYMENT_SIMULATION: Optional[bool] = None

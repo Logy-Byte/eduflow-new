@@ -40,6 +40,7 @@ class ApiService {
     }
     if (_slug != null && _slug!.isNotEmpty) {
       headers['X-Tenant-Slug'] = _slug!;
+      headers['X-Tenant-Host'] = '$_slug.${AppConstants.baseDomain}';
     }
     if (_campusId != null && _campusId!.isNotEmpty) {
       headers['X-Campus-ID'] = _campusId!;

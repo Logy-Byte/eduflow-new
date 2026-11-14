@@ -6,9 +6,17 @@ class AppConstants {
   static const String tagline = 'Next-Gen School & University Management OS';
 
   // Base API configuration (port 8020 for EduFlow)
+  static const String baseDomain = 'eduflow.logybyte.in';
+  static const String productionApiUrl = 'https://api.eduflow.logybyte.in/api';
+
   static String get apiBaseUrl {
+    const envUrl = String.fromEnvironment('API_BASE_URL');
+    if (envUrl.isNotEmpty) return envUrl;
+    if (kReleaseMode) {
+      return productionApiUrl;
+    }
     if (kIsWeb) {
-      return 'http://localhost:8020/api';
+      return '/api';
     }
     // Android emulator uses 10.0.2.2, iOS / Desktop uses localhost
     return defaultTargetPlatform == TargetPlatform.android
