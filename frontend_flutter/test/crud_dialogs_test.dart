@@ -128,7 +128,37 @@ void main() {
       'code': null,
       'credits': 1.0,
       'class_id': null,
+      'teacher_id': null,
       'syllabus_description': null,
     });
+  });
+
+  testWidgets('subject: a chosen teacher is sent as teacher_id', (tester) async {
+    Map<String, dynamic>? result;
+    await _host(
+        tester,
+        (c) async => result = await showSubjectForm(c, teachers: [
+              {'user_id': 7, 'full_name': 'Teacher A'},
+              {'user_id': 9, 'full_name': 'Teacher B'},
+            ]));
+    await tester.enterText(find.widgetWithText(TextFormField, 'Subject name'), 'S1');
+    await tester.tap(find.text('Teacher (optional)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Teacher B').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+    expect(result?['teacher_id'], 9);
+  });
+
+  testWidgets('subject edit: the current teacher is kept when the teacher list is empty', (tester) async {
+    Map<String, dynamic>? result;
+    await _host(
+        tester,
+        (c) async => result = await showSubjectForm(c,
+            initial: {'name': 'S2', 'credits': 2, 'teacher_id': 5, 'teacher_name': 'Teacher C'}));
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(result?['teacher_id'], 5);
   });
 }

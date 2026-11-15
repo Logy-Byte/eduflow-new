@@ -108,21 +108,24 @@ class _ClassFormState extends State<_ClassForm> {
 }
 
 /// Add or edit a subject. [classes] are the choices for the class dropdown.
+/// [teachers] are the choices for the teacher dropdown: maps with `user_id` and `full_name`.
 Future<Map<String, dynamic>?> showSubjectForm(
   BuildContext context, {
   Map<String, dynamic>? initial,
   List<dynamic> classes = const [],
+  List<dynamic> teachers = const [],
 }) {
   return showDialog<Map<String, dynamic>>(
     context: context,
-    builder: (ctx) => _SubjectForm(initial: initial, classes: classes),
+    builder: (ctx) => _SubjectForm(initial: initial, classes: classes, teachers: teachers),
   );
 }
 
 class _SubjectForm extends StatefulWidget {
   final Map<String, dynamic>? initial;
   final List<dynamic> classes;
-  const _SubjectForm({this.initial, required this.classes});
+  final List<dynamic> teachers;
+  const _SubjectForm({this.initial, required this.classes, this.teachers = const []});
 
   @override
   State<_SubjectForm> createState() => _SubjectFormState();
@@ -136,12 +139,15 @@ class _SubjectFormState extends State<_SubjectForm> {
   late final TextEditingController _syllabus =
       TextEditingController(text: widget.initial?['syllabus_description']?.toString() ?? '');
   int? _classId;
+  int? _teacherId;
 
   @override
   void initState() {
     super.initState();
     final id = widget.initial?['class_id'];
     if (id is int && widget.classes.any((c) => c['id'] == id)) _classId = id;
+    final tid = widget.initial?['teacher_id'];
+    if (tid is int) _teacherId = tid;
   }
 
   @override
@@ -190,6 +196,21 @@ class _SubjectFormState extends State<_SubjectForm> {
                 ],
                 onChanged: (v) => setState(() => _classId = v),
               ),
+              DropdownButtonFormField<int?>(
+                value: _teacherId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Teacher (optional)'),
+                items: [
+                  const DropdownMenuItem<int?>(value: null, child: Text('No teacher')),
+                  for (final t in widget.teachers)
+                    DropdownMenuItem<int?>(value: t['user_id'] as int, child: Text('${t['full_name']}')),
+                  // Keep the current teacher selectable when the teacher list did not load or does not include them.
+                  if (_teacherId != null && !widget.teachers.any((t) => t['user_id'] == _teacherId))
+                    DropdownMenuItem<int?>(
+                        value: _teacherId, child: Text('${widget.initial?['teacher_name'] ?? 'Current teacher'}')),
+                ],
+                onChanged: (v) => setState(() => _teacherId = v),
+              ),
               TextFormField(
                 controller: _syllabus,
                 maxLines: 3,
@@ -209,6 +230,7 @@ class _SubjectFormState extends State<_SubjectForm> {
               'code': _code.text.trim().isEmpty ? null : _code.text.trim(),
               'credits': double.parse(_credits.text.trim()),
               'class_id': _classId,
+              'teacher_id': _teacherId,
               'syllabus_description': _syllabus.text.trim().isEmpty ? null : _syllabus.text.trim(),
             });
           },
