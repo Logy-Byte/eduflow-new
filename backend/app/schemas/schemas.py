@@ -190,7 +190,7 @@ class SchoolClassOut(BaseModel):
 class StudentCreate(BaseModel):
     full_name: str
     email: EmailStr
-    password: Optional[str] = "student123"
+    password: str = Field(min_length=8, max_length=128)
     class_id: int
     shift_id: Optional[int] = None
     roll_number: Optional[str] = None
