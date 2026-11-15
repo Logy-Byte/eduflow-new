@@ -4,6 +4,7 @@ import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../core/friendly_error.dart';
 import '../widgets/invoice_form.dart';
+import '../widgets/fee_structures.dart';
 
 class FeesScreen extends StatefulWidget {
   const FeesScreen({super.key});
@@ -122,6 +123,34 @@ class _FeesScreenState extends State<FeesScreen> {
     );
   }
 
+  Future<void> _feeStructures() async {
+    final canManage = context.read<AuthProvider>().hasPermission('fees.manage');
+    try {
+      while (mounted) {
+        final structs = await ApiService().get('/fees/structures');
+        if (!mounted) return;
+        final act = await showFeeStructuresDialog(context,
+            structures: structs is List ? structs : [], canManage: canManage);
+        if (act == null || !mounted) return;
+        if (act == FeeStructureAction.addCategory) {
+          final body = await showFeeCategoryForm(context);
+          if (body != null) await ApiService().post('/fees/categories', body);
+        } else {
+          final classes = await ApiService().get('/classes');
+          final cats = await ApiService().get('/fees/categories');
+          if (!mounted) return;
+          final body = await showFeeStructureForm(context,
+              classes: classes is List ? classes : [], categories: cats is List ? cats : []);
+          if (body != null) await ApiService().post('/fees/structures', body);
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      }
+    }
+  }
+
   Future<void> _newInvoice() async {
     try {
       final students = await ApiService().get('/students');
@@ -150,6 +179,7 @@ class _FeesScreenState extends State<FeesScreen> {
       appBar: AppBar(
         title: const Text('Fee Structures, Challans & Payments', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
+          IconButton(tooltip: 'Fee structures', icon: const Icon(Icons.account_tree_outlined), onPressed: _feeStructures),
           if (canManage)
             IconButton(tooltip: 'New invoice', icon: const Icon(Icons.add_card), onPressed: _newInvoice),
         ],
