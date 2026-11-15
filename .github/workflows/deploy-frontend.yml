@@ -1,10 +1,9 @@
 name: Build and Deploy EduFlow Frontend (FTP)
 
-# Manual trigger only until the destination folder is confirmed.
 # Uses the repository's existing FRONTEND_FTP_SERVER, FRONTEND_FTP_USERNAME
-# and FRONTEND_FTP_PASSWORD secrets. The remote folder must be set explicitly
-# in the FRONTEND_FTP_DIR secret: there is no default, and the job stops if
-# it is empty. Separate from deploy.yml and the APK workflow.
+# and FRONTEND_FTP_PASSWORD secrets. Uploads to the FTP account's root (/),
+# as the owner chose. It never wipes the remote folder (clean slate off).
+# Separate from deploy.yml and the APK workflow.
 on:
   workflow_dispatch:
 
@@ -14,15 +13,6 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Require an explicit FTP folder
-        env:
-          FTP_DIR: ${{ secrets.FRONTEND_FTP_DIR }}
-        run: |
-          if [ -z "$FTP_DIR" ]; then
-            echo "FRONTEND_FTP_DIR secret is not set. Set it to EduFlow's own web folder before deploying."
-            exit 1
-          fi
-
       - name: Checkout Code
         uses: actions/checkout@v4
 
@@ -47,4 +37,5 @@ jobs:
           username: ${{ secrets.FRONTEND_FTP_USERNAME }}
           password: ${{ secrets.FRONTEND_FTP_PASSWORD }}
           local-dir: ./frontend_flutter/build/web/
-          server-dir: ${{ secrets.FRONTEND_FTP_DIR }}
+          server-dir: /
+          dangerous-clean-slate: false
