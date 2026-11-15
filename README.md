@@ -130,7 +130,7 @@ eduflow/
 │   │   ├── core/             # Database connection, settings, security, permissions
 │   │   ├── models/           # SQLAlchemy Async models
 │   │   ├── schemas/          # Pydantic v2 validation models
-│   │   └── seed.py           # Greenwood Academy seed data
+│   │   └── seed.py           # Subscription plan catalog bootstrap
 │   ├── tests/                # Automated pytest test suite
 │   ├── Dockerfile            # Container configuration
 │   ├── main.py               # FastAPI entrypoint with CORS & lifespan
@@ -198,12 +198,7 @@ flutter build apk --release
 
 ---
 
-## 1-Click Demo Accounts
-
-The database automatically seeds a complete demo school (**Greenwood International Academy**):
-
-| Role | Email | Password | Access Scope |
-| :--- | :--- | :--- | :--- |
+| :--- | :--- | :--- |
 | **Trustee / Owner** | `admin@eduflow.com` | `admin123` | Full unrestricted institutional control |
 | **Principal** | `principal@eduflow.com` | `principal123` | Academics, staff, timetable, exams, notices |
 | **Teacher** | `teacher@eduflow.com` | `teacher123` | Attendance, subjects, LMS homework, grading |
