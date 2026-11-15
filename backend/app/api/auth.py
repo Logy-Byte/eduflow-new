@@ -18,7 +18,7 @@ from app.core.security import (
     verify_password,
 )
 from app.core.tenancy import extract_tenant_slug, slugify
-from app.models import AcademicYear, Campus, Organization, Plan, Role, SchoolClass, User
+from app.models import AcademicYear, Campus, Organization, Plan, Role, User
 from app.schemas.schemas import (
     LoginRequest,
     RegisterSchoolRequest,
@@ -107,24 +107,7 @@ async def register_school(
     db.add(acad_year)
     await db.flush()
 
-    # 5. Create Default Starter Classes (Grade 9 & Grade 10)
-    c9a = SchoolClass(
-        organization_id=org.id,
-        campus_id=main_campus.id,
-        academic_year_id=acad_year.id,
-        name="Grade 9",
-        section="A",
-        capacity=40,
-    )
-    c10a = SchoolClass(
-        organization_id=org.id,
-        campus_id=main_campus.id,
-        academic_year_id=acad_year.id,
-        name="Grade 10",
-        section="A",
-        capacity=40,
-    )
-    db.add_all([c9a, c10a])
+    # 5. No starter classes: a new institution starts empty and the admin adds classes.
 
     # 6. Create Owner User
     owner_role = roles_map["owner"]
