@@ -70,7 +70,7 @@ class OrgProfile {
     return OrgProfile(
       id: json['id'] ?? 0,
       name: json['name'] ?? '',
-      slug: json['slug'] ?? 'demo',
+      slug: json['slug'] ?? '',
       institutionType: json['institution_type'] ?? 'k12_school',
       boardAffiliation: json['board_affiliation'],
       currency: json['currency'] ?? 'INR',
@@ -109,7 +109,7 @@ class AuthProvider extends ChangeNotifier {
   OrgProfile? _org;
   List<CampusItem> _campuses = [];
   int? _activeCampusId;
-  String _slug = 'demo';
+  String _slug = '';
   bool _isLoading = false;
   bool _isDarkMode = false;
   String? _errorMessage;
@@ -135,7 +135,7 @@ class AuthProvider extends ChangeNotifier {
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _isDarkMode = prefs.getBool('eduflow_dark_mode') ?? false;
-    _slug = prefs.getString('eduflow_slug') ?? 'demo';
+    _slug = prefs.getString('eduflow_slug') ?? '';
     final token = prefs.getString('eduflow_token');
 
     if (token != null && token.isNotEmpty) {
