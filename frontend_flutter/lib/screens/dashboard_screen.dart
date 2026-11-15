@@ -154,14 +154,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       _kpiCard(
                         title: "Today's Attendance",
-                        value: '${kpis['today_attendance_percent'] ?? 94.2}%',
+                        value: kpis['today_attendance_percent'] != null ? '${kpis['today_attendance_percent']}%' : '--',
                         icon: Icons.fact_check_outlined,
                         color: Colors.blue.shade700,
                         subtitle: 'Present Rate',
                       ),
                       _kpiCard(
                         title: 'Fee Collection',
-                        value: '${kpis['fee_collection_percent'] ?? 82.5}%',
+                        value: kpis['fee_collection_percent'] != null ? '${kpis['fee_collection_percent']}%' : '--',
                         icon: Icons.receipt_long_outlined,
                         color: Colors.purple.shade700,
                         subtitle: 'Term Realization',
