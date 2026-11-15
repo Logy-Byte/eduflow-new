@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../widgets/submissions_grading.dart';
+import '../widgets/submit_work_form.dart';
 import '../state/auth_provider.dart';
 import '../widgets/assignment_form.dart';
 import '../core/friendly_error.dart';
@@ -91,6 +92,21 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
     }
   }
 
+  Future<void> _submitWork(Map<String, dynamic> a) async {
+    final body = await showSubmitWorkForm(context, title: '${a['title']}');
+    if (body == null) return;
+    try {
+      await ApiService().post('/assignments/${a['id']}/submit', body);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Work submitted.')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      }
+    }
+  }
+
   Future<void> _openSubmissions(Map<String, dynamic> a) async {
     final canGrade = context.read<AuthProvider>().hasPermission('assignments.grade');
     final max = (a['max_marks'] as num).toDouble();
@@ -124,6 +140,7 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
     final auth = context.watch<AuthProvider>();
     final canCreate = auth.hasPermission('assignments.create');
     final canGradeSubs = auth.hasPermission('assignments.grade');
+    final canSubmit = auth.hasPermission('assignments.submit');
     final myId = auth.user?.id;
     final isAdmin = auth.hasPermission('settings.manage');
 
@@ -181,6 +198,16 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
                                       'Max Marks: ${a['max_marks']}',
                                       style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey.shade600, fontSize: 12),
                                     ),
+                                    if (canSubmit && !canGradeSubs) ...[
+                                      TextButton(
+                                        onPressed: () => _submitWork(Map<String, dynamic>.from(a as Map)),
+                                        child: const Text('Submit work'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => _openSubmissions(Map<String, dynamic>.from(a as Map)),
+                                        child: const Text('My work'),
+                                      ),
+                                    ],
                                     if (canGradeSubs)
                                       TextButton(
                                         onPressed: () => _openSubmissions(Map<String, dynamic>.from(a as Map)),
