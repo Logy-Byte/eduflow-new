@@ -8,7 +8,7 @@ from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
 from app.core.security import get_password_hash
 from app.models import Department, Role, Shift, TeacherProfile, User
-from app.schemas.schemas import TeacherCreate, TeacherOut
+from app.schemas.schemas import TeacherCreate, TeacherOut, TeacherUpdate
 
 router = APIRouter(prefix="/teachers", tags=["Teachers & Faculty"])
 
@@ -135,6 +135,75 @@ async def add_teacher(
         "full_name": new_user.full_name,
         "email": new_user.email,
         "phone": new_user.phone,
+        "department_id": profile.department_id,
+        "department_name": dept_name,
+        "shift_id": profile.shift_id,
+        "shift_name": shift_name,
+        "employee_code": profile.employee_code,
+        "qualification": profile.qualification,
+        "specialization": profile.specialization,
+        "designation": profile.designation,
+        "employment_type": profile.employment_type,
+        "max_weekly_hours": profile.max_weekly_hours,
+        "hourly_rate": profile.hourly_rate,
+    }
+
+
+@router.put("/{profile_id}", response_model=TeacherOut)
+async def update_teacher(
+    profile_id: int,
+    data: TeacherUpdate,
+    user: User = Depends(require_permission("teachers.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Edit profile fields only. Email, password and role are not changed here."""
+    res = await db.execute(
+        select(TeacherProfile)
+        .options(selectinload(TeacherProfile.user))
+        .where(TeacherProfile.id == profile_id, TeacherProfile.organization_id == user.organization_id)
+    )
+    profile = res.scalar_one_or_none()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Faculty record not found")
+
+    if data.department_id is not None:
+        d = (await db.execute(
+            select(Department).where(Department.id == data.department_id, Department.organization_id == user.organization_id)
+        )).scalar_one_or_none()
+        if not d:
+            raise HTTPException(status_code=400, detail="Department not found")
+    if data.shift_id is not None:
+        s_obj = (await db.execute(
+            select(Shift).where(Shift.id == data.shift_id, Shift.organization_id == user.organization_id)
+        )).scalar_one_or_none()
+        if not s_obj:
+            raise HTTPException(status_code=400, detail="Shift not found")
+
+    if data.full_name is not None:
+        profile.user.full_name = data.full_name.strip()
+    if data.phone is not None:
+        profile.user.phone = data.phone
+    for field in ("department_id", "shift_id", "employee_code", "qualification", "specialization",
+                  "designation", "employment_type", "max_weekly_hours", "hourly_rate"):
+        value = getattr(data, field)
+        if value is not None:
+            setattr(profile, field, value)
+    await db.commit()
+
+    dept_name = None
+    if profile.department_id:
+        d_obj = (await db.execute(select(Department).where(Department.id == profile.department_id))).scalar_one_or_none()
+        dept_name = d_obj.name if d_obj else None
+    shift_name = None
+    if profile.shift_id:
+        s_obj = (await db.execute(select(Shift).where(Shift.id == profile.shift_id))).scalar_one_or_none()
+        shift_name = s_obj.name if s_obj else None
+    return {
+        "id": profile.id,
+        "user_id": profile.user_id,
+        "full_name": profile.user.full_name,
+        "email": profile.user.email,
+        "phone": profile.user.phone,
         "department_id": profile.department_id,
         "department_name": dept_name,
         "shift_id": profile.shift_id,
