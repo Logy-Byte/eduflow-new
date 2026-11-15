@@ -115,6 +115,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       appBar: AppBar(
         title: const Text('Attendance Hub', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
+          if (context.watch<AuthProvider>().hasPermission('attendance.mark'))
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: FilledButton.icon(

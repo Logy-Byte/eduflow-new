@@ -81,7 +81,12 @@ class _FeesScreenState extends State<FeesScreen> {
                   style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
                   onPressed: () async {
                     final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
-                    if (amt <= 0) return;
+                    if (amt <= 0) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Enter an amount greater than zero.')),
+                      );
+                      return;
+                    }
                     try {
                       await ApiService().post('/fees/payments', {
                         'invoice_id': inv['id'],
