@@ -439,6 +439,24 @@ class ExamScheduleCreate(BaseModel):
     passing_marks: float = 35.0
 
 
+class ExamUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=120)
+    exam_type: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    academic_year_id: Optional[int] = None
+
+
+class ExamScheduleUpdate(BaseModel):
+    class_id: Optional[int] = None
+    subject_id: Optional[int] = None
+    exam_date: Optional[date] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    max_marks: Optional[float] = None
+    passing_marks: Optional[float] = None
+
+
 class ExamOut(BaseModel):
     id: int
     name: str
