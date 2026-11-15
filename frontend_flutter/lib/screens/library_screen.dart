@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/book_form.dart';
+import '../core/friendly_error.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -54,7 +55,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _toast(existing == null ? 'Book added' : 'Book saved');
       await _loadBooks();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
@@ -83,7 +84,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _toast('Book deleted');
       await _loadBooks();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 

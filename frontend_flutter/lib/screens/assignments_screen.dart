@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/assignment_form.dart';
+import '../core/friendly_error.dart';
 
 class AssignmentsScreen extends StatefulWidget {
   const AssignmentsScreen({super.key});
@@ -59,7 +60,7 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
       _toast(existing == null ? 'Assignment published' : 'Assignment saved');
       await _loadAssignments();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
@@ -85,7 +86,7 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
       _toast('Assignment deleted');
       await _loadAssignments();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 

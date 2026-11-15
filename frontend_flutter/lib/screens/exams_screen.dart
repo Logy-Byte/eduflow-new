@@ -4,6 +4,7 @@ import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/crud_dialogs.dart';
 import '../widgets/exam_form.dart';
+import '../core/friendly_error.dart';
 
 class ExamsScreen extends StatefulWidget {
   const ExamsScreen({super.key});
@@ -39,7 +40,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _loadError = e.toString();
+        _loadError = friendlyError(e);
       });
     }
   }
@@ -61,7 +62,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
       _toast(existing == null ? 'Exam added' : 'Exam saved');
       await _loadExams();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
@@ -77,7 +78,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
       _toast('Exam deleted');
       await _loadExams();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
