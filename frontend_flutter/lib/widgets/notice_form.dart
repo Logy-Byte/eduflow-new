@@ -1,0 +1,120 @@
+import 'package:flutter/material.dart';
+
+/// Publish or edit a notice. Pass [initial] to edit. Returns the values to send,
+/// or null if cancelled.
+Future<Map<String, dynamic>?> showNoticeForm(BuildContext context,
+    {Map<String, dynamic>? initial}) {
+  return showDialog<Map<String, dynamic>>(
+    context: context,
+    builder: (ctx) => _NoticeForm(initial: initial),
+  );
+}
+
+class _NoticeForm extends StatefulWidget {
+  final Map<String, dynamic>? initial;
+  const _NoticeForm({this.initial});
+
+  @override
+  State<_NoticeForm> createState() => _NoticeFormState();
+}
+
+class _NoticeFormState extends State<_NoticeForm> {
+  final _key = GlobalKey<FormState>();
+  late final TextEditingController _title =
+      TextEditingController(text: widget.initial?['title']?.toString() ?? '');
+  late final TextEditingController _content =
+      TextEditingController(text: widget.initial?['content']?.toString() ?? '');
+  late String _priority = _pick(widget.initial?['priority'],
+      const ['normal', 'high', 'urgent'], 'normal');
+  late String _audience = _pick(widget.initial?['target_audience'],
+      const ['all', 'students', 'teachers', 'parents'], 'all');
+
+  static String _pick(dynamic v, List<String> allowed, String fallback) =>
+      allowed.contains(v) ? v as String : fallback;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _content.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.initial != null;
+    return AlertDialog(
+      title: Text(editing ? 'Edit notice' : 'Broadcast Campus Circular'),
+      content: Form(
+        key: _key,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _title,
+                decoration: const InputDecoration(labelText: 'Circular Title'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
+              ),
+              TextFormField(
+                controller: _content,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                    labelText: 'Circular Details / Message'),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Enter the message'
+                    : null,
+              ),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: _priority,
+                decoration: const InputDecoration(labelText: 'Priority Level'),
+                items: const [
+                  DropdownMenuItem(
+                      value: 'normal', child: Text('Normal Priority')),
+                  DropdownMenuItem(value: 'high', child: Text('High Priority')),
+                  DropdownMenuItem(
+                      value: 'urgent', child: Text('Urgent Notice')),
+                ],
+                onChanged: (v) => setState(() => _priority = v ?? 'normal'),
+              ),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: _audience,
+                decoration: const InputDecoration(labelText: 'Target Audience'),
+                items: const [
+                  DropdownMenuItem(
+                      value: 'all', child: Text('Entire Campus (All)')),
+                  DropdownMenuItem(
+                      value: 'students', child: Text('Students Only')),
+                  DropdownMenuItem(
+                      value: 'teachers', child: Text('Faculty Only')),
+                  DropdownMenuItem(
+                      value: 'parents', child: Text('Parents Only')),
+                ],
+                onChanged: (v) => setState(() => _audience = v ?? 'all'),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            if (!_key.currentState!.validate()) return;
+            Navigator.pop(context, {
+              'title': _title.text.trim(),
+              'content': _content.text.trim(),
+              'priority': _priority,
+              'target_audience': _audience,
+            });
+          },
+          child: Text(editing ? 'Save' : 'Publish Circular'),
+        ),
+      ],
+    );
+  }
+}

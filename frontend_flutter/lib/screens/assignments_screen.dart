@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
 import '../state/auth_provider.dart';
+import '../widgets/assignment_form.dart';
 
 class AssignmentsScreen extends StatefulWidget {
   const AssignmentsScreen({super.key});
@@ -35,104 +35,67 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
     }
   }
 
-  void _showCreateAssignmentDialog() {
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    final marksCtrl = TextEditingController(text: '50');
-    DateTime dueDate = DateTime.now().add(const Duration(days: 4));
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
 
-    showDialog(
+  Future<void> _saveAssignment({Map<String, dynamic>? existing}) async {
+    try {
+      final classes = await ApiService().get('/classes');
+      final subjects = await ApiService().get('/subjects');
+      if (!mounted) return;
+      final values = await showAssignmentForm(
+        context,
+        classes: classes is List ? classes : [],
+        subjects: subjects is List ? subjects : [],
+        initial: existing,
+      );
+      if (values == null) return;
+      if (existing == null) {
+        await ApiService().post('/assignments', values);
+      } else {
+        await ApiService().put('/assignments/${existing['id']}', values);
+      }
+      _toast(existing == null ? 'Assignment published' : 'Assignment saved');
+      await _loadAssignments();
+    } catch (e) {
+      _toast(e.toString());
+    }
+  }
+
+  Future<void> _deleteAssignment(Map<String, dynamic> a) async {
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              title: const Text('Publish Coursework Assignment', style: TextStyle(fontWeight: FontWeight.bold)),
-              content: SizedBox(
-                width: 440,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        controller: titleCtrl,
-                        decoration: const InputDecoration(labelText: 'Assignment Title *'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: descCtrl,
-                        maxLines: 3,
-                        decoration: const InputDecoration(labelText: 'Instructions / Problem Statement *'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: marksCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Maximum Marks (e.g. 50, 100)'),
-                      ),
-                      const SizedBox(height: 12),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Submission Due Date:'),
-                        subtitle: Text(DateFormat('EEE, dd MMM yyyy').format(dueDate)),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.calendar_month),
-                          onPressed: () async {
-                            final picked = await showDatePicker(
-                              context: context,
-                              initialDate: dueDate,
-                              firstDate: DateTime.now(),
-                              lastDate: DateTime(2028),
-                            );
-                            if (picked != null) setDialogState(() => dueDate = picked);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-                FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
-                  onPressed: () async {
-                    if (titleCtrl.text.isEmpty) return;
-                    try {
-                      // Fetch first class and subject as defaults
-                      final classes = await ApiService().get('/classes');
-                      final subjects = await ApiService().get('/subjects');
-                      final cid = (classes is List && classes.isNotEmpty) ? classes.first['id'] : 1;
-                      final sid = (subjects is List && subjects.isNotEmpty) ? subjects.first['id'] : 1;
-
-                      await ApiService().post('/assignments', {
-                        'class_id': cid,
-                        'subject_id': sid,
-                        'title': titleCtrl.text.trim(),
-                        'description': descCtrl.text.trim(),
-                        'due_date': dueDate.toIso8601String(),
-                        'max_marks': double.tryParse(marksCtrl.text.trim()) ?? 50.0,
-                      });
-                      Navigator.pop(ctx);
-                      _loadAssignments();
-                    } catch (e) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e')));
-                    }
-                  },
-                  child: const Text('Publish Assignment'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete assignment?'),
+        content: Text('Delete "${a['title']}"? This cannot be undone. It is blocked if students have already submitted.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
     );
+    if (ok != true) return;
+    try {
+      await ApiService().delete('/assignments/${a['id']}');
+      _toast('Assignment deleted');
+      await _loadAssignments();
+    } catch (e) {
+      _toast(e.toString());
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final canCreate = auth.hasPermission('assignments.create');
+    final myId = auth.user?.id;
+    final isAdmin = auth.hasPermission('settings.manage');
 
     return Scaffold(
       appBar: AppBar(
@@ -143,7 +106,7 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
               padding: const EdgeInsets.only(right: 16),
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
-                onPressed: _showCreateAssignmentDialog,
+                onPressed: () => _saveAssignment(),
                 icon: const Icon(Icons.add, size: 18),
                 label: const Text('New Assignment'),
               ),
@@ -159,7 +122,8 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
                   itemCount: _assignments.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 12),
                   itemBuilder: (context, i) {
-                    final a = _assignments[i];
+                    final a = _assignments[i] as Map<String, dynamic>;
+                    final canChange = canCreate && (a['teacher_id'] == myId || isAdmin);
                     return Card(
                       child: Padding(
                         padding: const EdgeInsets.all(16),
@@ -180,9 +144,24 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
                                     style: const TextStyle(color: AppConstants.primaryIndigo, fontWeight: FontWeight.bold, fontSize: 11),
                                   ),
                                 ),
-                                Text(
-                                  'Max Marks: ${a['max_marks']}',
-                                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey.shade600, fontSize: 12),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Max Marks: ${a['max_marks']}',
+                                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey.shade600, fontSize: 12),
+                                    ),
+                                    if (canChange)
+                                      PopupMenuButton<String>(
+                                        tooltip: 'Assignment actions',
+                                        padding: EdgeInsets.zero,
+                                        onSelected: (v) => v == 'edit' ? _saveAssignment(existing: a) : _deleteAssignment(a),
+                                        itemBuilder: (_) => const [
+                                          PopupMenuItem(value: 'edit', child: Text('Edit')),
+                                          PopupMenuItem(value: 'delete', child: Text('Delete')),
+                                        ],
+                                      ),
+                                  ],
                                 ),
                               ],
                             ),

@@ -1,11 +1,12 @@
 from datetime import datetime, timezone
 from typing import List, Optional
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, get_user_permissions, require_permission
 from app.core.db import get_db
 from app.models import Assignment, AssignmentSubmission, SchoolClass, StudentProfile, Subject, User
 from app.schemas.schemas import (
@@ -17,6 +18,49 @@ from app.schemas.schemas import (
 )
 
 router = APIRouter(prefix="/assignments", tags=["Assignments & LMS"])
+
+
+class AssignmentUpdate(BaseModel):
+    class_id: Optional[int] = None
+    subject_id: Optional[int] = None
+    title: Optional[str] = Field(None, min_length=1, max_length=180)
+    description: Optional[str] = None
+    due_date: Optional[datetime] = None
+    max_marks: Optional[float] = Field(None, gt=0, le=10000)
+    attachment_url: Optional[str] = Field(None, max_length=500)
+
+
+async def _check_class_and_subject(db: AsyncSession, user: User, class_id, subject_id) -> None:
+    """The class and subject must belong to the caller's institution."""
+    for field, model, value in (("class_id", SchoolClass, class_id), ("subject_id", Subject, subject_id)):
+        if value is None:
+            continue
+        found = await db.execute(
+            select(model.id).where(model.id == value, model.organization_id == user.organization_id)
+        )
+        if found.scalar_one_or_none() is None:
+            raise HTTPException(status_code=422, detail=f"{field} does not exist in this institution")
+
+
+async def _get_own_assignment(db: AsyncSession, user: User, assignment_id: int) -> Assignment:
+    res = await db.execute(
+        select(Assignment)
+        .options(
+            selectinload(Assignment.subject),
+            selectinload(Assignment.teacher),
+            selectinload(Assignment.school_class),
+        )
+        .where(Assignment.id == assignment_id, Assignment.organization_id == user.organization_id)
+    )
+    a = res.scalar_one_or_none()
+    if a is None:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    return a
+
+
+def _can_change(user: User, assignment: Assignment) -> bool:
+    """The teacher who published it, or someone who manages the institution settings."""
+    return assignment.teacher_id == user.id or "settings.manage" in set(get_user_permissions(user))
 
 
 @router.get("", response_model=List[AssignmentOut])
@@ -75,6 +119,7 @@ async def create_assignment(
     user: User = Depends(require_permission("assignments.create")),
     db: AsyncSession = Depends(get_db),
 ):
+    await _check_class_and_subject(db, user, data.class_id, data.subject_id)
     assignment = Assignment(
         organization_id=user.organization_id,
         class_id=data.class_id,
@@ -119,6 +164,7 @@ async def list_submissions(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    await _get_own_assignment(db, user, assignment_id)
     res = await db.execute(
         select(AssignmentSubmission)
         .options(
@@ -199,7 +245,14 @@ async def grade_submission(
     user: User = Depends(require_permission("assignments.grade")),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(select(AssignmentSubmission).where(AssignmentSubmission.id == submission_id))
+    res = await db.execute(
+        select(AssignmentSubmission)
+        .join(Assignment, Assignment.id == AssignmentSubmission.assignment_id)
+        .where(
+            AssignmentSubmission.id == submission_id,
+            Assignment.organization_id == user.organization_id,
+        )
+    )
     sub = res.scalar_one_or_none()
     if not sub:
         raise HTTPException(status_code=404, detail="Submission not found")
@@ -209,3 +262,70 @@ async def grade_submission(
     sub.status = "graded"
     await db.commit()
     return {"status": "success", "message": "Submission graded successfully"}
+
+
+def _assignment_out(a: Assignment, submissions_count: int) -> dict:
+    return {
+        "id": a.id,
+        "class_id": a.class_id,
+        "class_name": f"{a.school_class.name} - {a.school_class.section}" if a.school_class else None,
+        "subject_id": a.subject_id,
+        "subject_name": a.subject.name if a.subject else None,
+        "teacher_id": a.teacher_id,
+        "teacher_name": a.teacher.full_name if a.teacher else None,
+        "title": a.title,
+        "description": a.description,
+        "due_date": a.due_date,
+        "max_marks": a.max_marks,
+        "created_at": a.created_at,
+        "submissions_count": submissions_count,
+    }
+
+
+async def _submission_count(db: AsyncSession, assignment_id: int) -> int:
+    res = await db.execute(
+        select(func.count(AssignmentSubmission.id)).where(AssignmentSubmission.assignment_id == assignment_id)
+    )
+    return res.scalar() or 0
+
+
+@router.put("/{assignment_id}", response_model=AssignmentOut)
+async def update_assignment(
+    assignment_id: int,
+    data: AssignmentUpdate,
+    user: User = Depends(require_permission("assignments.create")),
+    db: AsyncSession = Depends(get_db),
+):
+    a = await _get_own_assignment(db, user, assignment_id)
+    if not _can_change(user, a):
+        raise HTTPException(status_code=403, detail="Only the teacher who published this can change it")
+    changes = data.model_dump(exclude_unset=True)
+    for required in ("class_id", "subject_id", "title", "due_date", "max_marks"):
+        if required in changes and changes[required] is None:
+            raise HTTPException(status_code=422, detail=f"{required} cannot be empty")
+    await _check_class_and_subject(db, user, changes.get("class_id"), changes.get("subject_id"))
+    for key, value in changes.items():
+        setattr(a, key, value)
+    await db.commit()
+    a = await _get_own_assignment(db, user, assignment_id)
+    return _assignment_out(a, await _submission_count(db, a.id))
+
+
+@router.delete("/{assignment_id}")
+async def delete_assignment(
+    assignment_id: int,
+    user: User = Depends(require_permission("assignments.create")),
+    db: AsyncSession = Depends(get_db),
+):
+    a = await _get_own_assignment(db, user, assignment_id)
+    if not _can_change(user, a):
+        raise HTTPException(status_code=403, detail="Only the teacher who published this can delete it")
+    count = await _submission_count(db, a.id)
+    if count:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{count} submission(s) already exist for this assignment, so it cannot be deleted.",
+        )
+    await db.delete(a)
+    await db.commit()
+    return {"deleted": True, "id": assignment_id}
