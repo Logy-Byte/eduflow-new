@@ -27,6 +27,10 @@ class AppShell extends StatefulWidget {
     required this.child,
   });
 
+  /// Screens the phone bottom bar jumps to: Home, Students, Attendance, Homework.
+  /// These are positions in the full screen list, not positions in the bar.
+  static const List<int> bottomBarScreens = [0, 1, 5, 6];
+
   static const List<NavDestinationItem> destinations = [
     NavDestinationItem(title: 'Dashboard', icon: Icons.dashboard_outlined, permission: 'dashboard.view'),
     NavDestinationItem(title: 'Students', icon: Icons.school_outlined, permission: 'students.view'),
@@ -49,6 +53,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   bool _isCollapsed = false;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
   Widget build(BuildContext context) {
@@ -284,6 +289,7 @@ class _AppShellState extends State<AppShell> {
     } else {
       // Mobile / Compact Layout
       return Scaffold(
+        key: _scaffoldKey,
         appBar: AppBar(
           title: Text(
             auth.org?.name ?? AppConstants.appName,
@@ -342,13 +348,23 @@ class _AppShellState extends State<AppShell> {
         ),
         body: widget.child,
         bottomNavigationBar: NavigationBar(
-          selectedIndex: widget.selectedIndex < 4 ? widget.selectedIndex : 0,
-          onDestinationSelected: widget.onDestinationSelected,
+          // Any screen that is not on the bar highlights "More".
+          selectedIndex: AppShell.bottomBarScreens.contains(widget.selectedIndex)
+              ? AppShell.bottomBarScreens.indexOf(widget.selectedIndex)
+              : AppShell.bottomBarScreens.length,
+          onDestinationSelected: (i) {
+            if (i < AppShell.bottomBarScreens.length) {
+              widget.onDestinationSelected(AppShell.bottomBarScreens[i]);
+            } else {
+              _scaffoldKey.currentState?.openDrawer();
+            }
+          },
           destinations: const [
             NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Home'),
             NavigationDestination(icon: Icon(Icons.school_outlined), label: 'Students'),
             NavigationDestination(icon: Icon(Icons.fact_check_outlined), label: 'Attendance'),
             NavigationDestination(icon: Icon(Icons.assignment_outlined), label: 'Homework'),
+            NavigationDestination(icon: Icon(Icons.menu), label: 'More'),
           ],
         ),
       );
