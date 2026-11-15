@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/notice_form.dart';
+import '../core/friendly_error.dart';
 
 class NoticesScreen extends StatefulWidget {
   const NoticesScreen({super.key});
@@ -65,7 +66,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
       _toast('Notice deleted');
       await _loadNotices();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
