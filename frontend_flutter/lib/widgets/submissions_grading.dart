@@ -21,30 +21,35 @@ Future<Map<String, dynamic>?> showSubmissionsDialog(
                 shrinkWrap: true,
                 children: [
                   for (final s in submissions)
-                    ListTile(
-                      title: Text('${s['student_name'] ?? 'Student'}'
-                          '${s['roll_number'] != null ? ' (${s['roll_number']})' : ''}'),
-                      subtitle: Text(
-                        [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                              '${s['student_name'] ?? 'Student'}'
+                              '${s['roll_number'] != null ? ' (${s['roll_number']})' : ''}',
+                              style: const TextStyle(fontWeight: FontWeight.w600)),
                           if ((s['content'] ?? '').toString().isNotEmpty)
-                            '${s['content']}',
-                          s['marks_awarded'] == null
+                            Text('${s['content']}'),
+                          Text(s['marks_awarded'] == null
                               ? 'Not graded'
-                              : 'Graded: ${s['marks_awarded']} of $maxMarks',
+                              : 'Graded: ${s['marks_awarded']} of $maxMarks'),
                           if ((s['feedback'] ?? '').toString().isNotEmpty)
-                            'Feedback: ${s['feedback']}',
-                        ].join('\n'),
+                            Text('Feedback: ${s['feedback']}'),
+                          if (canGrade)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: () => Navigator.pop(ctx,
+                                    Map<String, dynamic>.from(s as Map)),
+                                child: Text(s['marks_awarded'] == null
+                                    ? 'Grade'
+                                    : 'Change grade'),
+                              ),
+                            ),
+                        ],
                       ),
-                      isThreeLine: true,
-                      trailing: canGrade
-                          ? TextButton(
-                              onPressed: () => Navigator.pop(ctx,
-                                  Map<String, dynamic>.from(s as Map)),
-                              child: Text(s['marks_awarded'] == null
-                                  ? 'Grade'
-                                  : 'Change grade'),
-                            )
-                          : null,
                     ),
                 ],
               ),
