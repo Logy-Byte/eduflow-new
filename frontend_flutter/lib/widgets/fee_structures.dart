@@ -117,7 +117,10 @@ Future<Map<String, dynamic>?> showFeeStructureForm(
                 DropdownButtonFormField<int>(
                   value: catId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Fee category *'),
+                  decoration: InputDecoration(
+                      labelText: 'Fee category *',
+                      helperMaxLines: 2,
+                      helperText: categories.isEmpty ? 'No categories yet. Close this and tap New category first.' : null),
                   items: [
                     for (final c in categories)
                       DropdownMenuItem<int>(value: c['id'] as int, child: Text('${c['name']}')),

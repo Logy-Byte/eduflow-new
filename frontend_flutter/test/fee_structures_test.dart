@@ -91,4 +91,20 @@ void main() {
     await t.pumpAndSettle();
     expect(r, {'content': 'done'});
   });
+
+  testWidgets('class fee form hints at creating a category when none exist', (t) async {
+    await _open(t, (c) async => await showFeeStructureForm(c, classes: [
+          {'id': 1, 'name': 'Class', 'section': 'A'}
+        ], categories: []));
+    expect(find.text('No categories yet. Close this and tap New category first.'), findsOneWidget);
+  });
+
+  testWidgets('class fee form shows no hint when categories exist', (t) async {
+    await _open(t, (c) async => await showFeeStructureForm(c, classes: [
+          {'id': 1, 'name': 'Class', 'section': 'A'}
+        ], categories: [
+          {'id': 2, 'name': 'Tuition'}
+        ]));
+    expect(find.textContaining('No categories yet'), findsNothing);
+  });
 }

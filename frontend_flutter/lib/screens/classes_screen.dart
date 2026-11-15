@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/crud_dialogs.dart';
+import '../widgets/room_forms.dart';
 import '../core/friendly_error.dart';
 
 class ClassesScreen extends StatefulWidget {
@@ -47,6 +48,20 @@ class _ClassesScreenState extends State<ClassesScreen> {
         _isLoading = false;
         _loadError = friendlyError(e);
       });
+    }
+  }
+
+  Future<void> _openRooms(bool canManage) async {
+    final add = await showRoomsDialog(context, rooms: _rooms, canManage: canManage);
+    if (!add || !mounted) return;
+    final values = await showRoomForm(context);
+    if (values == null) return;
+    try {
+      await ApiService().post('/classes/rooms', values);
+      _toast('Room added.');
+      await _loadClasses();
+    } catch (e) {
+      _toast(friendlyError(e));
     }
   }
 
@@ -213,6 +228,13 @@ class _ClassesScreenState extends State<ClassesScreen> {
             appBar: AppBar(
               title: const Text('Classes & Subjects',
                   style: TextStyle(fontWeight: FontWeight.bold)),
+              actions: [
+                IconButton(
+                  tooltip: 'Rooms',
+                  icon: const Icon(Icons.meeting_room_outlined),
+                  onPressed: () => _openRooms(canManageClasses),
+                ),
+              ],
               bottom: const TabBar(
                   tabs: [Tab(text: 'Classes'), Tab(text: 'Subjects')]),
             ),

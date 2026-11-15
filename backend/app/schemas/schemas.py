@@ -20,6 +20,11 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class SwitchCampusRequest(BaseModel):
     campus_id: int
 
@@ -254,6 +259,20 @@ class TeacherCreate(BaseModel):
     employment_type: Optional[str] = "permanent"  # permanent, visiting_lecturer, adjunct, tutor
     max_weekly_hours: Optional[float] = 24.0
     hourly_rate: Optional[float] = 0.0
+
+
+class TeacherUpdate(BaseModel):
+    full_name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    phone: Optional[str] = None
+    department_id: Optional[int] = None
+    shift_id: Optional[int] = None
+    employee_code: Optional[str] = None
+    qualification: Optional[str] = None
+    specialization: Optional[str] = None
+    designation: Optional[str] = None
+    employment_type: Optional[str] = None
+    max_weekly_hours: Optional[float] = Field(default=None, ge=0, le=168)
+    hourly_rate: Optional[float] = Field(default=None, ge=0)
 
 
 class TeacherOut(BaseModel):
