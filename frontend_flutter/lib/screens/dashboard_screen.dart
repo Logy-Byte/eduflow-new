@@ -122,7 +122,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 24),
 
-              // KPI Grid
+              // KPI Grid: school-wide totals are for staff. A student sees their own
+              // quick links and notices instead of other people's counts.
+              if (auth.user?.userType != 'student')
               LayoutBuilder(
                 builder: (context, constraints) {
                   final width = constraints.maxWidth;
@@ -174,7 +176,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   );
                 },
               ),
-              const SizedBox(height: 28),
+              if (auth.user?.userType != 'student') const SizedBox(height: 28),
 
               // Quick Actions
               const Text(
