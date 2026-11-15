@@ -257,6 +257,12 @@ async def grade_submission(
     if not sub:
         raise HTTPException(status_code=404, detail="Submission not found")
 
+    max_marks = (
+        await db.execute(select(Assignment.max_marks).where(Assignment.id == sub.assignment_id))
+    ).scalar_one_or_none()
+    if data.marks_awarded < 0 or (max_marks is not None and data.marks_awarded > max_marks):
+        raise HTTPException(status_code=422, detail="Marks must be between 0 and the assignment's maximum marks")
+
     sub.marks_awarded = data.marks_awarded
     sub.feedback = data.feedback
     sub.status = "graded"
