@@ -174,6 +174,9 @@ async def list_submissions(
         .order_by(AssignmentSubmission.submitted_at.desc())
     )
     subs = res.scalars().all()
+    # Reviewers (assignments.grade) see everyone; anyone else sees only their own work.
+    if "assignments.grade" not in set(get_user_permissions(user)):
+        subs = [s for s in subs if s.student is not None and s.student.user_id == user.id]
 
     return [
         {
