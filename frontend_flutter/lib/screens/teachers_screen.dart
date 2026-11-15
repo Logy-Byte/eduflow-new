@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import '../core/constants.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
-import '../core/constants.dart';
 import '../state/auth_provider.dart';
 
 class TeachersScreen extends StatefulWidget {
@@ -91,7 +91,7 @@ class _TeachersScreenState extends State<TeachersScreen> {
                                           ),
                                           Text(
                                             t['designation'] ?? 'Faculty Member',
-                                            style: const TextStyle(fontSize: 12, color: AppConstants.primaryIndigo, fontWeight: FontWeight.w600),
+                                            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600),
                                           ),
                                           const SizedBox(height: 4),
                                           Text(
