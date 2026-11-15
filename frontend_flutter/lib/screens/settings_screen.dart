@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
-import '../core/constants.dart';
 import '../state/auth_provider.dart';
 import '../widgets/crud_dialogs.dart';
+import '../widgets/appearance_card.dart';
 import '../widgets/setup_forms.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -202,6 +202,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const AppearanceCard(),
+                  const SizedBox(height: 16),
                   // School Profile Card
                   Card(
                     child: Padding(
@@ -246,8 +248,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       return Card(
                         child: ExpansionTile(
                           leading: CircleAvatar(
-                            backgroundColor: AppConstants.primaryLight,
-                            child: const Icon(Icons.security, color: AppConstants.primaryIndigo, size: 20),
+                            backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                            child: Icon(Icons.security, color: Theme.of(context).colorScheme.primary, size: 20),
                           ),
                           title: Text(r['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
                           subtitle: Text('${r['description']} • ${perms.length} Permissions'),
@@ -260,7 +262,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 children: perms.map((p) {
                                   return Chip(
                                     label: Text(p.toString(), style: const TextStyle(fontSize: 10)),
-                                    backgroundColor: AppConstants.primaryLight,
+                                    backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                                   );
                                 }).toList(),
                               ),
