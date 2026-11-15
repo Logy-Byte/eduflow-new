@@ -275,10 +275,10 @@ class _ClassesScreenState extends State<ClassesScreen> {
       padding: const EdgeInsets.all(24),
       child: GridView.builder(
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 320,
+          maxCrossAxisExtent: 340,
           crossAxisSpacing: 16,
           mainAxisSpacing: 16,
-          childAspectRatio: 1.4,
+          mainAxisExtent: 132,
         ),
         itemCount: _classes.length,
         itemBuilder: (context, i) {
