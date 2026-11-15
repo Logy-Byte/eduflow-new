@@ -42,6 +42,10 @@ async def test_grade_a_submission():
         cid = (await ac.post("/api/classes", json={"name": "Class", "section": "A"}, headers=h)).json()["id"]
         subj = (await ac.post("/api/subjects", json={"name": "Maths", "class_id": cid}, headers=h)).json()["id"]
         assert (await ac.post("/api/students", json={
+            "full_name": "Stu Two", "email": "stu2@asgflow.example.com", "class_id": cid,
+            "password": "third-long-pass",
+        }, headers=h)).status_code == 200
+        assert (await ac.post("/api/students", json={
             "full_name": "Stu One", "email": "stu@asgflow.example.com", "class_id": cid,
             "password": "another-long-pass",
         }, headers=h)).status_code == 200
@@ -60,6 +64,16 @@ async def test_grade_a_submission():
         sh = {"Authorization": f"Bearer {slogin.json()['access_token']}", "X-Tenant-Slug": SLUG}
         sub = await ac.post(f"/api/assignments/{aid}/submit", json={"content": "my answer"}, headers=sh)
         assert sub.status_code == 200, sub.text
+
+        # a student sees only their own work; another student sees none of it
+        assert len((await ac.get(f"/api/assignments/{aid}/submissions", headers=sh)).json()) == 1
+        s2 = await ac.post("/api/auth/login",
+                           json={"email": "stu2@asgflow.example.com", "password": "third-long-pass"},
+                           headers={"X-Tenant-Slug": SLUG})
+        sh2 = {"Authorization": f"Bearer {s2.json()['access_token']}", "X-Tenant-Slug": SLUG}
+        assert (await ac.get(f"/api/assignments/{aid}/submissions", headers=sh2)).json() == []
+        # a student cannot grade
+        assert (await ac.put("/api/assignments/submissions/1/grade", json={"marks_awarded": 5}, headers=sh)).status_code == 403
 
         subs = (await ac.get(f"/api/assignments/{aid}/submissions", headers=h)).json()
         assert len(subs) == 1 and subs[0]["student_name"] == "Stu One"
