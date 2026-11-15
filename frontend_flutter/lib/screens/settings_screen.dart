@@ -5,6 +5,7 @@ import '../state/auth_provider.dart';
 import '../widgets/crud_dialogs.dart';
 import '../widgets/appearance_card.dart';
 import '../widgets/setup_forms.dart';
+import '../core/friendly_error.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -54,7 +55,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _setupError = e.toString());
+      setState(() => _setupError = friendlyError(e));
     }
   }
 
@@ -75,7 +76,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _toast(existing == null ? 'Academic year added' : 'Academic year saved');
       await _loadSetup();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
@@ -91,7 +92,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _toast('Academic year deleted');
       await _loadSetup();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
@@ -107,7 +108,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _toast(existing == null ? 'Shift added' : 'Shift saved');
       await _loadSetup();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
@@ -124,7 +125,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _toast('Shift deactivated');
       await _loadSetup();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
