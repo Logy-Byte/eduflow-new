@@ -4,6 +4,7 @@ import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/crud_dialogs.dart';
 import '../widgets/exam_form.dart';
+import '../widgets/exam_schedule_grades.dart';
 import '../core/friendly_error.dart';
 
 class ExamsScreen extends StatefulWidget {
@@ -82,8 +83,65 @@ class _ExamsScreenState extends State<ExamsScreen> {
     }
   }
 
+  Future<void> _openSchedule(Map<String, dynamic> exam) async {
+    final auth = context.read<AuthProvider>();
+    final canManage = auth.hasPermission('exams.manage');
+    final canGrade = auth.hasPermission('exams.grade');
+    try {
+      while (mounted) {
+        final schedules = await ApiService().get('/exams/${exam['id']}/schedules');
+        final classes = await ApiService().get('/classes');
+        final subjects = await ApiService().get('/subjects');
+        if (!mounted) return;
+        final action = await showSchedulesDialog(
+          context,
+          examName: '${exam['name']}',
+          schedules: schedules is List ? schedules : [],
+          classes: classes is List ? classes : [],
+          subjects: subjects is List ? subjects : [],
+          canManage: canManage,
+          canGrade: canGrade,
+        );
+        if (action == null || !mounted) return;
+        if (action.add) {
+          final values = await showScheduleForm(context,
+              classes: classes is List ? classes : [],
+              subjects: subjects is List ? subjects : []);
+          if (values == null) continue;
+          await ApiService().post('/exams/schedules', {...values, 'exam_id': exam['id']});
+          _toast('Paper added.');
+        } else {
+          final sch = action.gradesFor!;
+          final students = await ApiService().get('/students', queryParams: {'class_id': sch['class_id']});
+          final grades = await ApiService().get('/exams/${exam['id']}/grades', queryParams: {'class_id': sch['class_id']});
+          if (!mounted) return;
+          final existing = (grades is List ? grades : [])
+              .where((g) => g['exam_schedule_id'] == sch['id'])
+              .toList();
+          final entered = await showGradeEntry(
+            context,
+            title: 'Marks',
+            maxMarks: (sch['max_marks'] as num).toDouble(),
+            students: students is List ? students : [],
+            existing: existing,
+          );
+          if (entered == null || entered.isEmpty) continue;
+          await ApiService().post('/exams/grades/batch', {
+            'exam_schedule_id': sch['id'],
+            'grades': entered,
+          });
+          _toast('Marks saved for ${entered.length} students.');
+        }
+      }
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final auth0 = context.watch<AuthProvider>();
+    final canSchedule = auth0.hasPermission('exams.manage') || auth0.hasPermission('exams.grade');
     final canManage = context.watch<AuthProvider>().hasPermission('exams.manage');
     return Scaffold(
       floatingActionButton: canManage
@@ -135,15 +193,24 @@ class _ExamsScreenState extends State<ExamsScreen> {
                                 title: Text(ex['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
                                 subtitle: Text(
                                     '${ex['start_date']} to ${ex['end_date']} • ${(ex['exam_type'] ?? 'term').toString().toUpperCase()} • ${published ? 'Published' : 'Not published'}'),
-                                trailing: canManage
-                                    ? PopupMenuButton<String>(
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (canSchedule)
+                                      TextButton(
+                                        onPressed: () => _openSchedule(Map<String, dynamic>.from(ex as Map)),
+                                        child: const Text('Schedule & marks'),
+                                      ),
+                                    if (canManage)
+                                      PopupMenuButton<String>(
                                         onSelected: (v) => v == 'edit' ? _saveExam(existing: ex) : _deleteExam(ex),
                                         itemBuilder: (_) => const [
                                           PopupMenuItem(value: 'edit', child: Text('Edit')),
                                           PopupMenuItem(value: 'delete', child: Text('Delete')),
                                         ],
-                                      )
-                                    : null,
+                                      ),
+                                  ],
+                                ),
                               ),
                             );
                           },
