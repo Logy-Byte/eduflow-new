@@ -205,9 +205,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                         labelColor: Theme.of(context).colorScheme.primary,
                         unselectedLabelColor: Colors.grey.shade600,
                         labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 8),
                         tabs: const [
                           Tab(text: 'Sign In'),
-                          Tab(text: 'Register Institution'),
+                          Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Register Institution'))),
                         ],
                       ),
                     ),
