@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
-import '../core/constants.dart';
 import '../state/auth_provider.dart';
 
 class AttendanceScreen extends StatefulWidget {
@@ -119,7 +118,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
+              style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
               onPressed: _isSaving ? null : _saveAttendance,
               icon: _isSaving
                   ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
@@ -190,10 +189,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                 child: Row(
                                   children: [
                                     CircleAvatar(
-                                      backgroundColor: AppConstants.primaryLight,
+                                      backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                                       child: Text(
                                         (s['full_name'] ?? 'S')[0],
-                                        style: const TextStyle(color: AppConstants.primaryIndigo, fontWeight: FontWeight.bold),
+                                        style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold),
                                       ),
                                     ),
                                     const SizedBox(width: 14),
