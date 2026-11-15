@@ -8,6 +8,8 @@ import '../widgets/appearance_card.dart';
 import '../widgets/setup_forms.dart';
 import '../widgets/board_form.dart';
 import '../widgets/campus_forms.dart';
+import '../widgets/plans_view.dart';
+import '../widgets/role_forms.dart';
 import '../core/friendly_error.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -270,7 +272,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ],
                           ),
                           _infoRow('Institution Type', (org?.institutionType ?? 'k12_school').toUpperCase()),
-                          _infoRow('Active Subscription', '${org?.planName} (${org?.subscriptionStatus.toUpperCase()})'),
+                          Row(
+                            children: [
+                              Expanded(child: _infoRow('Active Subscription', '${org?.planName} (${org?.subscriptionStatus.toUpperCase()})')),
+                              TextButton(
+                                onPressed: () async {
+                                  try {
+                                    final res = await ApiService().get('/plans');
+                                    if (!mounted) return;
+                                    await showPlansDialog(context,
+                                        plans: res is List ? res : const [], currentPlanName: org?.planName);
+                                  } catch (e) {
+                                    if (!mounted) return;
+                                    ScaffoldMessenger.of(context)
+                                        .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+                                  }
+                                },
+                                child: const Text('View plans'),
+                              ),
+                            ],
+                          ),
                           _infoRow('Currency & Timezone', '${org?.currency} (${org?.timezone})'),
                         ],
                       ),
@@ -281,7 +302,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ..._setupSections(auth),
 
                   // RBAC Matrix
-                  const Text('Role-Based Access Control (RBAC)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Role-Based Access Control (RBAC)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                      if (auth.hasPermission('settings.manage'))
+                        TextButton.icon(
+                          onPressed: () => _editRole(null),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('New role'),
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     'Built-in and custom roles governing API access and menu permissions.',
@@ -306,6 +337,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           title: Text(r['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
                           subtitle: Text('${r['description']} • ${perms.length} Permissions'),
+                          trailing: (auth.hasPermission('settings.manage') && r['key'] != 'owner')
+                              ? IconButton(
+                                  tooltip: 'Edit role',
+                                  icon: const Icon(Icons.edit_outlined, size: 20),
+                                  onPressed: () => _editRole(Map<String, dynamic>.from(r as Map)),
+                                )
+                              : null,
                           children: [
                             Padding(
                               padding: const EdgeInsets.all(16),
@@ -329,6 +367,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
     );
+  }
+
+  Future<void> _editRole(Map<String, dynamic>? role) async {
+    try {
+      final cat = await ApiService().get('/users/permissions/catalog');
+      final groups = (cat is Map ? cat['groups'] : null) as List<dynamic>? ?? const [];
+      if (!mounted) return;
+      final payload = await showRoleDialog(context, groups: groups, role: role);
+      if (payload == null) return;
+      if (role == null) {
+        await ApiService().post('/users/roles', payload);
+      } else {
+        await ApiService().put('/users/roles/${role['id']}', payload);
+      }
+      await _loadSettings();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(role == null ? 'Role created.' : 'Role updated.')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+    }
   }
 
   Widget _infoRow(String label, String value) {
