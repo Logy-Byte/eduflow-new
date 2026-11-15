@@ -35,11 +35,42 @@ class _NoticesScreenState extends State<NoticesScreen> {
     }
   }
 
-  void _showPublishNoticeDialog() {
-    final titleCtrl = TextEditingController();
-    final contentCtrl = TextEditingController();
-    String priority = 'normal';
-    String audience = 'all';
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _deleteNotice(Map<String, dynamic> n) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete notice?'),
+        content: Text('Delete "${n['title']}"? It disappears for everyone and this cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ApiService().delete('/notices/${n['id']}');
+      _toast('Notice deleted');
+      await _loadNotices();
+    } catch (e) {
+      _toast(e.toString());
+    }
+  }
+
+  void _showPublishNoticeDialog({Map<String, dynamic>? existing}) {
+    final titleCtrl = TextEditingController(text: existing?['title']?.toString() ?? '');
+    final contentCtrl = TextEditingController(text: existing?['content']?.toString() ?? '');
+    String priority = existing?['priority']?.toString() ?? 'normal';
+    String audience = existing?['target_audience']?.toString() ?? 'all';
 
     showDialog(
       context: context,
@@ -47,7 +78,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             return AlertDialog(
-              title: const Text('Broadcast Campus Circular', style: TextStyle(fontWeight: FontWeight.bold)),
+              title: Text(existing == null ? 'Broadcast Campus Circular' : 'Edit notice', style: const TextStyle(fontWeight: FontWeight.bold)),
               content: SizedBox(
                 width: 440,
                 child: Column(
@@ -94,21 +125,30 @@ class _NoticesScreenState extends State<NoticesScreen> {
                 FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
                   onPressed: () async {
-                    if (titleCtrl.text.isEmpty || contentCtrl.text.isEmpty) return;
+                    if (titleCtrl.text.trim().isEmpty || contentCtrl.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Title and message are required')));
+                      return;
+                    }
                     try {
-                      await ApiService().post('/notices', {
+                      final body = {
                         'title': titleCtrl.text.trim(),
                         'content': contentCtrl.text.trim(),
                         'priority': priority,
                         'target_audience': audience,
-                      });
-                      Navigator.pop(ctx);
+                      };
+                      if (existing == null) {
+                        await ApiService().post('/notices', body);
+                      } else {
+                        await ApiService().put('/notices/${existing['id']}', body);
+                      }
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      _toast(existing == null ? 'Notice published' : 'Notice saved');
                       _loadNotices();
                     } catch (e) {
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e')));
                     }
                   },
-                  child: const Text('Publish Circular'),
+                  child: Text(existing == null ? 'Publish Circular' : 'Save'),
                 ),
               ],
             );
@@ -132,7 +172,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
               padding: const EdgeInsets.only(right: 16),
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
-                onPressed: _showPublishNoticeDialog,
+                onPressed: () => _showPublishNoticeDialog(),
                 icon: const Icon(Icons.add_alert_outlined, size: 18),
                 label: const Text('Publish Notice'),
               ),
@@ -149,7 +189,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
                       itemCount: _notices.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 12),
                       itemBuilder: (context, i) {
-                        final n = _notices[i];
+                        final n = _notices[i] as Map<String, dynamic>;
                         final isUrgent = n['priority'] == 'urgent';
                         return Card(
                           child: Padding(
@@ -175,9 +215,25 @@ class _NoticesScreenState extends State<NoticesScreen> {
                                         ),
                                       ),
                                     ),
-                                    Text(
-                                      'Audience: ${(n['target_audience'] ?? 'all').toUpperCase()}',
-                                      style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          'Audience: ${(n['target_audience'] ?? 'all').toUpperCase()}',
+                                          style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                                        ),
+                                        if (canPublish)
+                                          PopupMenuButton<String>(
+                                            tooltip: 'Notice actions',
+                                            padding: EdgeInsets.zero,
+                                            onSelected: (v) =>
+                                                v == 'edit' ? _showPublishNoticeDialog(existing: n) : _deleteNotice(n),
+                                            itemBuilder: (_) => const [
+                                              PopupMenuItem(value: 'edit', child: Text('Edit')),
+                                              PopupMenuItem(value: 'delete', child: Text('Delete')),
+                                            ],
+                                          ),
+                                      ],
                                     ),
                                   ],
                                 ),
