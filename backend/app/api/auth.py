@@ -269,9 +269,11 @@ async def find_school(q: str, db: AsyncSession = Depends(get_db)):
     # Search by user email
     res_users = await db.execute(
         select(Organization)
-        .join(User, User.organization_id == Organization.id)
-        .where(User.email == term, Organization.is_active == True)
-        .distinct()
+        .where(
+            Organization.id.in_(select(User.organization_id).where(User.email == term)),
+            Organization.is_active == True,
+        )
+        .order_by(Organization.id)
     )
     orgs = res_users.scalars().all()
     return {
