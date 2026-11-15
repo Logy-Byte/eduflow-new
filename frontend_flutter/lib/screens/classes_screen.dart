@@ -89,8 +89,15 @@ class _ClassesScreenState extends State<ClassesScreen> {
   }
 
   Future<void> _saveSubject({Map<String, dynamic>? existing}) async {
-    final values =
-        await showSubjectForm(context, initial: existing, classes: _classes);
+    List<dynamic> teachers = const [];
+    try {
+      final res = await ApiService().get('/teachers');
+      if (res is List) teachers = res;
+    } catch (_) {
+      // The form still opens. An existing teacher stays selected.
+    }
+    if (!mounted) return;
+    final values = await showSubjectForm(context, initial: existing, classes: _classes, teachers: teachers);
     if (values == null) return;
     try {
       if (existing == null) {
