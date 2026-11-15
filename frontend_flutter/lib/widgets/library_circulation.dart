@@ -136,17 +136,21 @@ class _FineDialogState extends State<_FineDialog> {
       title: Text(widget.title),
       content: Form(
         key: _key,
-        child: TextFormField(
-          controller: _amount,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: 'Fine amount',
-            helperText: 'This book is overdue. Enter the fine, or 0 for none.',
-          ),
-          validator: (v) {
-            final n = double.tryParse((v ?? '').trim());
-            return (n == null || n < 0) ? 'Enter 0 or more' : null;
-          },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('This book is overdue. Enter the fine, or 0 for none.'),
+            TextFormField(
+              controller: _amount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Fine amount'),
+              validator: (v) {
+                final n = double.tryParse((v ?? '').trim());
+                return (n == null || n < 0) ? 'Enter 0 or more' : null;
+              },
+            ),
+          ],
         ),
       ),
       actions: [
