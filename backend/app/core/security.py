@@ -9,7 +9,7 @@ from app.core.config import settings
 
 def get_password_hash(password: str) -> str:
     salt = secrets.token_hex(16)
-    iters = 10000 if settings.ENVIRONMENT == "development" else 100000
+    iters = 100000
     dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iters)
     return f"pbkdf2_sha256${iters}${salt}${dk.hex()}"
 
