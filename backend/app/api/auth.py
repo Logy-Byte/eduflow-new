@@ -20,6 +20,7 @@ from app.core.security import (
 from app.core.tenancy import extract_tenant_slug, slugify
 from app.models import AcademicYear, Campus, Organization, Plan, Role, User
 from app.schemas.schemas import (
+    ChangePasswordRequest,
     LoginRequest,
     RegisterSchoolRequest,
     SwitchCampusRequest,
@@ -315,6 +316,22 @@ async def switch_campus(
         "campus_name": campus.name,
         "access_token": create_access_token(token_data),
     }
+
+
+@router.post("/change-password")
+async def change_password(
+    req: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Self-service only: changes the signed-in user's own password."""
+    if not verify_password(req.current_password, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if req.new_password == req.current_password:
+        raise HTTPException(status_code=400, detail="New password must be different")
+    current_user.hashed_password = get_password_hash(req.new_password)
+    await db.commit()
+    return {"status": "success"}
 
 
 @router.get("/me")
