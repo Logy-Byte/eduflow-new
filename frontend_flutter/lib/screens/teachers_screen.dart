@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/faculty_form.dart';
+import '../widgets/faculty_edit_form.dart';
 import '../core/friendly_error.dart';
 
 class TeachersScreen extends StatefulWidget {
@@ -44,6 +45,22 @@ class _TeachersScreenState extends State<TeachersScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Faculty added')));
+      await _loadTeachers();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+    }
+  }
+
+  Future<void> _editFaculty(Map<String, dynamic> t) async {
+    final values = await showFacultyEditForm(context, teacher: t);
+    if (values == null) return;
+    try {
+      await ApiService().put('/teachers/${t['id']}', values);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Faculty updated.')));
       await _loadTeachers();
     } catch (e) {
       if (!mounted) return;
@@ -136,6 +153,12 @@ class _TeachersScreenState extends State<TeachersScreen> {
                                     ],
                                   ),
                                 ),
+                                if (canManage)
+                                  IconButton(
+                                    tooltip: 'Edit faculty',
+                                    icon: const Icon(Icons.edit_outlined, size: 20),
+                                    onPressed: () => _editFaculty(Map<String, dynamic>.from(t as Map)),
+                                  ),
                               ],
                             ),
                           ),
