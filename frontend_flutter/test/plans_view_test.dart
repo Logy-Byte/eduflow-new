@@ -34,4 +34,18 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('No plans are listed.'), findsOneWidget);
   });
+
+  testWidgets('short stored plan name still marks the matching plan', (t) async {
+    await t.pumpWidget(MaterialApp(
+      home: Builder(builder: (c) => Scaffold(body: ElevatedButton(
+        onPressed: () => showPlansDialog(c, currentPlanName: 'Academy', plans: [
+          {'name': 'EduFlow Starter', 'slug': 'starter', 'features': []},
+          {'name': 'EduFlow Academy', 'slug': 'academy', 'features': []},
+        ]),
+        child: const Text('open')))),
+    ));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    expect(find.text('Current plan'), findsOneWidget);
+  });
 }
