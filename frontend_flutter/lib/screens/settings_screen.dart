@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
+import '../core/constants.dart';
 import '../state/auth_provider.dart';
 import '../widgets/crud_dialogs.dart';
 import '../widgets/appearance_card.dart';
@@ -215,7 +216,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           const Text('Institution Profile', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
                           _infoRow('School Name', org?.name ?? '-'),
-                          _infoRow('Subdomain Slug', '${org?.slug}.eduflow.in'),
+                          _infoRow('Subdomain Slug', '${org?.slug}.${AppConstants.baseDomain}'),
                           _infoRow('Affiliation Board', org?.boardAffiliation ?? '-'),
                           _infoRow('Institution Type', (org?.institutionType ?? 'k12_school').toUpperCase()),
                           _infoRow('Active Subscription', '${org?.planName} (${org?.subscriptionStatus.toUpperCase()})'),
