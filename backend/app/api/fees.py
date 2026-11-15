@@ -66,10 +66,14 @@ async def create_invoice(
     user: User = Depends(require_permission("fees.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    sp_res = await db.execute(select(StudentProfile).where(StudentProfile.id == data.student_id))
+    sp_res = await db.execute(select(StudentProfile).where(
+        StudentProfile.id == data.student_id, StudentProfile.organization_id == user.organization_id))
     student = sp_res.scalar_one_or_none()
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
+
+    if data.total_amount <= 0:
+        raise HTTPException(status_code=422, detail="Invoice amount must be greater than zero")
 
     inv_num = f"INV-{datetime.now().strftime('%Y%m')}-{data.student_id:04d}"
     invoice = FeeInvoice(
@@ -138,6 +142,11 @@ async def record_payment(
     invoice = inv_res.scalar_one_or_none()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+
+    if data.amount <= 0:
+        raise HTTPException(status_code=422, detail="Payment amount must be greater than zero")
+    if data.amount > invoice.total_amount - invoice.paid_amount + 1e-9:
+        raise HTTPException(status_code=422, detail="Payment is more than the amount still due on this invoice")
 
     receipt_no = f"REC-{datetime.now().strftime('%Y%m%d%H%M%S')}"
     payment = FeePayment(
@@ -218,4 +227,4 @@ async def fee_summary(
         "pending_amount": pending_amount,
         "collection_rate_percent": collection_rate,
         "currency": user.organization.currency,
-    }
+                }
