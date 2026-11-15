@@ -14,6 +14,13 @@ from app.schemas.schemas import RoleCreate, RoleOut, RoleUpdate
 router = APIRouter(prefix="/users", tags=["Users & Access Governance"])
 
 
+def _unknown_permissions(requested, already_held=()):
+    """Keys that are not in the catalog. Keys a role already stores are left alone so an
+    edit of an older role is not blocked by a value that was saved before this check."""
+    allowed = set(ALL_PERMISSIONS) | set(already_held or [])
+    return sorted({p for p in requested if p not in allowed})
+
+
 @router.get("")
 async def list_users(
     user_type: Optional[str] = None,
@@ -74,6 +81,14 @@ async def create_role(
     user: User = Depends(require_permission("settings.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    bad = _unknown_permissions(data.permissions)
+    if bad:
+        raise HTTPException(status_code=400, detail=f"Unknown permission: {', '.join(bad)}")
+    dup = await db.execute(
+        select(Role.id).where(Role.organization_id == user.organization_id, Role.key == data.key)
+    )
+    if dup.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="A role with this key already exists")
     role = Role(
         organization_id=user.organization_id,
         name=data.name,
@@ -109,6 +124,9 @@ async def update_role(
     if data.description is not None:
         role.description = data.description
     if data.permissions is not None:
+        bad = _unknown_permissions(data.permissions, role.permissions or [])
+        if bad:
+            raise HTTPException(status_code=400, detail=f"Unknown permission: {', '.join(bad)}")
         role.permissions = data.permissions
 
     await db.commit()
