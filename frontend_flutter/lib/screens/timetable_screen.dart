@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../state/auth_provider.dart';
+import '../core/friendly_error.dart';
+import '../widgets/timetable_slot_form.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
 
@@ -71,12 +75,74 @@ class _TimetableScreenState extends State<TimetableScreen> {
     );
   }
 
+  Future<void> _addSlot() async {
+    if (_selectedClassId == null) return;
+    try {
+      final subjects = await ApiService().get('/subjects');
+      final teachers = await ApiService().get('/teachers');
+      if (!mounted) return;
+      final forClass = (subjects is List ? subjects : [])
+          .where((s) => s['class_id'] == null || s['class_id'] == _selectedClassId)
+          .toList();
+      final data = await showTimetableSlotForm(
+        context,
+        subjects: forClass,
+        teachers: teachers is List ? teachers : [],
+      );
+      if (data == null) return;
+      await ApiService().post('/timetable', {
+        ...data,
+        'class_id': _selectedClassId,
+        'day_of_week': _selectedDay,
+        if (_selectedShiftId != null) 'shift_id': _selectedShiftId,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Session added.')));
+      _loadSlots();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      }
+    }
+  }
+
+  Future<void> _removeSlot(Map slot) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove session'),
+        content: Text('Remove ${slot['subject_name'] ?? 'this session'} (period ${slot['period_number']}) from the timetable?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ApiService().delete('/timetable/${slot['id']}');
+      if (!mounted) return;
+      _loadSlots();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final canManage = context.watch<AuthProvider>().hasPermission('timetable.manage');
     return Scaffold(
       appBar: AppBar(
         title: const Text('Academic & Batch Timetable', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
+          if (canManage && _selectedClassId != null)
+            TextButton.icon(
+              icon: Icon(Icons.add, color: Theme.of(context).colorScheme.primary),
+              label: Text('Add session', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold)),
+              onPressed: _addSlot,
+            ),
           TextButton.icon(
             icon: Icon(Icons.analytics_outlined, color: Theme.of(context).colorScheme.primary),
             label: Text('Faculty Workload & Conflicts', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold)),
@@ -249,7 +315,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                     style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
                                   ),
                                 ),
-                                trailing: Container(
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                                   decoration: BoxDecoration(
                                     color: Colors.grey.shade100,
@@ -259,6 +328,14 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                     '${slot['start_time']} - ${slot['end_time']}',
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppConstants.darkSlate),
                                   ),
+                                ),
+                                    if (canManage)
+                                      IconButton(
+                                        tooltip: 'Remove session',
+                                        icon: const Icon(Icons.delete_outline, size: 20),
+                                        onPressed: () => _removeSlot(slot as Map),
+                                      ),
+                                  ],
                                 ),
                               ),
                             );
