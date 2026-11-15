@@ -15,7 +15,7 @@ class ApiService {
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _token = prefs.getString('eduflow_token');
-    _slug = prefs.getString('eduflow_slug') ?? 'demo';
+    _slug = prefs.getString('eduflow_slug') ?? '';
     _campusId = prefs.getString('eduflow_campus_id');
   }
 

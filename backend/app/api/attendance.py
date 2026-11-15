@@ -111,7 +111,7 @@ async def attendance_summary(
     )
     total_marked = res_total.scalar() or 0
 
-    rate = round((present_count / total_marked * 100), 1) if total_marked > 0 else 94.5
+    rate = round((present_count / total_marked * 100), 1) if total_marked > 0 else None
 
     return {
         "date": today,

@@ -63,7 +63,7 @@ async def get_dashboard_overview(
         )
     )
     marked_today = res_total_att.scalar() or 0
-    att_rate = round((present_today / marked_today * 100), 1) if marked_today > 0 else 94.2
+    att_rate = round((present_today / marked_today * 100), 1) if marked_today > 0 else None
 
     # 5. Fee Collection
     res_fees = await db.execute(
@@ -74,7 +74,7 @@ async def get_dashboard_overview(
     fee_row = res_fees.first()
     billed = float(fee_row[0] or 0.0)
     collected = float(fee_row[1] or 0.0)
-    fee_percent = round((collected / billed * 100), 1) if billed > 0 else 82.5
+    fee_percent = round((collected / billed * 100), 1) if billed > 0 else None
 
     # 6. Recent Notices
     res_notices = await db.execute(

@@ -4,9 +4,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_permission
-from app.core.config import settings
 from app.core.db import get_db
-from app.models import Organization, Plan, SubscriptionPayment, User
+from app.models import Plan, User
 
 router = APIRouter(prefix="/plans", tags=["SaaS Subscription Plans"])
 
@@ -44,35 +43,7 @@ async def checkout_plan(
     if not plan:
         raise HTTPException(status_code=404, detail="Plan not found")
 
-    amount = plan.annual_price if billing_cycle == "annual" else plan.monthly_price
-
-    if settings.payment_simulation_enabled:
-        # Simulated payment for demo / testing
-        payment = SubscriptionPayment(
-            organization_id=user.organization_id,
-            plan_id=plan.id,
-            amount=amount,
-            currency=plan.currency,
-            billing_cycle=billing_cycle,
-            razorpay_order_id=f"sim_order_{user.organization_id}_{plan.id}",
-            razorpay_payment_id=f"sim_pay_{user.organization_id}_{plan.id}",
-            status="captured",
-        )
-        db.add(payment)
-        user.organization.plan_id = plan.id
-        user.organization.subscription_status = "active"
-        await db.commit()
-        return {
-            "status": "success",
-            "simulated": True,
-            "message": f"Successfully activated plan '{plan.name}'",
-        }
-
-    return {
-        "status": "order_created",
-        "key_id": settings.RAZORPAY_KEY_ID,
-        "amount": int(amount * 100),
-        "currency": plan.currency,
-        "name": user.organization.name,
-        "description": f"Subscription for {plan.name} ({billing_cycle})",
-    }
+    raise HTTPException(
+        status_code=501,
+        detail="Online plan payment is not available yet. Contact the platform team to change your plan.",
+    )

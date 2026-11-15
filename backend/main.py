@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.db import Base, engine
-from app.seed import seed_data
+from app.seed import ensure_default_plans
 
 from app.api.auth import public_router, router as auth_router
 from app.api.organization import router as org_router
@@ -43,7 +43,7 @@ def _run_migrations():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if settings.ENVIRONMENT == "production" and (settings.SECRET_KEY == DEFAULT_SECRET or len(settings.SECRET_KEY) < 32):
+    if settings.SECRET_KEY == DEFAULT_SECRET or len(settings.SECRET_KEY) < 32:
         raise RuntimeError("Set a strong SECRET_KEY (32+ random characters) before running in production.")
 
     # 1. Run migrations
@@ -56,11 +56,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[EduFlow Startup] Table sync notice: {e}")
 
-    # 3. Seed demo school & SaaS plans
+    # 3. Make sure the subscription plan catalog exists (plans only)
     try:
-        await seed_data()
+        await ensure_default_plans()
     except Exception as e:
-        print(f"[EduFlow Startup] Seed notice: {e}")
+        print(f"[EduFlow Startup] Plans notice: {e}")
 
     yield
     await engine.dispose()
@@ -109,6 +109,6 @@ async def health():
 
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=settings.ENVIRONMENT == "development")
+    uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=False)
 
 # Trigger deployment pipeline: 2026-11-15 mailflow integration
