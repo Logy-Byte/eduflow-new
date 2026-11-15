@@ -12,10 +12,18 @@ String noticeShareText(Map<String, dynamic> notice) {
 
 /// Opens WhatsApp with the text filled in. The person picks the chat and taps
 /// send themselves; nothing is sent from here. Returns false if it could not open.
-Future<bool> shareNoticeToWhatsApp(Map<String, dynamic> notice) {
+Future<bool> shareNoticeToWhatsApp(Map<String, dynamic> notice) async {
   final uri = whatsappShareUri(noticeShareText(notice));
-  return launchUrl(uri, mode: LaunchMode.externalApplication);
+  try {
+    return await noticeLauncher(uri);
+  } catch (_) {
+    return false;
+  }
 }
+
+/// Opens a link outside the app. Replaced in tests only.
+Future<bool> Function(Uri) noticeLauncher =
+    (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
 
 Uri whatsappShareUri(String text) =>
     Uri.https('wa.me', '/', {'text': text});
