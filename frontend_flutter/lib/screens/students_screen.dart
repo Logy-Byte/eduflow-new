@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
+import '../core/friendly_error.dart';
+import '../widgets/student_edit_form.dart';
 
 class StudentsScreen extends StatefulWidget {
   const StudentsScreen({super.key});
@@ -48,6 +50,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
   void _showAdmitDialog() {
     final nameCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
     final rollCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final parentCtrl = TextEditingController();
@@ -74,6 +77,15 @@ class _StudentsScreenState extends State<StudentsScreen> {
                       TextField(
                         controller: emailCtrl,
                         decoration: const InputDecoration(labelText: 'Student Email *'),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: passCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'First password *',
+                          helperText: 'At least 8 characters',
+                        ),
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<int>(
@@ -117,8 +129,15 @@ class _StudentsScreenState extends State<StudentsScreen> {
                       );
                       return;
                     }
+                    if (passCtrl.text.length < 8) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Use a first password of at least 8 characters.')),
+                      );
+                      return;
+                    }
                     try {
                       await ApiService().post('/students', {
+                        'password': passCtrl.text,
                         'full_name': nameCtrl.text.trim(),
                         'email': emailCtrl.text.trim(),
                         'class_id': classId,
@@ -129,7 +148,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                       Navigator.pop(ctx);
                       _loadData();
                     } catch (e) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e')));
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
                     }
                   },
                   child: const Text('Admit Student'),
@@ -140,6 +159,21 @@ class _StudentsScreenState extends State<StudentsScreen> {
         );
       },
     );
+  }
+
+  Future<void> _editStudent(Map<String, dynamic> s) async {
+    final data = await showStudentEditForm(context, student: s, classes: _classes);
+    if (data == null) return;
+    try {
+      await ApiService().put('/students/${s['id']}', data);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Student updated.')));
+      _loadData();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      }
+    }
   }
 
   @override
@@ -249,17 +283,28 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                   'Class: ${s['class_name'] ?? 'N/A'} • Roll: ${s['roll_number'] ?? 'N/A'} • Parent: ${s['parent_name'] ?? 'N/A'}',
                                   style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                                 ),
-                                trailing: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.green.shade50,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: Colors.green.shade200),
-                                  ),
-                                  child: Text(
-                                    (s['status'] ?? 'Active').toUpperCase(),
-                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.green.shade800),
-                                  ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.green.shade50,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: Colors.green.shade200),
+                                      ),
+                                      child: Text(
+                                        (s['status'] ?? 'Active').toUpperCase(),
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.green.shade800),
+                                      ),
+                                    ),
+                                    if (canManage)
+                                      IconButton(
+                                        tooltip: 'Edit student',
+                                        icon: const Icon(Icons.edit_outlined, size: 20),
+                                        onPressed: () => _editStudent(Map<String, dynamic>.from(s as Map)),
+                                      ),
+                                  ],
                                 ),
                               ),
                             );
