@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/crud_dialogs.dart';
+import '../core/friendly_error.dart';
 
 class ClassesScreen extends StatefulWidget {
   const ClassesScreen({super.key});
@@ -44,7 +45,7 @@ class _ClassesScreenState extends State<ClassesScreen> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _loadError = e.toString();
+        _loadError = friendlyError(e);
       });
     }
   }
@@ -66,7 +67,7 @@ class _ClassesScreenState extends State<ClassesScreen> {
       _toast(existing == null ? 'Class added' : 'Class saved');
       await _loadClasses();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
@@ -83,7 +84,7 @@ class _ClassesScreenState extends State<ClassesScreen> {
       _toast('Class deleted');
       await _loadClasses();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
@@ -107,7 +108,7 @@ class _ClassesScreenState extends State<ClassesScreen> {
       _toast(existing == null ? 'Subject added' : 'Subject saved');
       await _loadClasses();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
@@ -124,7 +125,7 @@ class _ClassesScreenState extends State<ClassesScreen> {
       _toast('Subject deleted');
       await _loadClasses();
     } catch (e) {
-      _toast(e.toString());
+      _toast(friendlyError(e));
     }
   }
 
