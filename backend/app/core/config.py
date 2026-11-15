@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "EduFlow"
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: str = "production"
     HOST: str = "0.0.0.0"
     PORT: int = 8020
     SECRET_KEY: str = "eduflow-super-secret-jwt-key-2026-secure-random-32chars"
