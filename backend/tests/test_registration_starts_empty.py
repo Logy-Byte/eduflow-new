@@ -18,6 +18,8 @@ async def tables():
         await conn.run_sync(Base.metadata.create_all)
     await ensure_default_plans()
     yield
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
 
 
 @pytest.mark.asyncio
