@@ -247,6 +247,8 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
                                   'Teacher: ${a['teacher_name'] ?? 'Faculty'} • Class: ${a['class_name'] ?? 'Class'}',
                                   style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
                                 ),
+                                // The class-wide count is for staff. A student has "My work" instead.
+                                if (!(canSubmit && !canGradeSubs))
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
