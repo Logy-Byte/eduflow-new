@@ -135,6 +135,15 @@ class AuthProvider extends ChangeNotifier {
     );
   }
 
+  /// Reloads the campus list, for example after adding a campus.
+  Future<void> refreshCampuses() async {
+    final campRes = await ApiService().get('/campuses');
+    if (campRes is List) {
+      _campuses = campRes.map((c) => CampusItem.fromJson(c)).toList();
+      notifyListeners();
+    }
+  }
+
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _isDarkMode = prefs.getBool('eduflow_dark_mode') ?? false;
