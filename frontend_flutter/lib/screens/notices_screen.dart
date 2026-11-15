@@ -5,6 +5,7 @@ import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/notice_form.dart';
 import '../core/friendly_error.dart';
+import '../widgets/notice_share.dart';
 
 class NoticesScreen extends StatefulWidget {
   const NoticesScreen({super.key});
@@ -161,6 +162,18 @@ class _NoticesScreenState extends State<NoticesScreen> {
                                           style: TextStyle(
                                               fontSize: 11,
                                               color: Colors.grey.shade500),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Share to WhatsApp',
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(Icons.share_outlined, size: 18),
+                                          onPressed: () async {
+                                            final ok = await shareNoticeToWhatsApp(n);
+                                            if (!ok && mounted) {
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                  const SnackBar(content: Text('Could not open WhatsApp.')));
+                                            }
+                                          },
                                         ),
                                         if (canPublish)
                                           PopupMenuButton<String>(
