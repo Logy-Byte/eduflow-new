@@ -110,3 +110,5 @@ async def health():
 
 if __name__ == "__main__":
     uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=settings.ENVIRONMENT == "development")
+
+# Trigger deployment pipeline: 2026-11-15 mailflow integration
