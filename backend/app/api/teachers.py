@@ -90,7 +90,7 @@ async def add_teacher(
         campus_id=user.campus_id,
         role_id=teacher_role.id,
         email=data.email.lower().strip(),
-        hashed_password=get_password_hash(data.password or "teacher123"),
+        hashed_password=get_password_hash(data.password),
         full_name=data.full_name,
         phone=data.phone,
         user_type="teacher",
