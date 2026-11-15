@@ -13,9 +13,7 @@ Future<String?> showBoardForm(BuildContext context, {String? current}) {
         key: key,
         child: TextFormField(
           controller: ctrl,
-          decoration: const InputDecoration(
-              labelText: 'Board or university',
-              helperText: 'For example the board your school follows'),
+          decoration: const InputDecoration(labelText: 'Board or university'),
           validator: (v) {
             final t = (v ?? '').trim();
             if (t.isEmpty) return 'Enter a board or affiliation';
