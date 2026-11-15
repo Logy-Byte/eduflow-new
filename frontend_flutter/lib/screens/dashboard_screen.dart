@@ -100,14 +100,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: AppConstants.primaryLight,
+                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppConstants.primaryIndigo.withOpacity(0.3)),
+                      border: Border.all(color: Theme.of(context).colorScheme.primary.withOpacity(0.3)),
                     ),
                     child: Text(
                       auth.user?.roleName.toUpperCase() ?? 'STAFF',
-                      style: const TextStyle(
-                        color: AppConstants.primaryIndigo,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
                         fontWeight: FontWeight.bold,
                         fontSize: 11,
                         letterSpacing: 0.5,
@@ -135,7 +135,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         title: 'Total Students',
                         value: '${kpis['total_students'] ?? 0}',
                         icon: Icons.school_outlined,
-                        color: AppConstants.primaryIndigo,
+                        color: Theme.of(context).colorScheme.primary,
                         subtitle: 'Active Enrollments',
                       ),
                       _kpiCard(
@@ -240,10 +240,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     leading: Container(
                                       padding: const EdgeInsets.all(8),
                                       decoration: BoxDecoration(
-                                        color: AppConstants.primaryLight,
+                                        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(8),
                                       ),
-                                      child: const Icon(Icons.description_outlined, color: AppConstants.primaryIndigo, size: 20),
+                                      child: Icon(Icons.description_outlined, color: Theme.of(context).colorScheme.primary, size: 20),
                                     ),
                                     title: Text(exam['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
                                     subtitle: Text('${exam['start_date']} to ${exam['end_date']}'),
@@ -315,7 +315,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       backgroundColor: isUrgent ? Colors.red.shade100 : Colors.indigo.shade50,
                                       child: Icon(
                                         isUrgent ? Icons.error_outline : Icons.notifications_none,
-                                        color: isUrgent ? Colors.red.shade700 : AppConstants.primaryIndigo,
+                                        color: isUrgent ? Colors.red.shade700 : Theme.of(context).colorScheme.primary,
                                         size: 18,
                                       ),
                                     ),
