@@ -243,7 +243,7 @@ class StudentOut(BaseModel):
 class TeacherCreate(BaseModel):
     full_name: str
     email: EmailStr
-    password: Optional[str] = "teacher123"
+    password: str = Field(min_length=8, max_length=128)
     phone: Optional[str] = None
     department_id: Optional[int] = None
     shift_id: Optional[int] = None
