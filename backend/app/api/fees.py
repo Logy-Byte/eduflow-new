@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -62,6 +62,7 @@ async def list_invoices(
 @router.post("/invoices", response_model=FeeInvoiceOut)
 async def create_invoice(
     data: FeeInvoiceCreate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(require_permission("fees.manage")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -88,6 +89,27 @@ async def create_invoice(
     u_res = await db.execute(select(User).where(User.id == student.user_id))
     u = u_res.scalar_one_or_none()
 
+    # Queue fee_reminder email
+    try:
+        from app.core.notifications.email_service import email_service
+        if u and u.email:
+            background_tasks.add_task(
+                email_service.send_email,
+                template_key="fee_reminder",
+                to_email=u.email,
+                context={
+                    "student_name": u.full_name or "Student",
+                    "parent_name": "Parent / Guardian",
+                    "school_name": "EduFlow Academy",
+                    "fee_type": invoice.title,
+                    "amount_due": str(invoice.total_amount),
+                    "due_date": str(invoice.due_date),
+                    "payment_portal_url": "/fees",
+                },
+            )
+    except Exception as e:
+        print(f"[EduFlow Fees] Fee reminder email failed: {e}", flush=True)
+
     return {
         "id": invoice.id,
         "student_id": student.id,
@@ -106,6 +128,7 @@ async def create_invoice(
 @router.post("/payments", response_model=FeePaymentOut)
 async def record_payment(
     data: FeePaymentCreate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(require_permission("fees.collect")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -136,6 +159,31 @@ async def record_payment(
 
     await db.commit()
     await db.refresh(payment)
+
+    # Queue payment_recorded email to student/parent
+    try:
+        from app.core.notifications.email_service import email_service
+        sp_res = await db.execute(select(StudentProfile).where(StudentProfile.id == invoice.student_id))
+        st = sp_res.scalar_one_or_none()
+        if st:
+            u_res = await db.execute(select(User).where(User.id == st.user_id))
+            st_user = u_res.scalar_one_or_none()
+            if st_user and st_user.email:
+                background_tasks.add_task(
+                    email_service.send_email,
+                    template_key="payment_recorded",
+                    to_email=st_user.email,
+                    context={
+                        "invoice_id": invoice.invoice_number,
+                        "amount": str(payment.amount),
+                        "payment_method": payment.payment_method,
+                        "date": datetime.now().strftime("%Y-%m-%d"),
+                        "receipt_url": f"/fees/receipt/{payment.id}",
+                        "org_name": "EduFlow Academy",
+                    },
+                )
+    except Exception as e:
+        print(f"[EduFlow Fees] Payment email failed: {e}", flush=True)
 
     return {
         "id": payment.id,

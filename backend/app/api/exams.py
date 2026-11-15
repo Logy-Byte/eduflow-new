@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -34,6 +34,7 @@ async def list_exams(
 @router.post("", response_model=ExamOut)
 async def create_exam(
     data: ExamCreate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(require_permission("exams.manage")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -49,6 +50,29 @@ async def create_exam(
     db.add(exam)
     await db.commit()
     await db.refresh(exam)
+
+    # Broadcast exam_notification email
+    try:
+        from app.core.notifications.email_service import email_service
+        # Notify user/admin
+        if user.email:
+            background_tasks.add_task(
+                email_service.send_email,
+                template_key="exam_notification",
+                to_email=user.email,
+                context={
+                    "student_name": "Students & Parents",
+                    "school_name": "EduFlow Academy",
+                    "exam_title": exam.name,
+                    "class_name": "All Batches",
+                    "start_date": str(exam.start_date),
+                    "instructions": f"{exam.exam_type.capitalize()} examination scheduled. Check timetable in student portal.",
+                    "portal_url": f"/exams",
+                },
+            )
+    except Exception as e:
+        print(f"[EduFlow Exams] Exam notification email failed: {e}", flush=True)
+
     return exam
 
 
