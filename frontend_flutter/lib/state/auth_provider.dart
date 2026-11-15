@@ -213,6 +213,40 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  Future<bool> registerSchool({
+    required String schoolName,
+    required String adminName,
+    required String email,
+    required String password,
+    String? desiredSubdomain,
+    String? institutionType,
+    String? phone,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final regRes = await ApiService().post('/auth/register-school', {
+        'school_name': schoolName,
+        'desired_subdomain': desiredSubdomain,
+        'admin_name': adminName,
+        'admin_email': email,
+        'admin_password': password,
+        'institution_type': institutionType ?? 'k12_school',
+        'phone': phone,
+      });
+
+      final slug = regRes['slug'];
+      return await login(email, password, slug);
+    } catch (e) {
+      _isLoading = false;
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
   Future<void> switchCampus(int campusId) async {
     try {
       final res = await ApiService().post('/auth/switch-campus', {

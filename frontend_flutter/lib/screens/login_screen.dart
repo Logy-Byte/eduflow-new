@@ -10,36 +10,119 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
-  final _emailController = TextEditingController(text: 'admin@eduflow.com');
-  final _passwordController = TextEditingController(text: 'admin123');
-  final _slugController = TextEditingController(text: 'demo');
+class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+
+  // Sign In controllers - clean, no demo defaults
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _slugController = TextEditingController();
   bool _obscurePassword = true;
 
-  void _demoLogin(String email, String password, String roleName) {
-    _emailController.text = email;
-    _passwordController.text = password;
-    _handleLogin();
+  // Register controllers
+  final _regSchoolNameController = TextEditingController();
+  final _regAdminNameController = TextEditingController();
+  final _regEmailController = TextEditingController();
+  final _regPasswordController = TextEditingController();
+  final _regSubdomainController = TextEditingController();
+  bool _obscureRegPassword = true;
+  String _selectedInstitutionType = 'k12_school';
+
+  final List<Map<String, String>> _institutionTypes = [
+    {'value': 'k12_school', 'label': 'K-12 School'},
+    {'value': 'college', 'label': 'College & Higher Ed'},
+    {'value': 'university', 'label': 'University'},
+    {'value': 'coaching_center', 'label': 'Coaching / Test-Prep Center'},
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
   }
 
-  Future<void> _handleLogin() async {
+  @override
+  void dispose() {
+    _tabController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _slugController.dispose();
+    _regSchoolNameController.dispose();
+    _regAdminNameController.dispose();
+    _regEmailController.dispose();
+    _regPasswordController.dispose();
+    _regSubdomainController.dispose();
+    super.dispose();
+  }
+
+  void _submitLogin() async {
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
     final slug = _slugController.text.trim();
 
     if (email.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter your email and password.')),
+        const SnackBar(
+          content: Text('Please enter your email and password.'),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
 
     final auth = context.read<AuthProvider>();
-    final success = await auth.login(email, password, slug);
+    final success = await auth.login(email, password, slug.isNotEmpty ? slug : null);
     if (!success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(auth.errorMessage ?? 'Login failed. Please check credentials.'),
+          content: Text(auth.errorMessage ?? 'Login failed. Please check your credentials.'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
+  }
+
+  void _submitRegister() async {
+    final schoolName = _regSchoolNameController.text.trim();
+    final adminName = _regAdminNameController.text.trim();
+    final email = _regEmailController.text.trim();
+    final password = _regPasswordController.text.trim();
+    final desiredSubdomain = _regSubdomainController.text.trim();
+
+    if (schoolName.isEmpty || adminName.isEmpty || email.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please fill in all required registration fields.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    if (password.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Password must be at least 6 characters.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    final auth = context.read<AuthProvider>();
+    final success = await auth.registerSchool(
+      schoolName: schoolName,
+      adminName: adminName,
+      email: email,
+      password: password,
+      desiredSubdomain: desiredSubdomain.isNotEmpty ? desiredSubdomain : null,
+      institutionType: _selectedInstitutionType,
+    );
+
+    if (!success && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(auth.errorMessage ?? 'Institution registration failed.'),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -58,8 +141,9 @@ class _LoginScreenState extends State<LoginScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
             child: Card(
+              elevation: 3,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(20),
                 side: BorderSide(color: isDark ? AppConstants.darkBorder : AppConstants.lightBorder),
               ),
               child: Padding(
@@ -68,21 +152,23 @@ class _LoginScreenState extends State<LoginScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Brand Logo & Title
+                    // Brand Logo & Heading
                     Center(
                       child: Container(
-                        width: 52,
-                        height: 52,
+                        width: 56,
+                        height: 56,
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
                             colors: [AppConstants.primaryIndigo, AppConstants.primaryDark],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
                           ),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(16),
                           boxShadow: [
                             BoxShadow(
-                              color: AppConstants.primaryIndigo.withOpacity(0.3),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
+                              color: AppConstants.primaryIndigo.withOpacity(0.35),
+                              blurRadius: 16,
+                              offset: const Offset(0, 6),
                             ),
                           ],
                         ),
@@ -91,7 +177,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           'E',
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 26,
+                            fontSize: 28,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -100,9 +186,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
                     const Center(
                       child: Text(
-                        'EduFlow Platform',
+                        'EduFlow',
                         style: TextStyle(
-                          fontSize: 22,
+                          fontSize: 24,
                           fontWeight: FontWeight.bold,
                           letterSpacing: -0.5,
                         ),
@@ -118,111 +204,49 @@ class _LoginScreenState extends State<LoginScreen> {
                         textAlign: TextAlign.center,
                       ),
                     ),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 24),
 
-                    // Institution Subdomain
-                    TextField(
-                      controller: _slugController,
-                      decoration: InputDecoration(
-                        labelText: 'Institution Subdomain',
-                        prefixIcon: const Icon(Icons.domain_outlined, size: 20),
-                        suffixText: '.eduflow.in',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    // Tab Selector: Sign In vs Register
+                    Container(
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.black26 : Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Email input
-                    TextField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: InputDecoration(
-                        labelText: 'Email Address',
-                        prefixIcon: const Icon(Icons.email_outlined, size: 20),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Password input
-                    TextField(
-                      controller: _passwordController,
-                      obscureText: _obscurePassword,
-                      decoration: InputDecoration(
-                        labelText: 'Password',
-                        prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                            size: 20,
-                          ),
-                          onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                      padding: const EdgeInsets.all(4),
+                      child: TabBar(
+                        controller: _tabController,
+                        indicator: BoxDecoration(
+                          color: Theme.of(context).cardColor,
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.06),
+                              blurRadius: 4,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
                         ),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        indicatorSize: TabBarIndicatorSize.tab,
+                        dividerColor: Colors.transparent,
+                        labelColor: AppConstants.primaryIndigo,
+                        unselectedLabelColor: Colors.grey.shade600,
+                        labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        tabs: const [
+                          Tab(text: 'Sign In'),
+                          Tab(text: 'Register Institution'),
+                        ],
                       ),
-                      onSubmitted: (_) => _handleLogin(),
                     ),
                     const SizedBox(height: 24),
 
-                    // Sign In Button
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppConstants.primaryIndigo,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      onPressed: auth.isLoading ? null : _handleLogin,
-                      child: auth.isLoading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Text(
-                              'Sign In to Campus',
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                            ),
-                    ),
-
-                    const SizedBox(height: 28),
-
-                    // 1-Click Quick Demo Role Switcher
-                    Row(
-                      children: [
-                        Expanded(child: Divider(color: Colors.grey.shade300)),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Text(
-                            '1-CLICK DEMO ACCOUNTS',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.grey.shade500,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                        Expanded(child: Divider(color: Colors.grey.shade300)),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        _demoButton('Owner', 'admin@eduflow.com', 'admin123', AppConstants.primaryIndigo),
-                        _demoButton('Principal', 'principal@eduflow.com', 'principal123', AppConstants.accentEmerald),
-                        _demoButton('Teacher', 'teacher@eduflow.com', 'teacher123', AppConstants.accentAmber),
-                        _demoButton('Student', 'student@eduflow.com', 'student123', Colors.blue.shade700),
-                        _demoButton('Parent', 'parent@eduflow.com', 'parent123', Colors.teal.shade700),
-                        _demoButton('Accountant', 'accountant@eduflow.com', 'accountant123', Colors.purple.shade700),
-                        _demoButton('Librarian', 'librarian@eduflow.com', 'librarian123', Colors.brown.shade700),
-                      ],
+                    // Tab Content Views
+                    AnimatedBuilder(
+                      animation: _tabController,
+                      builder: (context, _) {
+                        return _tabController.index == 0
+                            ? _buildSignInTab(auth)
+                            : _buildRegisterTab(auth);
+                      },
                     ),
                   ],
                 ),
@@ -234,15 +258,182 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _demoButton(String label, String email, String pwd, Color color) {
-    return ActionChip(
-      avatar: CircleAvatar(
-        radius: 10,
-        backgroundColor: color,
-        child: Text(label[0], style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-      ),
-      label: Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-      onPressed: () => _demoLogin(email, pwd, label),
+  Widget _buildSignInTab(AuthProvider auth) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _slugController,
+          decoration: InputDecoration(
+            labelText: 'Institution Subdomain',
+            hintText: 'e.g. greenwood',
+            prefixIcon: const Icon(Icons.domain_outlined, size: 20),
+            suffixText: '.${AppConstants.baseDomain}',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _emailController,
+          keyboardType: TextInputType.emailAddress,
+          decoration: InputDecoration(
+            labelText: 'Email Address',
+            hintText: 'you@institution.edu',
+            prefixIcon: const Icon(Icons.email_outlined, size: 20),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _passwordController,
+          obscureText: _obscurePassword,
+          decoration: InputDecoration(
+            labelText: 'Password',
+            prefixIcon: const Icon(Icons.lock_outline, size: 20),
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                size: 20,
+              ),
+              onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+          onSubmitted: (_) => _submitLogin(),
+        ),
+        const SizedBox(height: 24),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppConstants.primaryIndigo,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          onPressed: auth.isLoading ? null : _submitLogin,
+          child: auth.isLoading
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                )
+              : const Text(
+                  'Sign In to Campus',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRegisterTab(AuthProvider auth) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _regSchoolNameController,
+          decoration: InputDecoration(
+            labelText: 'Institution Name *',
+            hintText: 'e.g. Greenwood International Academy',
+            prefixIcon: const Icon(Icons.school_outlined, size: 20),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+        ),
+        const SizedBox(height: 14),
+        DropdownButtonFormField<String>(
+          value: _selectedInstitutionType,
+          decoration: InputDecoration(
+            labelText: 'Institution Category',
+            prefixIcon: const Icon(Icons.category_outlined, size: 20),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+          items: _institutionTypes.map((type) {
+            return DropdownMenuItem<String>(
+              value: type['value'],
+              child: Text(type['label']!, style: const TextStyle(fontSize: 14)),
+            );
+          }).toList(),
+          onChanged: (val) {
+            if (val != null) setState(() => _selectedInstitutionType = val);
+          },
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _regAdminNameController,
+          decoration: InputDecoration(
+            labelText: 'Administrator Name *',
+            hintText: 'e.g. Dr. Vikramaditya Rao',
+            prefixIcon: const Icon(Icons.person_outline, size: 20),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _regEmailController,
+          keyboardType: TextInputType.emailAddress,
+          decoration: InputDecoration(
+            labelText: 'Administrator Work Email *',
+            hintText: 'admin@school.edu',
+            prefixIcon: const Icon(Icons.email_outlined, size: 20),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _regPasswordController,
+          obscureText: _obscureRegPassword,
+          decoration: InputDecoration(
+            labelText: 'Password *',
+            hintText: 'Min 6 characters',
+            prefixIcon: const Icon(Icons.lock_outline, size: 20),
+            suffixIcon: IconButton(
+              icon: Icon(
+                _obscureRegPassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                size: 20,
+              ),
+              onPressed: () => setState(() => _obscureRegPassword = !_obscureRegPassword),
+            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _regSubdomainController,
+          decoration: InputDecoration(
+            labelText: 'Custom Subdomain (Optional)',
+            hintText: 'e.g. greenwood',
+            prefixIcon: const Icon(Icons.link, size: 20),
+            suffixText: '.${AppConstants.baseDomain}',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+        ),
+        const SizedBox(height: 24),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppConstants.primaryIndigo,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          onPressed: auth.isLoading ? null : _submitRegister,
+          child: auth.isLoading
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                )
+              : const Text(
+                  'Register Institution',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+        ),
+      ],
     );
   }
 }
