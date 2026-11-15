@@ -1,0 +1,107 @@
+import 'package:flutter/material.dart';
+
+/// Lists the rooms. Returns true when the user taps "Add room".
+Future<bool> showRoomsDialog(BuildContext context,
+    {required List<dynamic> rooms, required bool canManage}) async {
+  final add = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Rooms'),
+      content: SizedBox(
+        width: 420,
+        child: rooms.isEmpty
+            ? const Text('No rooms yet.')
+            : SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  for (final r in rooms)
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.meeting_room_outlined),
+                      title: Text('${r['room_number']}'),
+                      subtitle: Text(
+                          '${r['building'] ?? ''} - ${r['room_type'] ?? 'classroom'} - seats ${r['capacity'] ?? ''}'),
+                    ),
+                ]),
+              ),
+      ),
+      actions: [
+        if (canManage)
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add room')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Close')),
+      ],
+    ),
+  );
+  return add == true;
+}
+
+/// Add a room. Returns the request body, or null if cancelled.
+Future<Map<String, dynamic>?> showRoomForm(BuildContext context) {
+  final number = TextEditingController();
+  final building = TextEditingController();
+  final capacity = TextEditingController(text: '40');
+  final key = GlobalKey<FormState>();
+  String type = 'classroom';
+  return showDialog<Map<String, dynamic>>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Add room'),
+        content: SizedBox(
+          width: 420,
+          child: Form(
+            key: key,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextFormField(
+                  controller: number,
+                  decoration: const InputDecoration(labelText: 'Room number or name *'),
+                  validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a room number' : null,
+                ),
+                TextFormField(
+                  controller: building,
+                  decoration: const InputDecoration(labelText: 'Building (optional)'),
+                ),
+                TextFormField(
+                  controller: capacity,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Seats *'),
+                  validator: (v) {
+                    final n = int.tryParse((v ?? '').trim());
+                    return (n == null || n < 1 || n > 5000) ? 'Enter 1 to 5000' : null;
+                  },
+                ),
+                DropdownButtonFormField<String>(
+                  value: type,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Type'),
+                  items: const [
+                    DropdownMenuItem(value: 'classroom', child: Text('Classroom')),
+                    DropdownMenuItem(value: 'lab', child: Text('Lab')),
+                    DropdownMenuItem(value: 'hall', child: Text('Hall')),
+                  ],
+                  onChanged: (v) => set(() => type = v ?? 'classroom'),
+                ),
+              ]),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              if (!key.currentState!.validate()) return;
+              final b = building.text.trim();
+              Navigator.pop(ctx, {
+                'room_number': number.text.trim(),
+                if (b.isNotEmpty) 'building': b,
+                'capacity': int.parse(capacity.text.trim()),
+                'room_type': type,
+              });
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
