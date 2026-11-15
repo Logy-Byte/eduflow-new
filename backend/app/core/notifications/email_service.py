@@ -5,7 +5,7 @@ Host mapped port: http://localhost:8005
 
 Configure via environment variables:
     MAIL_FLOW_SVC=http://mailflow-backend:8000     (base URL, no trailing /email/send)
-    MAILFLOW_API_KEY=<optional service API key>
+    MAILFLOW_API_KEY=<Mailflow service API key or Bearer token>
 """
 
 import json
@@ -37,10 +37,18 @@ class EmailService:
         if base.endswith("/email/send"):
             base = base[: -len("/email/send")]
         self.base_url = base
-        self.api_key = os.getenv("MAILFLOW_API_KEY", "").strip()
+
+        # Support multiple env variable names for API key
+        self.api_key = (
+            os.getenv("MAILFLOW_API_KEY")
+            or os.getenv("MAILFLOW_API_TOKEN")
+            or os.getenv("MAIL_FLOW_API_KEY")
+            or ""
+        ).strip()
+
         self.templates_file = os.path.join(os.path.dirname(__file__), "email_templates.json")
         self.templates = self._load_templates()
-        print(f"[EmailService] Initialized with Mailflow base URL: {self.base_url}", flush=True)
+        print(f"[EmailService] Initialized with Mailflow base URL: {self.base_url} (API Key configured: {'yes' if self.api_key else 'NO'})", flush=True)
 
     def _load_templates(self) -> dict:
         try:
@@ -79,7 +87,11 @@ class EmailService:
             return False
 
         payload = self._payload(template_key, recipients, context or {}, idempotency_key)
-        headers = {"X-API-Key": self.api_key} if self.api_key else {}
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["X-API-Key"] = self.api_key
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
         target_url = f"{self.base_url}/email/send"
         print(f"[EmailService] Dispatching '{template_key}' (template_id={payload.get('template_id')}) to {recipients} via {target_url}...", flush=True)
 
@@ -88,7 +100,7 @@ class EmailService:
                 response = await client.post(
                     target_url,
                     content=json.dumps(payload, default=str),
-                    headers={**headers, "Content-Type": "application/json"},
+                    headers=headers,
                 )
             if response.status_code in (200, 202):
                 print(f"[EmailService] SUCCESS: Email '{template_key}' queued by Mailflow for {recipients} (HTTP {response.status_code})", flush=True)
