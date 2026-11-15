@@ -29,16 +29,11 @@ PROTECTED_GET_ROUTES = [
 ]
 
 # /auth/me and /auth/switch-campus used to return 500 without a token.
-# They are fixed by the session-and-kpi PR; until it is merged these
-# cases are expected to fail, so they are marked xfail (not strict).
+# The fix is now on main, so these are enforced like every other case.
 SESSION_ROUTES = [
     pytest.param("GET", "/api/auth/me", id="me"),
     pytest.param("POST", "/api/auth/switch-campus", id="switch-campus"),
 ]
-needs_session_fix = pytest.mark.xfail(
-    reason="needs the EduFlow session fix PR (Depends(get_current_user))",
-    strict=False,
-)
 
 
 def _client():
@@ -61,7 +56,6 @@ async def test_protected_route_rejects_invalid_token(path):
     assert res.status_code == 401
 
 
-@needs_session_fix
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method,path", SESSION_ROUTES)
 async def test_session_route_missing_token_is_401(method, path):
@@ -70,7 +64,6 @@ async def test_session_route_missing_token_is_401(method, path):
     assert res.status_code == 401
 
 
-@needs_session_fix
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method,path", SESSION_ROUTES)
 async def test_session_route_invalid_token_is_401(method, path):
