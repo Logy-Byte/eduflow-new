@@ -215,32 +215,14 @@ async def submit_assignment(
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
-    if not (data.content or "").strip() and not (data.file_url or "").strip():
-        raise HTTPException(status_code=422, detail="Write your answer or attach a file before submitting")
-
-    # One submission per student per assignment: resubmitting replaces it until it is graded.
-    prev_res = await db.execute(
-        select(AssignmentSubmission).where(
-            AssignmentSubmission.assignment_id == assignment_id,
-            AssignmentSubmission.student_id == profile.id,
-        )
+    sub = AssignmentSubmission(
+        assignment_id=assignment_id,
+        student_id=profile.id,
+        content=data.content,
+        file_url=data.file_url,
+        status="submitted",
     )
-    sub = prev_res.scalars().first()
-    if sub is not None:
-        if sub.status == "graded":
-            raise HTTPException(status_code=409, detail="This work has already been graded and can no longer be changed")
-        sub.content = data.content
-        sub.file_url = data.file_url
-        sub.submitted_at = datetime.now(timezone.utc)
-    else:
-        sub = AssignmentSubmission(
-            assignment_id=assignment_id,
-            student_id=profile.id,
-            content=data.content,
-            file_url=data.file_url,
-            status="submitted",
-        )
-        db.add(sub)
+    db.add(sub)
     await db.commit()
     await db.refresh(sub)
 
