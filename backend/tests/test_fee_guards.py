@@ -58,3 +58,33 @@ async def test_invoice_and_payment_guards():
         assert (await ac.post("/api/fees/payments", json={"invoice_id": iid, "amount": 60, "payment_method": "cash"}, headers=h)).status_code == 200
         got = [i for i in (await ac.get("/api/fees/invoices", headers=h)).json() if i["id"] == iid][0]
         assert got["status"] == "paid" and got["paid_amount"] == 100
+
+
+@pytest.mark.asyncio
+async def test_fee_categories_and_structures():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8020") as ac:
+        assert (await ac.post("/api/auth/register-school", json={
+            "school_name": "Fee Struct School", "admin_name": "Fee Admin",
+            "admin_email": "admin@feeflow.example.com", "admin_password": "a-long-enough-pass",
+            "desired_subdomain": SLUG,
+        })).status_code == 200
+        login = await ac.post("/api/auth/login",
+                              json={"email": "admin@feeflow.example.com", "password": "a-long-enough-pass"},
+                              headers={"X-Tenant-Slug": SLUG})
+        h = {"Authorization": f"Bearer {login.json()['access_token']}", "X-Tenant-Slug": SLUG}
+        cid = (await ac.post("/api/classes", json={"name": "Class", "section": "A"}, headers=h)).json()["id"]
+        assert (await ac.get("/api/fees/categories", headers=h)).json() == []
+        assert (await ac.post("/api/fees/categories", json={"name": "  "}, headers=h)).status_code == 422
+        c = await ac.post("/api/fees/categories", json={"name": "Tuition"}, headers=h)
+        assert c.status_code == 200, c.text
+        assert (await ac.post("/api/fees/categories", json={"name": "tuition"}, headers=h)).status_code == 409
+        catid = c.json()["id"]
+        body = {"class_id": cid, "fee_category_id": catid, "amount": 5000, "frequency": "term"}
+        assert (await ac.post("/api/fees/structures", json={**body, "amount": 0}, headers=h)).status_code == 422
+        assert (await ac.post("/api/fees/structures", json={**body, "frequency": "weekly"}, headers=h)).status_code == 422
+        assert (await ac.post("/api/fees/structures", json={**body, "class_id": 9999}, headers=h)).status_code == 404
+        assert (await ac.post("/api/fees/structures", json={**body, "fee_category_id": 9999}, headers=h)).status_code == 404
+        assert (await ac.post("/api/fees/structures", json=body, headers=h)).status_code == 200
+        assert (await ac.post("/api/fees/structures", json=body, headers=h)).status_code == 409
+        got = (await ac.get("/api/fees/structures", headers=h)).json()
+        assert len(got) == 1 and got[0]["category_name"] == "Tuition" and got[0]["class_name"] == "Class - A"
