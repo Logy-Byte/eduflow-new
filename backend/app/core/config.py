@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "EduFlow"
-    ENVIRONMENT: str = "production"
+    ENVIRONMENT: str = "production"  # kept so existing .env files still load
     HOST: str = "0.0.0.0"
     PORT: int = 8020
     SECRET_KEY: str = "eduflow-super-secret-jwt-key-2026-secure-random-32chars"
@@ -27,10 +27,6 @@ class Settings(BaseSettings):
     PUBLIC_PORT: Optional[str] = None
     API_HOSTS: Union[List[str], str] = ["api.eduflow.logybyte.in"]
 
-    # Payments & seeding
-    PAYMENT_SIMULATION: Optional[bool] = None
-    SEED_DEMO_DATA: Optional[bool] = None
-
     # Frontend & CORS
     FRONTEND_URL: str = "http://localhost:5175"
     CORS_ORIGINS: Union[List[str], str] = [
@@ -43,35 +39,17 @@ class Settings(BaseSettings):
     ]
 
     @property
-    def payment_simulation_enabled(self) -> bool:
-        if self.PAYMENT_SIMULATION is not None:
-            return bool(self.PAYMENT_SIMULATION)
-        return self.ENVIRONMENT == "development"
-
-    @property
-    def seed_demo_enabled(self) -> bool:
-        if self.SEED_DEMO_DATA is not None:
-            return bool(self.SEED_DEMO_DATA)
-        return self.ENVIRONMENT == "development"
-
-    @property
-    def _dev(self) -> bool:
-        return self.ENVIRONMENT == "development"
-
-    @property
     def base_domain(self) -> str:
-        raw = self.BASE_DOMAIN or ("localhost" if self._dev else "eduflow.logybyte.in")
+        raw = self.BASE_DOMAIN or "eduflow.logybyte.in"
         return raw.strip().lower().strip(".")
 
     @property
     def public_scheme(self) -> str:
-        return self.PUBLIC_SCHEME or ("http" if self._dev else "https")
+        return self.PUBLIC_SCHEME or "https"
 
     @property
     def public_port(self) -> str:
-        if self.PUBLIC_PORT is not None:
-            return self.PUBLIC_PORT
-        return "5175" if self._dev and self.base_domain == "localhost" else ""
+        return self.PUBLIC_PORT or ""
 
     def tenant_url(self, slug: str) -> str:
         port = f":{self.public_port}" if self.public_port else ""
@@ -81,7 +59,7 @@ class Settings(BaseSettings):
         port = f":{self.public_port}" if self.public_port else ""
         return f"{self.public_scheme}://{self.base_domain}{port}"
 
-    @field_validator("PAYMENT_SIMULATION", "SEED_DEMO_DATA", "BASE_DOMAIN", "PUBLIC_SCHEME", "PUBLIC_PORT", mode="before")
+    @field_validator("BASE_DOMAIN", "PUBLIC_SCHEME", "PUBLIC_PORT", mode="before")
     @classmethod
     def empty_means_default(cls, v):
         if isinstance(v, str) and v.strip() == "":
@@ -103,16 +81,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def require_real_secret_key(self):
-        """Outside development, refuse to start with a missing or placeholder SECRET_KEY."""
-        if self._dev:
-            return self
+        """Refuse to start with a missing or placeholder SECRET_KEY."""
         key = (self.SECRET_KEY or "").strip()
         placeholders = {"", "changeme", "change-me", "secret", "supersecretkey",
                         str(type(self).model_fields["SECRET_KEY"].default)}
         if key.lower() in {p.lower() for p in placeholders}:
             raise ValueError(
                 "SECRET_KEY is missing or a placeholder. Set a unique SECRET_KEY in the environment "
-                "when ENVIRONMENT is not 'development'."
+                "before starting."
             )
         return self
 
