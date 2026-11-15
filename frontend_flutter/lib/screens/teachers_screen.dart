@@ -3,6 +3,7 @@ import '../core/constants.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
+import '../widgets/faculty_form.dart';
 
 class TeachersScreen extends StatefulWidget {
   const TeachersScreen({super.key});
@@ -34,18 +35,43 @@ class _TeachersScreenState extends State<TeachersScreen> {
     }
   }
 
+  Future<void> _addFaculty() async {
+    final values = await showFacultyForm(context);
+    if (values == null) return;
+    try {
+      await ApiService().post('/teachers', values);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Faculty added')));
+      await _loadTeachers();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final canManage =
+        context.watch<AuthProvider>().hasPermission('teachers.manage');
     return Scaffold(
       appBar: AppBar(
         title: const Text('Faculty & Teaching Staff', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
+      floatingActionButton: canManage
+          ? FloatingActionButton.extended(
+              onPressed: _addFaculty,
+              icon: const Icon(Icons.add),
+              label: const Text('Add faculty'),
+            )
+          : null,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Padding(
               padding: const EdgeInsets.all(24),
               child: _teachers.isEmpty
-                  ? const Center(child: Text('No faculty members listed.'))
+                  ? Center(child: Text(canManage ? 'No faculty yet. Tap Add faculty to create one.' : 'No faculty members listed.'))
                   : GridView.builder(
                       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                         maxCrossAxisExtent: 380,
