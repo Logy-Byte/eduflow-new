@@ -1,6 +1,6 @@
 from typing import List, Optional
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -48,7 +48,6 @@ async def list_notices(
 @router.post("", response_model=NoticeOut)
 async def publish_notice(
     data: NoticeCreate,
-    background_tasks: BackgroundTasks,
     user: User = Depends(require_permission("notices.manage")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -65,43 +64,6 @@ async def publish_notice(
     db.add(notice)
     await db.commit()
     await db.refresh(notice)
-
-    # Queue sport or competition notifications via Mailflow
-    try:
-        from app.core.notifications.email_service import email_service
-        text_lower = f"{notice.title} {notice.content}".lower()
-        if "sport" in text_lower or "athletic" in text_lower or "tournament" in text_lower:
-            background_tasks.add_task(
-                email_service.send_email,
-                template_key="sport_notification",
-                to_email=user.email,
-                context={
-                    "student_name": "Students & Parents",
-                    "school_name": "EduFlow Academy",
-                    "sport_name": notice.title,
-                    "event_date": "Upcoming Event",
-                    "venue": "School Sports Complex",
-                    "details": notice.content[:300],
-                    "rsvp_url": "/notices",
-                },
-            )
-        elif "competition" in text_lower or "contest" in text_lower or "olympiad" in text_lower:
-            background_tasks.add_task(
-                email_service.send_email,
-                template_key="competition_notification",
-                to_email=user.email,
-                context={
-                    "student_name": "Students & Parents",
-                    "school_name": "EduFlow Academy",
-                    "competition_name": notice.title,
-                    "category": "Extracurricular",
-                    "registration_deadline": "Check notice details",
-                    "event_date": "Upcoming Event",
-                    "guidelines_url": "/notices",
-                },
-            )
-    except Exception as e:
-        print(f"[EduFlow Notices] Notice email notification failed: {e}", flush=True)
 
     return {
         "id": notice.id,
