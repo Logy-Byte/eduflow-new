@@ -28,7 +28,7 @@ Future<void> showPlansDialog(BuildContext context,
                       Builder(builder: (_) {
                         final p = Map<String, dynamic>.from(raw as Map);
                         final features = (p['features'] as List<dynamic>?) ?? const [];
-                        final current = currentPlanName != null && p['name'] == currentPlanName;
+                        final current = _isCurrent(p, currentPlanName);
                         return Card(
                           margin: const EdgeInsets.only(bottom: 10),
                           child: Padding(
@@ -72,4 +72,14 @@ Future<void> showPlansDialog(BuildContext context,
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
     ),
   );
+}
+
+/// The organization stores a short plan name ("Academy") while /plans returns the full name
+/// ("EduFlow Academy"), so match on the full name, the slug, or the full name ending in the short one.
+bool _isCurrent(Map p, String? current) {
+  final c = (current ?? '').trim().toLowerCase();
+  if (c.isEmpty) return false;
+  final name = (p['name'] ?? '').toString().toLowerCase();
+  final slug = (p['slug'] ?? '').toString().toLowerCase();
+  return name == c || slug == c || name.endsWith(' $c');
 }
