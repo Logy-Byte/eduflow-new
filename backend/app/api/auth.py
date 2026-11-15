@@ -57,7 +57,7 @@ async def register_school(
         name=req.school_name,
         slug=slug,
         institution_type=req.institution_type or "k12_school",
-        board_affiliation=req.board_affiliation or "CBSE",
+        board_affiliation=(req.board_affiliation or "").strip() or None,
         email=req.admin_email,
         phone=req.phone,
         plan_id=default_plan.id if default_plan else None,
