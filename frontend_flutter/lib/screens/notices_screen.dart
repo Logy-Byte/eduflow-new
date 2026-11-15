@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
-import '../core/constants.dart';
 import '../state/auth_provider.dart';
 import '../widgets/notice_form.dart';
 
@@ -102,7 +101,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
               padding: const EdgeInsets.only(right: 16),
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                    backgroundColor: AppConstants.primaryIndigo),
+                    backgroundColor: Theme.of(context).colorScheme.primary),
                 onPressed: () => _showPublishNoticeDialog(),
                 icon: const Icon(Icons.add_alert_outlined, size: 18),
                 label: const Text('Publish Notice'),
@@ -138,7 +137,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
                                       decoration: BoxDecoration(
                                         color: isUrgent
                                             ? Colors.red.shade50
-                                            : AppConstants.primaryLight,
+                                            : Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
@@ -147,7 +146,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
                                         style: TextStyle(
                                           color: isUrgent
                                               ? Colors.red.shade800
-                                              : AppConstants.primaryIndigo,
+                                              : Theme.of(context).colorScheme.primary,
                                           fontWeight: FontWeight.bold,
                                           fontSize: 10,
                                         ),
