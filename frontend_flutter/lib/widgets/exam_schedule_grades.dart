@@ -339,14 +339,13 @@ class _GradeEntryState extends State<_GradeEntry> {
                     for (final s in widget.students)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Text('${s['full_name']}',
+                                style: const TextStyle(fontWeight: FontWeight.w600)),
+                            Row(children: [
                             Expanded(
-                                child: Text('${s['full_name']}',
-                                    overflow: TextOverflow.ellipsis)),
-                            const SizedBox(width: 8),
-                            SizedBox(
-                              width: 110,
                               child: TextFormField(
                                 controller: _marks[s['id'] as int],
                                 keyboardType: const TextInputType.numberWithOptions(
@@ -381,6 +380,7 @@ class _GradeEntryState extends State<_GradeEntry> {
                                 },
                               ),
                             ),
+                            ]),
                           ],
                         ),
                       ),
