@@ -7,6 +7,7 @@ import '../widgets/crud_dialogs.dart';
 import '../widgets/appearance_card.dart';
 import '../widgets/setup_forms.dart';
 import '../widgets/board_form.dart';
+import '../widgets/campus_forms.dart';
 import '../core/friendly_error.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -154,6 +155,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<Widget> _setupSections(AuthProvider auth) {
     final canYears = auth.hasPermission('settings.manage');
     final canShifts = auth.hasPermission('classes.manage');
+    final canCampuses = auth.hasPermission('campuses.manage');
     return [
       _sectionHeader('Academic years', canYears, () => _saveYear(), 'Add year'),
       if (_setupError != null)
@@ -186,7 +188,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       const SizedBox(height: 24),
+      _sectionHeader('Campuses', canCampuses, () => _addCampus(auth), 'Add campus'),
+      if (auth.campuses.isEmpty)
+        Text('No campuses yet.', style: TextStyle(color: Colors.grey.shade600)),
+      for (final c in auth.campuses)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.apartment_outlined),
+            title: Text(c.name),
+            subtitle: Text([
+              if (c.isMain) 'Main campus',
+              if ((c.code ?? '').isNotEmpty) 'Code ${c.code}',
+            ].join(' - ')),
+          ),
+        ),
+      const SizedBox(height: 24),
     ];
+  }
+
+  Future<void> _addCampus(AuthProvider auth) async {
+    final values = await showCampusForm(context);
+    if (values == null) return;
+    try {
+      await ApiService().post('/campuses', values);
+      await auth.refreshCampuses();
+      _toast('Campus added.');
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
   }
 
   Future<void> _editBoard(AuthProvider auth) async {
