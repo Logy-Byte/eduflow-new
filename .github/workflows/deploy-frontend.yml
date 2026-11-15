@@ -1,0 +1,38 @@
+name: Build and Deploy EduFlow Frontend (FTP)
+
+# Manual trigger only until the EDUFLOW_FTP_* secrets are added and the
+# destination is confirmed. Separate from deploy.yml and the APK workflow.
+on:
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    name: Build Flutter web and upload via FTP
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Dependencies
+        working-directory: frontend_flutter
+        run: flutter pub get
+
+      - name: Build Web
+        working-directory: frontend_flutter
+        run: flutter build web --release
+
+      - name: Upload build via FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.EDUFLOW_FTP_SERVER }}
+          username: ${{ secrets.EDUFLOW_FTP_USERNAME }}
+          password: ${{ secrets.EDUFLOW_FTP_PASSWORD }}
+          local-dir: ./frontend_flutter/build/web/
+          server-dir: ${{ secrets.EDUFLOW_FTP_DIR }}
