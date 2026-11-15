@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
 import '../state/auth_provider.dart';
+import '../widgets/crud_dialogs.dart';
+import '../widgets/setup_forms.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -13,6 +15,9 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   List<dynamic> _roles = [];
+  List<dynamic> _years = [];
+  List<dynamic> _shifts = [];
+  String? _setupError;
   bool _isLoading = true;
 
   @override
@@ -25,13 +30,160 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _isLoading = true);
     try {
       final res = await ApiService().get('/users/roles');
+      if (!mounted) return;
       setState(() {
         _roles = res is List ? res : [];
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
     }
+    await _loadSetup();
+  }
+
+  Future<void> _loadSetup() async {
+    try {
+      final years = await ApiService().get('/academic-years');
+      final shifts = await ApiService().get('/shifts');
+      if (!mounted) return;
+      setState(() {
+        _years = years is List ? years : [];
+        _shifts = shifts is List ? shifts : [];
+        _setupError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _setupError = e.toString());
+    }
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _saveYear({Map<String, dynamic>? existing}) async {
+    final values = await showAcademicYearForm(context, initial: existing);
+    if (values == null) return;
+    try {
+      if (existing == null) {
+        await ApiService().post('/academic-years', values);
+      } else {
+        await ApiService().put('/academic-years/${existing['id']}', values);
+      }
+      _toast(existing == null ? 'Academic year added' : 'Academic year saved');
+      await _loadSetup();
+    } catch (e) {
+      _toast(e.toString());
+    }
+  }
+
+  Future<void> _deleteYear(Map<String, dynamic> y) async {
+    final ok = await confirmDelete(
+      context,
+      title: 'Delete academic year?',
+      message: 'Delete ${y['name']}? This cannot be undone.',
+    );
+    if (!ok) return;
+    try {
+      await ApiService().delete('/academic-years/${y['id']}');
+      _toast('Academic year deleted');
+      await _loadSetup();
+    } catch (e) {
+      _toast(e.toString());
+    }
+  }
+
+  Future<void> _saveShift({Map<String, dynamic>? existing}) async {
+    final values = await showShiftForm(context, initial: existing);
+    if (values == null) return;
+    try {
+      if (existing == null) {
+        await ApiService().post('/shifts', values);
+      } else {
+        await ApiService().put('/shifts/${existing['id']}', values);
+      }
+      _toast(existing == null ? 'Shift added' : 'Shift saved');
+      await _loadSetup();
+    } catch (e) {
+      _toast(e.toString());
+    }
+  }
+
+  Future<void> _deactivateShift(Map<String, dynamic> sh) async {
+    final ok = await confirmDelete(
+      context,
+      title: 'Deactivate shift?',
+      message: '${sh['name']} will be hidden from the shift list. Existing records keep their link to it.',
+      confirmLabel: 'Deactivate',
+    );
+    if (!ok) return;
+    try {
+      await ApiService().delete('/shifts/${sh['id']}');
+      _toast('Shift deactivated');
+      await _loadSetup();
+    } catch (e) {
+      _toast(e.toString());
+    }
+  }
+
+  Widget _sectionHeader(String title, bool canAdd, VoidCallback onAdd, String addLabel) {
+    return Row(
+      children: [
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+        if (canAdd) TextButton.icon(onPressed: onAdd, icon: const Icon(Icons.add, size: 18), label: Text(addLabel)),
+      ],
+    );
+  }
+
+  Widget _rowMenu(bool canEdit, VoidCallback onEdit, VoidCallback onDelete, String deleteLabel) {
+    if (!canEdit) return const SizedBox.shrink();
+    return PopupMenuButton<String>(
+      onSelected: (v) => v == 'edit' ? onEdit() : onDelete(),
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: 'edit', child: Text('Edit')),
+        PopupMenuItem(value: 'delete', child: Text(deleteLabel)),
+      ],
+    );
+  }
+
+  List<Widget> _setupSections(AuthProvider auth) {
+    final canYears = auth.hasPermission('settings.manage');
+    final canShifts = auth.hasPermission('classes.manage');
+    return [
+      _sectionHeader('Academic years', canYears, () => _saveYear(), 'Add year'),
+      if (_setupError != null)
+        Row(children: [
+          Expanded(child: Text(_setupError!, style: const TextStyle(color: Colors.red))),
+          TextButton(onPressed: _loadSetup, child: const Text('Try again')),
+        ]),
+      if (_setupError == null && _years.isEmpty)
+        Text('No academic years yet.', style: TextStyle(color: Colors.grey.shade600)),
+      for (final y in _years)
+        Card(
+          child: ListTile(
+            title: Text('${y['name']}${y['is_current'] == true ? '  (current)' : ''}'),
+            subtitle: Text('${y['start_date']} to ${y['end_date']}'),
+            trailing: _rowMenu(canYears, () => _saveYear(existing: Map<String, dynamic>.from(y)),
+                () => _deleteYear(Map<String, dynamic>.from(y)), 'Delete'),
+          ),
+        ),
+      const SizedBox(height: 24),
+      _sectionHeader('Shifts', canShifts, () => _saveShift(), 'Add shift'),
+      if (_setupError == null && _shifts.isEmpty)
+        Text('No active shifts yet.', style: TextStyle(color: Colors.grey.shade600)),
+      for (final sh in _shifts)
+        Card(
+          child: ListTile(
+            title: Text('${sh['name']}'),
+            subtitle: Text('${shiftTypeLabel('${sh['shift_type']}')}  ${sh['start_time']} - ${sh['end_time']}'),
+            trailing: _rowMenu(canShifts, () => _saveShift(existing: Map<String, dynamic>.from(sh)),
+                () => _deactivateShift(Map<String, dynamic>.from(sh)), 'Deactivate'),
+          ),
+        ),
+      const SizedBox(height: 24),
+    ];
   }
 
   @override
@@ -59,9 +211,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         children: [
                           const Text('Institution Profile', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
-                          _infoRow('School Name', org?.name ?? 'Greenwood Academy'),
+                          _infoRow('School Name', org?.name ?? '-'),
                           _infoRow('Subdomain Slug', '${org?.slug}.eduflow.in'),
-                          _infoRow('Affiliation Board', org?.boardAffiliation ?? 'CBSE'),
+                          _infoRow('Affiliation Board', org?.boardAffiliation ?? '-'),
                           _infoRow('Institution Type', (org?.institutionType ?? 'k12_school').toUpperCase()),
                           _infoRow('Active Subscription', '${org?.planName} (${org?.subscriptionStatus.toUpperCase()})'),
                           _infoRow('Currency & Timezone', '${org?.currency} (${org?.timezone})'),
@@ -70,6 +222,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                   const SizedBox(height: 24),
+
+                  ..._setupSections(auth),
 
                   // RBAC Matrix
                   const Text('Role-Based Access Control (RBAC)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
