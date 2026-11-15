@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_service.dart';
+import '../core/constants.dart';
 
 class UserProfile {
   final int id;
@@ -112,6 +113,7 @@ class AuthProvider extends ChangeNotifier {
   String _slug = '';
   bool _isLoading = false;
   bool _isDarkMode = false;
+  Color _accent = AppConstants.primaryIndigo;
   String? _errorMessage;
 
   UserProfile? get user => _user;
@@ -121,6 +123,7 @@ class AuthProvider extends ChangeNotifier {
   String get slug => _slug;
   bool get isLoading => _isLoading;
   bool get isDarkMode => _isDarkMode;
+  Color get accent => _accent;
   bool get isAuthenticated => _user != null;
   String? get errorMessage => _errorMessage;
 
@@ -135,6 +138,10 @@ class AuthProvider extends ChangeNotifier {
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _isDarkMode = prefs.getBool('eduflow_dark_mode') ?? false;
+    final savedAccent = prefs.getInt('eduflow_accent');
+    for (final c in AppConstants.accentChoices) {
+      if (c.toARGB32() == savedAccent) _accent = c;
+    }
     _slug = prefs.getString('eduflow_slug') ?? '';
     final token = prefs.getString('eduflow_token');
 
@@ -286,6 +293,15 @@ class AuthProvider extends ChangeNotifier {
     _isDarkMode = !_isDarkMode;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('eduflow_dark_mode', _isDarkMode);
+    notifyListeners();
+  }
+
+  /// Saves the chosen accent color on this device only.
+  Future<void> setAccent(Color color) async {
+    if (!AppConstants.accentChoices.any((c) => c.toARGB32() == color.toARGB32())) return;
+    _accent = color;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('eduflow_accent', color.toARGB32());
     notifyListeners();
   }
 
