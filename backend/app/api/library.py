@@ -1,7 +1,8 @@
 from datetime import date
 from typing import List, Optional
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -69,6 +70,9 @@ async def issue_book(
         raise HTTPException(status_code=404, detail="Book not found")
     if book.available_copies <= 0:
         raise HTTPException(status_code=400, detail="No copies currently available")
+    res_u = await db.execute(select(User.id).where(User.id == data.user_id, User.organization_id == user.organization_id))
+    if res_u.scalar_one_or_none() is None:
+        raise HTTPException(status_code=422, detail="user_id does not exist in this institution")
 
     issue = BookIssue(
         organization_id=user.organization_id,
@@ -97,6 +101,10 @@ async def return_book(
     issue = res_i.scalar_one_or_none()
     if not issue:
         raise HTTPException(status_code=404, detail="Issue record not found")
+    if issue.status == "returned":
+        raise HTTPException(status_code=409, detail="This book was already returned")
+    if data.fine_amount < 0:
+        raise HTTPException(status_code=422, detail="fine_amount cannot be negative")
 
     issue.return_date = date.today()
     issue.fine_amount = data.fine_amount
@@ -106,3 +114,74 @@ async def return_book(
 
     await db.commit()
     return {"status": "success", "message": "Book returned successfully"}
+
+
+class LibraryBookUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+    author: Optional[str] = Field(None, min_length=1, max_length=120)
+    isbn: Optional[str] = Field(None, max_length=40)
+    category: Optional[str] = Field(None, min_length=1, max_length=80)
+    total_copies: Optional[int] = Field(None, ge=0, le=100000)
+    rack_number: Optional[str] = Field(None, max_length=40)
+
+
+async def _get_own_book(db: AsyncSession, user: User, book_id: int) -> LibraryBook:
+    res = await db.execute(
+        select(LibraryBook).where(LibraryBook.id == book_id, LibraryBook.organization_id == user.organization_id)
+    )
+    book = res.scalar_one_or_none()
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return book
+
+
+async def _copies_out(db: AsyncSession, book_id: int) -> int:
+    res = await db.execute(
+        select(func.count(BookIssue.id)).where(BookIssue.book_id == book_id, BookIssue.status != "returned")
+    )
+    return res.scalar_one()
+
+
+@router.put("/books/{book_id}", response_model=LibraryBookOut)
+async def update_book(
+    book_id: int,
+    data: LibraryBookUpdate,
+    user: User = Depends(require_permission("library.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    book = await _get_own_book(db, user, book_id)
+    changes = data.model_dump(exclude_unset=True)
+    for required in ("title", "author", "category", "total_copies"):
+        if required in changes and changes[required] is None:
+            raise HTTPException(status_code=422, detail=f"{required} cannot be empty")
+    if "total_copies" in changes:
+        out = await _copies_out(db, book.id)
+        if changes["total_copies"] < out:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{out} cop{'y is' if out == 1 else 'ies are'} still issued, so the total cannot be below {out}.",
+            )
+        book.available_copies = changes["total_copies"] - out
+    for key, value in changes.items():
+        setattr(book, key, value)
+    await db.commit()
+    await db.refresh(book)
+    return book
+
+
+@router.delete("/books/{book_id}")
+async def delete_book(
+    book_id: int,
+    user: User = Depends(require_permission("library.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    book = await _get_own_book(db, user, book_id)
+    n = (await db.execute(select(func.count(BookIssue.id)).where(BookIssue.book_id == book.id))).scalar_one()
+    if n:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This book has {n} issue record(s), so it cannot be deleted. Set its copies to 0 instead.",
+        )
+    await db.delete(book)
+    await db.commit()
+    return {"deleted": True, "id": book_id}
