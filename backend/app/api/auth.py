@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.db import get_db
 from app.core.permissions import DEFAULT_ROLES, ALL_PERMISSIONS
@@ -306,11 +307,9 @@ async def find_school(q: str, db: AsyncSession = Depends(get_db)):
 @router.post("/switch-campus")
 async def switch_campus(
     req: SwitchCampusRequest,
-    user: User = Depends(get_db),  # placeholder replaced below
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    from app.api.deps import get_current_user
-    current_user = await get_current_user(request=None, db=db)
     # verify campus belongs to org
     res = await db.execute(select(Campus).where(Campus.id == req.campus_id, Campus.organization_id == current_user.organization_id))
     campus = res.scalar_one_or_none()
@@ -336,9 +335,7 @@ async def switch_campus(
 
 
 @router.get("/me")
-async def me(request: Request, db: AsyncSession = Depends(get_db)):
-    from app.api.deps import get_current_user
-    user = await get_current_user(request=request, db=db)
+async def me(user: User = Depends(get_current_user)):
     perms = ALL_PERMISSIONS if (user.is_platform_admin or (user.role and user.role.key == "owner")) else (user.role.permissions if user.role else [])
 
     return {
