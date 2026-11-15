@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
-import '../core/constants.dart';
 import '../state/auth_provider.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -73,7 +72,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.tag, color: AppConstants.primaryIndigo, size: 20),
+                Icon(Icons.tag, color: Theme.of(context).colorScheme.primary, size: 20),
                 const SizedBox(width: 8),
                 const Text('general-announcements', style: TextStyle(fontWeight: FontWeight.bold)),
                 const Spacer(),
@@ -100,7 +99,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           constraints: const BoxConstraints(maxWidth: 480),
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                           decoration: BoxDecoration(
-                            color: isMe ? AppConstants.primaryIndigo : Theme.of(context).cardColor,
+                            color: isMe ? Theme.of(context).colorScheme.primary : Theme.of(context).cardColor,
                             borderRadius: BorderRadius.circular(12),
                             border: isMe ? null : Border.all(color: Colors.grey.shade200),
                             boxShadow: [
@@ -113,7 +112,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               if (!isMe) ...[
                                 Text(
                                   m['sender_name'] ?? 'Faculty',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppConstants.primaryIndigo),
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Theme.of(context).colorScheme.primary),
                                 ),
                                 const SizedBox(height: 4),
                               ],
@@ -154,7 +153,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 const SizedBox(width: 12),
                 IconButton.filled(
-                  style: IconButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
+                  style: IconButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
                   icon: const Icon(Icons.send, size: 20, color: Colors.white),
                   onPressed: _sendMessage,
                 ),
