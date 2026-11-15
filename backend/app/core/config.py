@@ -1,6 +1,6 @@
 import json
 from typing import List, Optional, Union
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -100,6 +100,21 @@ class Settings(BaseSettings):
                     pass
             return [i.strip() for i in v.split(",") if i.strip()]
         return v
+
+    @model_validator(mode="after")
+    def require_real_secret_key(self):
+        """Outside development, refuse to start with a missing or placeholder SECRET_KEY."""
+        if self._dev:
+            return self
+        key = (self.SECRET_KEY or "").strip()
+        placeholders = {"", "changeme", "change-me", "secret", "supersecretkey",
+                        str(type(self).model_fields["SECRET_KEY"].default)}
+        if key.lower() in {p.lower() for p in placeholders}:
+            raise ValueError(
+                "SECRET_KEY is missing or a placeholder. Set a unique SECRET_KEY in the environment "
+                "when ENVIRONMENT is not 'development'."
+            )
+        return self
 
     class Config:
         env_file = ".env"
