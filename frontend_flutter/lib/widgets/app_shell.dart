@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/constants.dart';
 import '../state/auth_provider.dart';
 import 'eduflow_logo.dart';
+import 'change_password_form.dart';
 
 class NavDestinationItem {
   final String title;
@@ -252,6 +253,11 @@ class _AppShellState extends State<AppShell> {
                             tooltip: 'Toggle Theme',
                           ),
                           IconButton(
+                            icon: const Icon(Icons.lock_reset_outlined, size: 18),
+                            onPressed: () => showChangePassword(context),
+                            tooltip: 'Change password',
+                          ),
+                          IconButton(
                             icon: const Icon(Icons.logout_outlined, size: 18),
                             onPressed: () => auth.logout(),
                             tooltip: 'Logout',
@@ -282,6 +288,11 @@ class _AppShellState extends State<AppShell> {
             IconButton(
               icon: Icon(auth.isDarkMode ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
               onPressed: () => auth.toggleDarkMode(),
+            ),
+            IconButton(
+              icon: const Icon(Icons.lock_reset_outlined),
+              tooltip: 'Change password',
+              onPressed: () => showChangePassword(context),
             ),
             IconButton(
               icon: const Icon(Icons.logout_outlined),
