@@ -1,6 +1,6 @@
-"""Settings must default to production behaviour.
+"""Settings must behave like production, with no development switches.
 
-Nothing here touches the database or the seed.
+Nothing here touches the database.
 """
 import pytest
 
@@ -10,34 +10,39 @@ STRONG_KEY = "x" * 40
 
 
 def _clean(monkeypatch):
-    for name in ("ENVIRONMENT", "SEED_DEMO_DATA", "PAYMENT_SIMULATION", "BASE_DOMAIN", "PUBLIC_SCHEME", "PUBLIC_PORT"):
+    for name in ("ENVIRONMENT", "BASE_DOMAIN", "PUBLIC_SCHEME", "PUBLIC_PORT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SECRET_KEY", STRONG_KEY)
 
 
 def test_environment_defaults_to_production(monkeypatch):
     _clean(monkeypatch)
-    s = Settings(_env_file=None)
-    assert s.ENVIRONMENT == "production"
+    assert Settings(_env_file=None).ENVIRONMENT == "production"
 
 
-def test_demo_seed_and_simulated_payments_are_off_by_default(monkeypatch):
+def test_there_are_no_demo_or_simulation_switches():
+    s = Settings(_env_file=None, SECRET_KEY=STRONG_KEY)
+    assert not hasattr(s, "seed_demo_enabled")
+    assert not hasattr(s, "payment_simulation_enabled")
+    assert "SEED_DEMO_DATA" not in Settings.model_fields
+    assert "PAYMENT_SIMULATION" not in Settings.model_fields
+
+
+def test_urls_use_https_and_no_port_even_if_development_is_set(monkeypatch):
     _clean(monkeypatch)
-    s = Settings(_env_file=None)
-    assert s.seed_demo_enabled is False
-    assert s.payment_simulation_enabled is False
-
-
-def test_default_urls_use_https_and_no_port(monkeypatch):
-    _clean(monkeypatch)
+    monkeypatch.setenv("ENVIRONMENT", "development")
     s = Settings(_env_file=None)
     assert s.public_scheme == "https"
     assert s.public_port == ""
-    assert s.tenant_url("demo").startswith("https://demo.")
+    assert s.base_domain != "localhost"
+    assert s.tenant_url("acme").startswith("https://acme.")
 
 
-def test_placeholder_secret_key_is_refused_by_default(monkeypatch):
+def test_placeholder_secret_key_is_always_refused(monkeypatch):
     _clean(monkeypatch)
     monkeypatch.setenv("SECRET_KEY", "changeme")
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)
+    monkeypatch.setenv("ENVIRONMENT", "development")
     with pytest.raises(ValueError):
         Settings(_env_file=None)
