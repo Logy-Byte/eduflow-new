@@ -1,14 +1,11 @@
 """Client for the Mailflow service.
 
-Mailflow queues the message and delivers it with retries, so a 202 here means
-"accepted", not "delivered". Configure:
+Mailflow container on logybyte_internal: http://mailflow-backend:8000
+Host mapped port: http://localhost:8005
 
+Configure via environment variables:
     MAIL_FLOW_SVC=http://mailflow-backend:8000     (base URL, no trailing /email/send)
-    MAILFLOW_API_KEY=<one of mailflow's SERVICE_API_KEYS or a key from POST /api-clients>
-
-Templates are addressed by their stable key (e.g. "password_reset"); set that key
-on the template in Mailflow. email_templates.json lists the keys this service uses
-and may map a key to an explicit Mailflow template id.
+    MAILFLOW_API_KEY=<optional service API key>
 """
 
 import json
@@ -29,16 +26,21 @@ _OBJECTID_RE = re.compile(r"^[0-9a-fA-F]{24}$")
 class EmailService:
     def __init__(self):
         base = os.getenv("MAIL_FLOW_SVC", "").strip().rstrip("/")
+        if not base:
+            base = os.getenv("MAILFLOW_SVC", "").strip().rstrip("/")
+        if not base:
+            base = os.getenv("MAILFLOW_URL", "").strip().rstrip("/")
+        if not base:
+            # Default internal Docker DNS on logybyte_internal network
+            base = "http://mailflow-backend:8000"
+
         if base.endswith("/email/send"):
             base = base[: -len("/email/send")]
         self.base_url = base
         self.api_key = os.getenv("MAILFLOW_API_KEY", "").strip()
         self.templates_file = os.path.join(os.path.dirname(__file__), "email_templates.json")
         self.templates = self._load_templates()
-        if not self.base_url:
-            logger.warning("MAIL_FLOW_SVC is not set - emails will not be sent")
-        elif not self.api_key:
-            logger.warning("MAILFLOW_API_KEY is not set - Mailflow will reject send requests (401)")
+        print(f"[EmailService] Initialized with Mailflow base URL: {self.base_url}", flush=True)
 
     def _load_templates(self) -> dict:
         try:
@@ -64,10 +66,8 @@ class EmailService:
         context: dict,
         idempotency_key: Optional[str] = None,
     ) -> bool:
-        if not self.base_url:
-            return False
         if template_key not in self.templates:
-            logger.error(f"Template key '{template_key}' is not listed in email_templates.json")
+            print(f"[EmailService] ERROR: Template key '{template_key}' is not listed in email_templates.json", flush=True)
             return False
 
         if isinstance(to_email, str):
@@ -75,27 +75,31 @@ class EmailService:
         else:
             recipients = [str(a).strip() for a in (to_email or []) if a and str(a).strip()]
         if not recipients:
-            logger.warning(f"Email '{template_key}' skipped: no recipient")
+            print(f"[EmailService] WARNING: Email '{template_key}' skipped: no valid recipient", flush=True)
             return False
 
         payload = self._payload(template_key, recipients, context or {}, idempotency_key)
         headers = {"X-API-Key": self.api_key} if self.api_key else {}
+        target_url = f"{self.base_url}/email/send"
+        print(f"[EmailService] Dispatching '{template_key}' (template_id={payload.get('template_id')}) to {recipients} via {target_url}...", flush=True)
+
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 response = await client.post(
-                    f"{self.base_url}/email/send",
+                    target_url,
                     content=json.dumps(payload, default=str),
                     headers={**headers, "Content-Type": "application/json"},
                 )
             if response.status_code in (200, 202):
-                logger.info(f"Email '{template_key}' queued for {len(recipients)} recipient(s)")
+                print(f"[EmailService] SUCCESS: Email '{template_key}' queued by Mailflow for {recipients} (HTTP {response.status_code})", flush=True)
                 return True
-            logger.error(
-                f"Mailflow rejected '{template_key}' (HTTP {response.status_code}): {response.text[:300]}"
+            print(
+                f"[EmailService] FAILED: Mailflow rejected '{template_key}' (HTTP {response.status_code}): {response.text[:300]}",
+                flush=True
             )
             return False
         except Exception as e:
-            logger.error(f"Could not reach Mailflow for '{template_key}': {e}")
+            print(f"[EmailService] ERROR: Could not connect to Mailflow at {target_url} for '{template_key}': {e}", flush=True)
             return False
 
     @staticmethod

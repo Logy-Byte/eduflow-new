@@ -1,6 +1,6 @@
 from datetime import datetime, date, timedelta, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -30,7 +30,11 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 @public_router.post("/register-school")
-async def register_school(req: RegisterSchoolRequest, db: AsyncSession = Depends(get_db)):
+async def register_school(
+    req: RegisterSchoolRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db)
+):
     """Creates a new School/Institute tenant with default campus, academic year, and owner."""
     raw_slug = req.desired_subdomain or slugify(req.school_name)
     slug = slugify(raw_slug)
@@ -141,6 +145,26 @@ async def register_school(req: RegisterSchoolRequest, db: AsyncSession = Depends
 
     handoff_token = create_handoff_token(owner_user.id, org.id, main_campus.id)
     tenant_url = settings.tenant_url(org.slug)
+
+    # Queue Welcome Email via Mailflow
+    try:
+        from app.core.notifications.email_service import email_service
+        first_name = req.admin_name.strip().split()[0] if req.admin_name else "Administrator"
+        login_url = f"{tenant_url}/login"
+        background_tasks.add_task(
+            email_service.send_email,
+            template_key="welcome_email",
+            to_email=req.admin_email.lower().strip(),
+            context={
+                "first_name": first_name,
+                "username": req.admin_email.lower().strip(),
+                "email": req.admin_email.lower().strip(),
+                "login_url": login_url,
+                "platform_name": "EduFlow",
+            },
+        )
+    except Exception as e:
+        print(f"[EduFlow Register] Failed to queue welcome email: {e}", flush=True)
 
     return {
         "status": "success",
