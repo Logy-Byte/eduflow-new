@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/book_form.dart';
+import '../widgets/library_circulation.dart';
 import '../core/friendly_error.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -88,10 +89,58 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
+  Future<void> _issueBook(Map<String, dynamic> book) async {
+    try {
+      final students = await ApiService().get('/students');
+      final teachers = await ApiService().get('/teachers');
+      if (!mounted) return;
+      final people = [
+        ...(students is List ? students : []),
+        ...(teachers is List ? teachers : []),
+      ];
+      final data = await showIssueBookForm(context,
+          bookTitle: '${book['title']}', people: people);
+      if (data == null) return;
+      await ApiService().post('/library/issue', {'book_id': book['id'], ...data});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Book issued.')));
+      _loadBooks();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      }
+    }
+  }
+
+  Future<void> _booksOut() async {
+    try {
+      final issues = await ApiService().get('/library/issues');
+      if (!mounted) return;
+      final issue = await showReturnBookDialog(context, issues: issues is List ? issues : []);
+      if (issue == null) return;
+      double fine = 0;
+      if (isOverdue(issue['due_date'], DateTime.now())) {
+        if (!mounted) return;
+        final entered = await showFineDialog(context, title: 'Return "${issue['book_title'] ?? 'book'}"');
+        if (entered == null) return;
+        fine = entered;
+      }
+      await ApiService().post('/library/issues/${issue['id']}/return', {'fine_amount': fine});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Book returned.')));
+      _loadBooks();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final canManage =
-        context.watch<AuthProvider>().hasPermission('library.manage');
+    final auth = context.watch<AuthProvider>();
+    final canManage = auth.hasPermission('library.manage');
+    final canIssue = auth.hasPermission('library.issue');
     return Scaffold(
       floatingActionButton: canManage
           ? FloatingActionButton.extended(
@@ -103,6 +152,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
       appBar: AppBar(
         title: const Text('Library Catalog & Circulation',
             style: TextStyle(fontWeight: FontWeight.bold)),
+        actions: [
+          if (canIssue)
+            TextButton.icon(
+              onPressed: _booksOut,
+              icon: const Icon(Icons.assignment_return_outlined),
+              label: const Text('Books out'),
+            ),
+          const SizedBox(width: 12),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(24),
@@ -175,6 +233,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                         ),
                                       ),
                                     ),
+                                    if (canIssue && avail > 0)
+                                      IconButton(
+                                        tooltip: 'Issue this book',
+                                        icon: const Icon(Icons.outbox_outlined),
+                                        onPressed: () => _issueBook(b),
+                                      ),
                                     if (canManage)
                                       PopupMenuButton<String>(
                                         tooltip: 'Book actions',

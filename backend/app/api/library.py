@@ -88,6 +88,38 @@ async def issue_book(
     return {"status": "success", "message": f"Book '{book.title}' issued successfully", "issue_id": issue.id}
 
 
+@router.get("/issues")
+async def list_issues(
+    status: Optional[str] = "issued",
+    user: User = Depends(require_permission("library.issue")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Books that are out (default) or returned, newest first, for the return screen."""
+    q = (
+        select(BookIssue)
+        .options(selectinload(BookIssue.book), selectinload(BookIssue.user))
+        .where(BookIssue.organization_id == user.organization_id)
+        .order_by(BookIssue.id.desc())
+        .limit(500)
+    )
+    if status:
+        q = q.where(BookIssue.status == status)
+    rows = (await db.execute(q)).scalars().all()
+    return [
+        {
+            "id": i.id,
+            "book_id": i.book_id,
+            "book_title": i.book.title if i.book else None,
+            "user_id": i.user_id,
+            "user_name": i.user.full_name if i.user else None,
+            "issue_date": i.issue_date.isoformat() if i.issue_date else None,
+            "due_date": i.due_date.isoformat() if i.due_date else None,
+            "status": i.status,
+        }
+        for i in rows
+    ]
+
+
 @router.post("/issues/{issue_id}/return")
 async def return_book(
     issue_id: int,

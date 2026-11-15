@@ -23,6 +23,7 @@ ROUTES = [
     pytest.param("PUT", "/api/library/books/1", {"title": "x"}, id="edit-book"),
     pytest.param("DELETE", "/api/library/books/1", None, id="delete-book"),
     pytest.param("POST", "/api/library/issue", {"book_id": 1, "user_id": 1, "due_date": "2030-01-01"}, id="issue-book"),
+    pytest.param("GET", "/api/library/issues", None, id="list-issues"),
     pytest.param("POST", "/api/library/issues/1/return", {"fine_amount": 0}, id="return-book"),
 ]
 

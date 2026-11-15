@@ -228,6 +228,7 @@ class AuthProvider extends ChangeNotifier {
     String? desiredSubdomain,
     String? institutionType,
     String? phone,
+    String? boardAffiliation,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -242,6 +243,7 @@ class AuthProvider extends ChangeNotifier {
         'admin_password': password,
         'institution_type': institutionType ?? 'k12_school',
         'phone': phone,
+        if (boardAffiliation != null) 'board_affiliation': boardAffiliation,
       });
 
       final slug = regRes['slug'];
@@ -251,6 +253,16 @@ class AuthProvider extends ChangeNotifier {
       _errorMessage = e.toString();
       notifyListeners();
       return false;
+    }
+  }
+
+  /// Saves the institution's board / affiliation, then reloads the profile.
+  Future<void> updateBoard(String board) async {
+    await ApiService().put('/organization', {'board_affiliation': board});
+    final res = await ApiService().get('/auth/me');
+    if (res != null && res['organization'] != null) {
+      _org = OrgProfile.fromJson(res['organization']);
+      notifyListeners();
     }
   }
 

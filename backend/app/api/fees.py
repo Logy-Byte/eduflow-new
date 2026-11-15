@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from typing import List, Optional
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,7 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
-from app.models import FeeCategory, FeeInvoice, FeePayment, StudentProfile, User
+from app.models import FeeCategory, FeeInvoice, FeePayment, FeeStructure, SchoolClass, StudentProfile, User
 from app.schemas.schemas import (
     FeeCategoryCreate,
     FeeInvoiceCreate,
@@ -66,10 +67,14 @@ async def create_invoice(
     user: User = Depends(require_permission("fees.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    sp_res = await db.execute(select(StudentProfile).where(StudentProfile.id == data.student_id))
+    sp_res = await db.execute(select(StudentProfile).where(
+        StudentProfile.id == data.student_id, StudentProfile.organization_id == user.organization_id))
     student = sp_res.scalar_one_or_none()
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
+
+    if data.total_amount <= 0:
+        raise HTTPException(status_code=422, detail="Invoice amount must be greater than zero")
 
     inv_num = f"INV-{datetime.now().strftime('%Y%m')}-{data.student_id:04d}"
     invoice = FeeInvoice(
@@ -139,6 +144,11 @@ async def record_payment(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
+    if data.amount <= 0:
+        raise HTTPException(status_code=422, detail="Payment amount must be greater than zero")
+    if data.amount > invoice.total_amount - invoice.paid_amount + 1e-9:
+        raise HTTPException(status_code=422, detail="Payment is more than the amount still due on this invoice")
+
     receipt_no = f"REC-{datetime.now().strftime('%Y%m%d%H%M%S')}"
     payment = FeePayment(
         organization_id=user.organization_id,
@@ -196,6 +206,115 @@ async def record_payment(
     }
 
 
+class FeeStructureCreate(BaseModel):
+    class_id: int
+    fee_category_id: int
+    amount: float = Field(..., gt=0)
+    frequency: str = "term"
+
+
+@router.get("/categories")
+async def list_categories(
+    user: User = Depends(require_permission("fees.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(FeeCategory).where(FeeCategory.organization_id == user.organization_id).order_by(FeeCategory.name)
+    )
+    return [{"id": c.id, "name": c.name, "description": c.description} for c in res.scalars().all()]
+
+
+@router.post("/categories")
+async def create_category(
+    data: FeeCategoryCreate,
+    user: User = Depends(require_permission("fees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    name = (data.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Category name is required")
+    dup = await db.execute(
+        select(FeeCategory.id).where(
+            FeeCategory.organization_id == user.organization_id, func.lower(FeeCategory.name) == name.lower()
+        )
+    )
+    if dup.first():
+        raise HTTPException(status_code=409, detail="A fee category with this name already exists")
+    cat = FeeCategory(organization_id=user.organization_id, name=name, description=getattr(data, "description", None))
+    db.add(cat)
+    await db.commit()
+    await db.refresh(cat)
+    return {"id": cat.id, "name": cat.name, "description": cat.description}
+
+
+@router.get("/structures")
+async def list_structures(
+    user: User = Depends(require_permission("fees.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(FeeStructure)
+        .options(selectinload(FeeStructure.fee_category), selectinload(FeeStructure.school_class))
+        .where(FeeStructure.organization_id == user.organization_id)
+        .order_by(FeeStructure.class_id, FeeStructure.id)
+    )
+    return [
+        {
+            "id": st.id,
+            "class_id": st.class_id,
+            "class_name": f"{st.school_class.name} - {st.school_class.section}" if st.school_class else None,
+            "fee_category_id": st.fee_category_id,
+            "category_name": st.fee_category.name if st.fee_category else None,
+            "amount": st.amount,
+            "frequency": st.frequency,
+        }
+        for st in res.scalars().all()
+    ]
+
+
+@router.post("/structures")
+async def create_structure(
+    data: FeeStructureCreate,
+    user: User = Depends(require_permission("fees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.frequency not in ("monthly", "term", "annual"):
+        raise HTTPException(status_code=422, detail="Frequency must be monthly, term or annual")
+    cls = (await db.execute(
+        select(SchoolClass.id).where(SchoolClass.id == data.class_id, SchoolClass.organization_id == user.organization_id)
+    )).first()
+    if not cls:
+        raise HTTPException(status_code=404, detail="Class not found")
+    cat = (await db.execute(
+        select(FeeCategory.id).where(
+            FeeCategory.id == data.fee_category_id, FeeCategory.organization_id == user.organization_id
+        )
+    )).first()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Fee category not found")
+    dup = (await db.execute(
+        select(FeeStructure.id).where(
+            FeeStructure.organization_id == user.organization_id,
+            FeeStructure.class_id == data.class_id,
+            FeeStructure.fee_category_id == data.fee_category_id,
+        )
+    )).first()
+    if dup:
+        raise HTTPException(status_code=409, detail="This class already has a fee for this category")
+    st = FeeStructure(
+        organization_id=user.organization_id,
+        class_id=data.class_id,
+        fee_category_id=data.fee_category_id,
+        amount=data.amount,
+        frequency=data.frequency,
+    )
+    db.add(st)
+    await db.commit()
+    await db.refresh(st)
+    return {"id": st.id, "class_id": st.class_id, "fee_category_id": st.fee_category_id,
+            "amount": st.amount, "frequency": st.frequency}
+
+
 @router.get("/summary")
 async def fee_summary(
     user: User = Depends(get_current_user),
@@ -218,4 +337,4 @@ async def fee_summary(
         "pending_amount": pending_amount,
         "collection_rate_percent": collection_rate,
         "currency": user.organization.currency,
-    }
+        }

@@ -36,7 +36,7 @@ class Organization(Base):
     name = Column(String(150), nullable=False)
     slug = Column(String(64), unique=True, nullable=False, index=True)
     institution_type = Column(String(50), default="k12_school")  # k12_school, college, university, institute
-    board_affiliation = Column(String(100), default="CBSE")  # CBSE, ICSE, Cambridge, IB, State Board, University
+    board_affiliation = Column(String(100), nullable=True)  # CBSE, ICSE, Cambridge, IB, State Board, University
     email = Column(String(150), nullable=True)
     phone = Column(String(40), nullable=True)
     address = Column(Text, nullable=True)

@@ -186,12 +186,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 spacing: 12,
                 runSpacing: 12,
                 children: [
-                  _actionButton('Admit Student', Icons.person_add_alt_outlined, () => widget.onNavigate(1)),
-                  _actionButton('Class Attendance', Icons.checklist_rtl_outlined, () => widget.onNavigate(5)),
-                  _actionButton('Assign Homework', Icons.add_task_outlined, () => widget.onNavigate(6)),
-                  _actionButton('View Timetable', Icons.calendar_today_outlined, () => widget.onNavigate(4)),
-                  _actionButton('Record Fees', Icons.payment_outlined, () => widget.onNavigate(8)),
-                  _actionButton('Library Catalog', Icons.menu_book_outlined, () => widget.onNavigate(9)),
+                  if (auth.hasPermission('students.manage'))
+                    _actionButton('Admit Student', Icons.person_add_alt_outlined, () => widget.onNavigate(1)),
+                  if (auth.hasPermission('attendance.mark'))
+                    _actionButton('Class Attendance', Icons.checklist_rtl_outlined, () => widget.onNavigate(5)),
+                  if (auth.hasPermission('assignments.create'))
+                    _actionButton('Assign Homework', Icons.add_task_outlined, () => widget.onNavigate(6)),
+                  if (auth.hasPermission('timetable.view'))
+                    _actionButton('View Timetable', Icons.calendar_today_outlined, () => widget.onNavigate(4)),
+                  if (auth.hasPermission('fees.collect'))
+                    _actionButton('Record Fees', Icons.payment_outlined, () => widget.onNavigate(8)),
+                  if (auth.hasPermission('library.view'))
+                    _actionButton('Library Catalog', Icons.menu_book_outlined, () => widget.onNavigate(9)),
                 ],
               ),
               const SizedBox(height: 28),

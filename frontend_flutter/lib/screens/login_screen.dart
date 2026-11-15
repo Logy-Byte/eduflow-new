@@ -26,6 +26,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   final _regEmailController = TextEditingController();
   final _regPasswordController = TextEditingController();
   final _regSubdomainController = TextEditingController();
+  final _regBoardController = TextEditingController();
   bool _obscureRegPassword = true;
   String _selectedInstitutionType = 'k12_school';
 
@@ -53,6 +54,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     _regEmailController.dispose();
     _regPasswordController.dispose();
     _regSubdomainController.dispose();
+    _regBoardController.dispose();
     super.dispose();
   }
 
@@ -118,6 +120,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       password: password,
       desiredSubdomain: desiredSubdomain.isNotEmpty ? desiredSubdomain : null,
       institutionType: _selectedInstitutionType,
+      boardAffiliation: _regBoardController.text.trim().isEmpty ? null : _regBoardController.text.trim(),
     );
 
     if (!success && mounted) {
@@ -334,6 +337,17 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           onChanged: (val) {
             if (val != null) setState(() => _selectedInstitutionType = val);
           },
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _regBoardController,
+          decoration: InputDecoration(
+            labelText: 'Board / Affiliation (optional)',
+            helperText: 'The board or university you follow. You can change it later in Settings.',
+            prefixIcon: const Icon(Icons.verified_outlined, size: 20),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
         ),
         const SizedBox(height: 14),
         TextField(

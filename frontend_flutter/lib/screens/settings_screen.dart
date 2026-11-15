@@ -6,6 +6,7 @@ import '../state/auth_provider.dart';
 import '../widgets/crud_dialogs.dart';
 import '../widgets/appearance_card.dart';
 import '../widgets/setup_forms.dart';
+import '../widgets/board_form.dart';
 import '../core/friendly_error.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -188,6 +189,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ];
   }
 
+  Future<void> _editBoard(AuthProvider auth) async {
+    final board = await showBoardForm(context, current: auth.org?.boardAffiliation);
+    if (board == null) return;
+    try {
+      await auth.updateBoard(board);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Board saved.')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -217,7 +233,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           const SizedBox(height: 12),
                           _infoRow('School Name', org?.name ?? '-'),
                           _infoRow('Subdomain Slug', '${org?.slug}.${AppConstants.baseDomain}'),
-                          _infoRow('Affiliation Board', org?.boardAffiliation ?? '-'),
+                          Row(
+                            children: [
+                              Expanded(child: _infoRow('Affiliation Board', (org?.boardAffiliation ?? '').isEmpty ? 'Not set' : org!.boardAffiliation!)),
+                              if (auth.hasPermission('settings.manage'))
+                                TextButton(onPressed: () => _editBoard(auth), child: const Text('Edit')),
+                            ],
+                          ),
                           _infoRow('Institution Type', (org?.institutionType ?? 'k12_school').toUpperCase()),
                           _infoRow('Active Subscription', '${org?.planName} (${org?.subscriptionStatus.toUpperCase()})'),
                           _infoRow('Currency & Timezone', '${org?.currency} (${org?.timezone})'),

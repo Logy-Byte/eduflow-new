@@ -12,7 +12,7 @@ class RegisterSchoolRequest(BaseModel):
     admin_password: str = Field(..., min_length=6)
     institution_type: Optional[str] = "k12_school"  # k12_school, college, university
     phone: Optional[str] = None
-    board_affiliation: Optional[str] = "CBSE"
+    board_affiliation: Optional[str] = Field(default=None, max_length=100)
 
 
 class LoginRequest(BaseModel):
@@ -190,7 +190,7 @@ class SchoolClassOut(BaseModel):
 class StudentCreate(BaseModel):
     full_name: str
     email: EmailStr
-    password: Optional[str] = "student123"
+    password: str = Field(min_length=8, max_length=128)
     class_id: int
     shift_id: Optional[int] = None
     roll_number: Optional[str] = None
