@@ -71,7 +71,7 @@ class _FacultyFormState extends State<_FacultyForm> {
                   obscureText: _hide,
                   decoration: InputDecoration(
                     labelText: 'First password',
-                    helperText: 'At least 8 characters. Share it with them.',
+                    helperText: 'At least 8 characters',
                     suffixIcon: IconButton(
                       tooltip: _hide ? 'Show' : 'Hide',
                       icon: Icon(
@@ -87,19 +87,19 @@ class _FacultyFormState extends State<_FacultyForm> {
                     controller: _phone,
                     keyboardType: TextInputType.phone,
                     decoration:
-                        const InputDecoration(labelText: 'Phone (optional)')),
+                        const InputDecoration(labelText: 'Phone')),
                 TextFormField(
                     controller: _code,
                     decoration: const InputDecoration(
-                        labelText: 'Employee code (optional)')),
+                        labelText: 'Employee code')),
                 TextFormField(
                     controller: _qualification,
                     decoration: const InputDecoration(
-                        labelText: 'Qualification (optional)')),
+                        labelText: 'Qualification')),
                 TextFormField(
                     controller: _designation,
                     decoration: const InputDecoration(
-                        labelText: 'Designation (optional)')),
+                        labelText: 'Designation')),
               ],
             ),
           ),
