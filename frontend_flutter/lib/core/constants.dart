@@ -42,53 +42,80 @@ class AppConstants {
   static const Color darkBorder = Color(0xFF334155);
   static const Color darkSlate = Color(0xFF1E293B);
 
-  static ThemeData get lightTheme {
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: primaryIndigo,
-        brightness: Brightness.light,
-        surface: lightSurface,
-      ),
-      scaffoldBackgroundColor: lightBackground,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: lightSurface,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-      ),
-      cardTheme: CardThemeData(
-        elevation: 0,
-        color: lightSurface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: lightBorder),
-        ),
-      ),
-    );
+  /// Accent colors a user can choose in Settings. The first is the default brand color.
+  static const List<Color> accentChoices = [
+    primaryIndigo,
+    Color(0xFF0D9488),
+    Color(0xFF2563EB),
+    Color(0xFF7C3AED),
+    Color(0xFFDB2777),
+    Color(0xFFEA580C),
+  ];
+
+  /// A darker shade of [c] for gradients and pressed states.
+  static Color darken(Color c, [double amount = 0.12]) {
+    final hsl = HSLColor.fromColor(c);
+    return hsl.withLightness((hsl.lightness - amount).clamp(0.0, 1.0)).toColor();
   }
 
-  static ThemeData get darkTheme {
+  static ThemeData get lightTheme => themeFor(primaryIndigo, Brightness.light);
+  static ThemeData get darkTheme => themeFor(primaryIndigo, Brightness.dark);
+
+  /// Builds the app theme from an accent color.
+  static ThemeData themeFor(Color accent, Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final surface = dark ? darkSurface : lightSurface;
+    final border = dark ? darkBorder : lightBorder;
+    final radius = BorderRadius.circular(10);
     return ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: primaryIndigo,
-        brightness: Brightness.dark,
-        surface: darkSurface,
-      ),
-      scaffoldBackgroundColor: darkBackground,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: darkSurface,
+      // In light mode the primary is the chosen accent itself, so the default stays the brand indigo.
+      colorScheme: dark
+          ? ColorScheme.fromSeed(seedColor: accent, brightness: brightness, surface: surface)
+          : ColorScheme.fromSeed(seedColor: accent, brightness: brightness, surface: surface)
+              .copyWith(primary: accent, onPrimary: Colors.white),
+      scaffoldBackgroundColor: dark ? darkBackground : lightBackground,
+      appBarTheme: AppBarTheme(
+        backgroundColor: surface,
         elevation: 0,
+        scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
+        shape: Border(bottom: BorderSide(color: border)),
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        color: darkSurface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: darkBorder),
+        color: surface,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: border)),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        border: OutlineInputBorder(borderRadius: radius),
+        enabledBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: border)),
+        focusedBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: accent, width: 1.6)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         ),
       ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: radius),
+      ),
+      listTileTheme: ListTileThemeData(shape: RoundedRectangleBorder(borderRadius: radius)),
     );
   }
 }

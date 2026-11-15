@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
-import '../core/constants.dart';
 import '../state/auth_provider.dart';
 import '../widgets/book_form.dart';
 
@@ -141,11 +140,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 leading: Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
-                                    color: AppConstants.primaryLight,
+                                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
-                                  child: const Icon(Icons.book_outlined,
-                                      color: AppConstants.primaryIndigo),
+                                  child: Icon(Icons.book_outlined,
+                                      color: Theme.of(context).colorScheme.primary),
                                 ),
                                 title: Text(b['title'] ?? '',
                                     style: const TextStyle(

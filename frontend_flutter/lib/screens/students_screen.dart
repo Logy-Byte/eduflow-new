@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
-import '../core/constants.dart';
 import '../state/auth_provider.dart';
 
 class StudentsScreen extends StatefulWidget {
@@ -110,7 +109,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
               actions: [
                 TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
                 FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
+                  style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
                   onPressed: () async {
                     if (nameCtrl.text.isEmpty || emailCtrl.text.isEmpty || classId == null) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -156,7 +155,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 16),
               child: FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
+                style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
                 onPressed: _showAdmitDialog,
                 icon: const Icon(Icons.person_add_alt, size: 18),
                 label: const Text('Admit Student'),
@@ -239,10 +238,10 @@ class _StudentsScreenState extends State<StudentsScreen> {
                             return Card(
                               child: ListTile(
                                 leading: CircleAvatar(
-                                  backgroundColor: AppConstants.primaryLight,
+                                  backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                                   child: Text(
                                     (s['full_name'] ?? 'S')[0],
-                                    style: const TextStyle(color: AppConstants.primaryIndigo, fontWeight: FontWeight.bold),
+                                    style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold),
                                   ),
                                 ),
                                 title: Text(s['full_name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),

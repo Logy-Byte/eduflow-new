@@ -43,8 +43,8 @@ class EduFlowApp extends StatelessWidget {
     return MaterialApp(
       title: 'EduFlow — School & University OS',
       debugShowCheckedModeBanner: false,
-      theme: AppConstants.lightTheme,
-      darkTheme: AppConstants.darkTheme,
+      theme: AppConstants.themeFor(auth.accent, Brightness.light),
+      darkTheme: AppConstants.themeFor(auth.accent, Brightness.dark),
       themeMode: auth.isDarkMode ? ThemeMode.dark : ThemeMode.light,
       home: auth.isAuthenticated ? const MainNavigationHub() : const LoginScreen(),
     );

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
-import '../core/constants.dart';
 import '../state/auth_provider.dart';
 import '../widgets/assignment_form.dart';
 
@@ -105,7 +104,7 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 16),
               child: FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
+                style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
                 onPressed: () => _saveAssignment(),
                 icon: const Icon(Icons.add, size: 18),
                 label: const Text('New Assignment'),
@@ -136,12 +135,12 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                   decoration: BoxDecoration(
-                                    color: AppConstants.primaryLight,
+                                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
                                     a['subject_name'] ?? 'Coursework',
-                                    style: const TextStyle(color: AppConstants.primaryIndigo, fontWeight: FontWeight.bold, fontSize: 11),
+                                    style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold, fontSize: 11),
                                   ),
                                 ),
                                 Row(

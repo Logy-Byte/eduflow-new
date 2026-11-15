@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
-import '../core/constants.dart';
 import '../state/auth_provider.dart';
 
 class FeesScreen extends StatefulWidget {
@@ -78,7 +77,7 @@ class _FeesScreenState extends State<FeesScreen> {
               actions: [
                 TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
                 FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: AppConstants.primaryIndigo),
+                  style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
                   onPressed: () async {
                     final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
                     if (amt <= 0) {
@@ -141,7 +140,7 @@ class _FeesScreenState extends State<FeesScreen> {
                             _summaryItem('Total Billed', '₹${_summary!['total_billed']}', Colors.black87),
                             _summaryItem('Collected', '₹${_summary!['total_collected']}', Colors.green.shade700),
                             _summaryItem('Pending Dues', '₹${_summary!['pending_amount']}', Colors.red.shade700),
-                            _summaryItem('Collection %', '${_summary!['collection_rate_percent']}%', AppConstants.primaryIndigo),
+                            _summaryItem('Collection %', '${_summary!['collection_rate_percent']}%', Theme.of(context).colorScheme.primary),
                           ],
                         ),
                       ),

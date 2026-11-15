@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/constants.dart';
 import '../state/auth_provider.dart';
+import 'eduflow_logo.dart';
 
 class NavDestinationItem {
   final String title;
@@ -90,25 +91,7 @@ class _AppShellState extends State<AppShell> {
                     alignment: Alignment.centerLeft,
                     child: Row(
                       children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [AppConstants.primaryIndigo, AppConstants.primaryDark],
-                            ),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          alignment: Alignment.center,
-                          child: const Text(
-                            'E',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 18,
-                            ),
-                          ),
-                        ),
+                        const EduFlowLogo(size: 36),
                         if (!_isCollapsed) ...[
                           const SizedBox(width: 12),
                           Expanded(
@@ -194,13 +177,13 @@ class _AppShellState extends State<AppShell> {
                             ),
                             selected: isSelected,
                             selectedTileColor: isDark
-                                ? AppConstants.primaryIndigo.withOpacity(0.2)
-                                : AppConstants.primaryLight,
-                            selectedColor: AppConstants.primaryIndigo,
+                                ? Theme.of(context).colorScheme.primary.withOpacity(0.2)
+                                : Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                            selectedColor: Theme.of(context).colorScheme.primary,
                             leading: Icon(
                               item.icon,
                               color: isSelected
-                                  ? AppConstants.primaryIndigo
+                                  ? Theme.of(context).colorScheme.primary
                                   : (isDark ? Colors.grey.shade400 : Colors.grey.shade700),
                               size: 20,
                             ),
@@ -234,7 +217,7 @@ class _AppShellState extends State<AppShell> {
                       children: [
                         CircleAvatar(
                           radius: 16,
-                          backgroundColor: AppConstants.primaryIndigo,
+                          backgroundColor: Theme.of(context).colorScheme.primary,
                           child: Text(
                             auth.user?.fullName.isNotEmpty == true ? auth.user!.fullName[0] : 'U',
                             style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
@@ -310,9 +293,9 @@ class _AppShellState extends State<AppShell> {
           child: Column(
             children: [
               UserAccountsDrawerHeader(
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [AppConstants.primaryIndigo, AppConstants.primaryDark],
+                    colors: [Theme.of(context).colorScheme.primary, AppConstants.darken(Theme.of(context).colorScheme.primary)],
                   ),
                 ),
                 accountName: Text(auth.user?.fullName ?? 'User'),
@@ -321,7 +304,7 @@ class _AppShellState extends State<AppShell> {
                   backgroundColor: Colors.white,
                   child: Text(
                     auth.user?.fullName.isNotEmpty == true ? auth.user!.fullName[0] : 'E',
-                    style: const TextStyle(color: AppConstants.primaryIndigo, fontSize: 24, fontWeight: FontWeight.bold),
+                    style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 24, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),

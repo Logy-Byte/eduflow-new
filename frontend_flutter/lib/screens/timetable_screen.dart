@@ -78,8 +78,8 @@ class _TimetableScreenState extends State<TimetableScreen> {
         title: const Text('Academic & Batch Timetable', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
           TextButton.icon(
-            icon: const Icon(Icons.analytics_outlined, color: AppConstants.primaryIndigo),
-            label: const Text('Faculty Workload & Conflicts', style: TextStyle(color: AppConstants.primaryIndigo, fontWeight: FontWeight.bold)),
+            icon: Icon(Icons.analytics_outlined, color: Theme.of(context).colorScheme.primary),
+            label: Text('Faculty Workload & Conflicts', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold)),
             onPressed: _showWorkloadDialog,
           ),
           const SizedBox(width: 16),
@@ -99,7 +99,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                   ChoiceChip(
                     label: const Text('All Shifts'),
                     selected: _selectedShiftId == null,
-                    selectedColor: AppConstants.primaryLight,
+                    selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                     onSelected: (_) {
                       setState(() => _selectedShiftId = null);
                       _loadSlots();
@@ -117,7 +117,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                             child: ChoiceChip(
                               label: Text('${s['name']} (${s['start_time']} - ${s['end_time']})'),
                               selected: isSel,
-                              selectedColor: AppConstants.primaryLight,
+                              selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                               onSelected: (_) {
                                 setState(() => _selectedShiftId = s['id']);
                                 _loadSlots();
@@ -166,7 +166,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                           child: ChoiceChip(
                             label: Text(_days[idx]),
                             selected: isSel,
-                            selectedColor: AppConstants.primaryLight,
+                            selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                             onSelected: (_) {
                               setState(() => _selectedDay = idx);
                               _loadSlots();
@@ -213,13 +213,13 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                   width: 48,
                                   height: 48,
                                   decoration: BoxDecoration(
-                                    color: AppConstants.primaryLight,
+                                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(
                                     'P${slot['period_number']}',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, color: AppConstants.primaryIndigo, fontSize: 15),
+                                    style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary, fontSize: 15),
                                   ),
                                 ),
                                 title: Row(
@@ -304,9 +304,9 @@ class _WorkloadDialogState extends State<_WorkloadDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Row(
+      title: Row(
         children: [
-          Icon(Icons.speed, color: AppConstants.primaryIndigo),
+          Icon(Icons.speed, color: Theme.of(context).colorScheme.primary),
           SizedBox(width: 10),
           Text('Faculty Workload & Collision Monitor', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         ],
