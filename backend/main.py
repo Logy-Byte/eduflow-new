@@ -78,7 +78,7 @@ app = FastAPI(
 _base = re.escape(settings.base_domain)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=list(settings.CORS_ORIGINS) + [o for o in settings.PANEL_ORIGINS if o not in settings.CORS_ORIGINS],
     allow_origin_regex=rf"^https?://([a-z0-9-]+\.)?{_base}(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
