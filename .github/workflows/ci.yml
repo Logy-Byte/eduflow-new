@@ -41,9 +41,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
+      - name: Alembic migrations on an empty PostgreSQL database
+        env:
+          PGPASSWORD: password
+          DATABASE_URL: postgresql+asyncpg://postgres:password@localhost:5432/eduflow_migration_test
+          SECRET_KEY: test-secret-key-32chars-minimum-length
+        run: |
+          psql -h localhost -U postgres -c 'CREATE DATABASE eduflow_migration_test'
+          cd backend
+          alembic upgrade head
+          # prod deploy order: create_all, then alembic. Re-running must be a no-op.
+          python migrate.py
+          alembic current
+
       - name: Run Backend Tests
         env:
-          DATABASE_URL: postgresql+asyncpg://postgres:password@localhost:5432/eduflow_test
+          TEST_DATABASE_URL: postgresql+asyncpg://postgres:password@localhost:5432/eduflow_test
           SECRET_KEY: test-secret-key-32chars-minimum-length
         run: |
           cd backend
