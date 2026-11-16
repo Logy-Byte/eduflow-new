@@ -21,7 +21,7 @@ def run_migrations():
     ini_path = os.path.join(backend_dir, "alembic.ini")
     script_dir = os.path.join(backend_dir, "alembic")
 
-    # 1. Direct DDL synchronization to guarantee all tables exist in PostgreSQL/SQLite
+    # 1. Direct DDL synchronization to guarantee all tables exist in PostgreSQL
     try:
         asyncio.run(init_db_schema())
     except Exception as e:
