@@ -13,6 +13,7 @@ from app.core.security import (
     create_access_token,
     create_handoff_token,
     create_refresh_token,
+    password_fingerprint,
     decode_token,
     get_password_hash,
     verify_password,
@@ -213,6 +214,7 @@ async def login(req: LoginRequest, request: Request, db: AsyncSession = Depends(
         "campus_id": active_campus_id,
         "email": user.email,
         "role_key": user.role.key if user.role else "teacher",
+        "pv": password_fingerprint(user.hashed_password),
     }
     access_token = create_access_token(token_data)
     refresh_token = create_refresh_token(token_data)
@@ -311,6 +313,7 @@ async def switch_campus(
         "campus_id": campus.id,
         "email": current_user.email,
         "role_key": current_user.role.key if current_user.role else "teacher",
+        "pv": password_fingerprint(current_user.hashed_password),
     }
     return {
         "status": "success",
@@ -333,7 +336,21 @@ async def change_password(
         raise HTTPException(status_code=400, detail="New password must be different")
     current_user.hashed_password = get_password_hash(req.new_password)
     await db.commit()
-    return {"status": "success"}
+    # Other sessions stop working (their `pv` no longer matches). Give this device a
+    # fresh token so the person who just changed the password stays signed in.
+    token_data = {
+        "sub": str(current_user.id),
+        "org_id": current_user.organization_id,
+        "campus_id": current_user.campus_id,
+        "email": current_user.email,
+        "role_key": current_user.role.key if current_user.role else "teacher",
+        "pv": password_fingerprint(current_user.hashed_password),
+    }
+    return {
+        "status": "success",
+        "access_token": create_access_token(token_data),
+        "refresh_token": create_refresh_token(token_data),
+    }
 
 
 @router.get("/me")

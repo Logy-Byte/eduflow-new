@@ -26,6 +26,16 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
+def password_fingerprint(hashed_password: str) -> str:
+    """Keyed fingerprint of the stored password hash. Embedded in tokens as `pv` so a
+    password change makes older sessions fail. Never contains the raw hash."""
+    return hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        ("pv:" + (hashed_password or "")).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:32]
+
+
 def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + (
