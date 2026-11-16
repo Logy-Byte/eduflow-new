@@ -94,14 +94,7 @@ class _ClassFormState extends State<_ClassForm> {
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;
-            if (!editing && _grade != null && _sectionIds.isEmpty) {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(const SnackBar(content: Text('Select at least one section')));
-              return;
-            }
-            final ids = [for (final c in _sectionsOf(_grade)) if (_sectionIds.contains(c['id'])) c['id'] as int];
             Navigator.pop(context, {
-              if (!editing && _grade != null) 'class_ids': ids,
               'name': _name.text.trim(),
               'section': _section.text.trim(),
               'capacity': int.parse(_capacity.text.trim()),
@@ -285,7 +278,14 @@ class _SubjectFormState extends State<_SubjectForm> {
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;
+            if (!editing && _grade != null && _sectionIds.isEmpty) {
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('Select at least one section')));
+              return;
+            }
+            final ids = [for (final c in _sectionsOf(_grade)) if (_sectionIds.contains(c['id'])) c['id'] as int];
             Navigator.pop(context, {
+              if (!editing && _grade != null) 'class_ids': ids,
               'name': _name.text.trim(),
               'code': _code.text.trim().isEmpty ? null : _code.text.trim(),
               'credits': double.parse(_credits.text.trim()),
