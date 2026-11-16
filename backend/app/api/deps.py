@@ -8,7 +8,9 @@ from sqlalchemy.orm import selectinload
 
 from app.core.db import get_db
 from app.core.permissions import ALL_PERMISSIONS
-from app.core.security import decode_token
+import hmac
+
+from app.core.security import decode_token, password_fingerprint
 from app.core.tenancy import extract_tenant_slug
 from app.models import ActivityLog, Campus, Organization, Role, User
 
@@ -45,6 +47,13 @@ async def get_current_user(
     user = res.scalar_one_or_none()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
+
+    # Sessions issued after the password-change protection carry a `pv` claim that
+    # must match the current password. Older tokens (no `pv`) are accepted until
+    # they expire (access tokens last one day), so nobody is forced out on release.
+    pv = payload.get("pv")
+    if pv is not None and not hmac.compare_digest(str(pv), password_fingerprint(user.hashed_password)):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired. Please sign in again.")
 
     if not user.organization or not user.organization.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Institution workspace is suspended")
