@@ -13,6 +13,13 @@ from app.schemas.schemas import BatchAttendanceRequest, StudentAttendanceOut
 router = APIRouter(prefix="/attendance", tags=["Attendance Hub"])
 
 
+async def _class_in_org(db: AsyncSession, class_id: int, org_id: int) -> bool:
+    res = await db.execute(
+        select(SchoolClass.id).where(SchoolClass.id == class_id, SchoolClass.organization_id == org_id)
+    )
+    return res.scalar_one_or_none() is not None
+
+
 @router.get("/class", response_model=List[StudentAttendanceOut])
 async def get_class_attendance(
     class_id: int,
@@ -21,6 +28,9 @@ async def get_class_attendance(
     db: AsyncSession = Depends(get_db),
 ):
     target_date = att_date or date.today()
+
+    if not await _class_in_org(db, class_id, user.organization_id):
+        raise HTTPException(status_code=404, detail="Class not found")
 
     res = await db.execute(
         select(StudentAttendance)
@@ -57,6 +67,18 @@ async def batch_mark_attendance(
     db: AsyncSession = Depends(get_db),
 ):
     """Batch marks attendance for all students in a class for a given date."""
+    if not await _class_in_org(db, data.class_id, user.organization_id):
+        raise HTTPException(status_code=404, detail="Class not found")
+    student_ids = {item.student_id for item in data.attendances}
+    if student_ids:
+        found = await db.execute(
+            select(StudentProfile.id).where(
+                StudentProfile.id.in_(student_ids),
+                StudentProfile.organization_id == user.organization_id,
+            )
+        )
+        if set(found.scalars().all()) != student_ids:
+            raise HTTPException(status_code=404, detail="Student not found")
     for item in data.attendances:
         # Check if record already exists for student and date
         existing = await db.execute(

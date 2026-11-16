@@ -85,6 +85,21 @@ async def create_timetable_slot(
     user: User = Depends(require_permission("timetable.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    # Every record the slot points to must belong to this institution.
+    org_id = user.organization_id
+    for model, value, label in (
+        (SchoolClass, data.class_id, "Class"),
+        (Subject, data.subject_id, "Subject"),
+        (Shift, data.shift_id, "Shift"),
+        (ClassRoom, data.room_id, "Room"),
+        (User, data.teacher_id, "Faculty member"),
+    ):
+        if value is None:
+            continue
+        found = await db.execute(select(model.id).where(model.id == value, model.organization_id == org_id))
+        if found.scalar_one_or_none() is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{label} not found")
+
     # ---------------- Collision & Conflict Detection ----------------
     # 1. Fetch all existing slots on this day_of_week for this institution
     day_slots_res = await db.execute(

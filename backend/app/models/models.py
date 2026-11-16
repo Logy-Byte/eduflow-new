@@ -324,6 +324,8 @@ class StudentAttendance(Base):
     marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
+    student = relationship("StudentProfile")
+
     __table_args__ = (
         UniqueConstraint("student_id", "date", name="uq_eduflow_student_attendance_date"),
     )

@@ -13,6 +13,20 @@ from app.schemas.schemas import StudentCreate, StudentOut, StudentUpdate
 router = APIRouter(prefix="/students", tags=["Students & Admissions"])
 
 
+async def _check_class_and_shift(db: AsyncSession, org_id: int, class_id: Optional[int], shift_id: Optional[int]):
+    """The class and shift a student points at must belong to the same institution."""
+    if class_id is not None:
+        found = await db.execute(
+            select(SchoolClass.id).where(SchoolClass.id == class_id, SchoolClass.organization_id == org_id)
+        )
+        if found.scalar_one_or_none() is None:
+            raise HTTPException(status_code=400, detail="Class not found")
+    if shift_id is not None:
+        found = await db.execute(select(Shift.id).where(Shift.id == shift_id, Shift.organization_id == org_id))
+        if found.scalar_one_or_none() is None:
+            raise HTTPException(status_code=400, detail="Shift not found")
+
+
 @router.get("", response_model=List[StudentOut])
 async def list_students(
     class_id: Optional[int] = None,
@@ -86,6 +100,8 @@ async def admit_student(
     )
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered in this institution")
+
+    await _check_class_and_shift(db, user.organization_id, data.class_id, data.shift_id)
 
     # If class has a shift and shift_id wasn't passed, inherit from class
     resolved_shift_id = data.shift_id
@@ -179,6 +195,8 @@ async def update_student(
     profile = (await db.execute(query)).scalar_one_or_none()
     if not profile:
         raise HTTPException(status_code=404, detail="Student record not found")
+
+    await _check_class_and_shift(db, user.organization_id, data.class_id, data.shift_id)
 
     if data.full_name:
         profile.user.full_name = data.full_name

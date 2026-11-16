@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
-from app.models import Shift, SchoolClass, StudentProfile, TeacherProfile, User
+from app.models import Campus, Shift, SchoolClass, StudentProfile, TeacherProfile, User
 from app.schemas.schemas import ShiftCreate, ShiftUpdate, ShiftOut
 
 router = APIRouter(prefix="/shifts", tags=["Shifts & Timing Management"])
@@ -39,6 +39,12 @@ async def create_shift(
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new shift or batch timing (e.g. Morning, Evening Crash Course, Weekend Batch)."""
+    if data.campus_id is not None:
+        found = await db.execute(
+            select(Campus.id).where(Campus.id == data.campus_id, Campus.organization_id == user.organization_id)
+        )
+        if found.scalar_one_or_none() is None:
+            raise HTTPException(status_code=422, detail="campus_id does not exist in this institution")
     shift = Shift(
         organization_id=user.organization_id,
         campus_id=data.campus_id or user.campus_id,
