@@ -1,6 +1,7 @@
 """Internal platform-admin API: list schools and suspend or reactivate them.
 
-Only users with is_platform_admin can call these routes. There is no delete: suspending
+Two things must both be true: the user has is_platform_admin in the database AND their email is in
+the PLATFORM_ADMIN_EMAILS setting. With the setting empty (the default) nobody can use these routes. There is no delete: suspending
 sets organizations.is_active to false, which blocks sign-in and makes get_current_user
 refuse every existing access token on its next request. All data is kept.
 """
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, record_activity
+from app.core.config import settings
 from app.core.db import get_db
 from app.models import Organization, User
 
@@ -19,7 +21,7 @@ router = APIRouter(prefix="/platform", tags=["Platform Admin"])
 
 
 async def require_platform_admin(user: User = Depends(get_current_user)) -> User:
-    if not user.is_platform_admin:
+    if not user.is_platform_admin or (user.email or "").strip().lower() not in settings.platform_admin_emails:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Platform admin access required")
     return user
 
