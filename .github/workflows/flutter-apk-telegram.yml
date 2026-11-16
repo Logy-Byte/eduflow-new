@@ -107,6 +107,7 @@ jobs:
           retention-days: 14
 
       - name: Send APK Document to Telegram
+        id: send-telegram
         if: success()
         working-directory: frontend_flutter
         env:
@@ -189,6 +190,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.TELEGRAM_CHANNEL_ID }}
+          UPLOAD_OUTCOME: ${{ steps.send-telegram.outcome }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             exit 0
@@ -198,8 +200,14 @@ jobs:
           BRANCH="${GITHUB_REF#refs/heads/}"
           RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
+          if [ "$UPLOAD_OUTCOME" = "failure" ]; then
+            FAIL_TITLE="⚠️ <b>EduFlow APK built, but the Telegram upload was not confirmed (not re-sent)</b>"
+          else
+            FAIL_TITLE="❌ <b>EduFlow Flutter Android Build FAILED</b>"
+          fi
+
           FAIL_MSG=$(printf "%s\n" \
-            "❌ <b>EduFlow Flutter Android Build FAILED</b>" \
+            "${FAIL_TITLE}" \
             "🌿 <b>Branch:</b> ${BRANCH}" \
             "🔗 <b>Commit:</b> <code>${COMMIT_SHA}</code>" \
             "⚙️ <b>Run:</b> #${GITHUB_RUN_NUMBER}" \
