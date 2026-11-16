@@ -115,6 +115,20 @@ class AuthProvider extends ChangeNotifier {
   bool _isDarkMode = false;
   Color _accent = AppConstants.primaryIndigo;
   String? _errorMessage;
+  String? _sessionNotice;
+
+  AuthProvider() {
+    ApiService().onSessionExpired = _onSessionExpired;
+  }
+
+  /// Shown on the sign-in screen after the server ended this session.
+  String? get sessionNotice => _sessionNotice;
+
+  void _onSessionExpired() {
+    if (_sessionNotice != null) return;
+    _sessionNotice = ApiService.sessionEndedMessage;
+    logout();
+  }
 
   UserProfile? get user => _user;
   OrgProfile? get org => _org;
@@ -218,6 +232,7 @@ class AuthProvider extends ChangeNotifier {
         campusId: _activeCampusId?.toString(),
       );
 
+      _sessionNotice = null;
       _isLoading = false;
       notifyListeners();
       return true;
