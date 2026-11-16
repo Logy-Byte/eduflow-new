@@ -70,7 +70,8 @@ async def send_invite_email(org: Organization, user: User, token: str, invite_id
         return bool(await email_service.send_email(
             template_key="welcome_email", to_email=user.email,
             context={"name": user.full_name, "first_name": first, "username": user.email, "email": user.email,
-                     "login_url": invite_url(token), "platform_name": "EduFlow"},
+                     "login_url": invite_url(token), "platform_name": "EduFlow",
+                     "school_name": org.name, "invite_url": invite_url(token), "action": "set your password"},
             idempotency_key=email_service.new_idempotency_key("owner-invite", invite_id),
         ))
     except Exception as e:  # the invite exists either way; it can be sent again
