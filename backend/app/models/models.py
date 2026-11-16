@@ -577,3 +577,18 @@ class ActivityLog(Base):
     details = Column(JSON, default=dict)
     ip_address = Column(String(60), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+
+class SchoolInvite(Base):
+    """Single-use invite for a school owner to set their own password. Only a hash of the token is stored."""
+    __tablename__ = "school_invites"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
