@@ -1,11 +1,11 @@
 """School owner invites: the owner sets their own password from an emailed, single-use link.
 
-Tokens are random, shown only in the email link, and stored as a SHA-256 hash. A link works once,
+Tokens are random, shown only in the email link (in the URL fragment, so web servers and proxies never log them), and stored as a SHA-256 hash. A link works once,
 expires, and can only set a password on an owner who has never had one, so it cannot be used to
-reset an account that is already in use. Delivery uses the existing Mailflow welcome_email template.
+reset an account that is already in use. 
 """
 import hashlib
-import html
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Tuple
@@ -27,6 +27,9 @@ router = APIRouter(prefix="/invite", tags=["School owner invites"])
 # Not a valid password hash (verify_password only accepts pbkdf2_sha256$...), so sign-in always fails.
 PENDING_HASH = "!pending-invite"
 
+# Its own Mailflow template (set-your-password wording, expiry). Never falls back to welcome_email.
+INVITE_TEMPLATE_KEY = os.getenv("OWNER_INVITE_TEMPLATE_KEY", "school_owner_invite")
+
 _NO_CACHE = {
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
@@ -42,7 +45,7 @@ def hash_token(token: str) -> str:
 def invite_url(token: str) -> str:
     hosts = settings.API_HOSTS or []
     host = hosts[0] if hosts else f"api.{settings.base_domain}"
-    return f"{settings.public_scheme}://{host}/api/invite/{token}"
+    return f"{settings.public_scheme}://{host}/api/invite#{token}"
 
 
 async def issue_invite(db: AsyncSession, org: Organization, user: User, created_by: int, hours: int) -> Tuple[str, int]:
@@ -62,16 +65,19 @@ async def issue_invite(db: AsyncSession, org: Organization, user: User, created_
     return token, invite.id
 
 
-async def send_invite_email(org: Organization, user: User, token: str, invite_id: int) -> bool:
-    """Send through the Mailflow welcome_email template, with the invite link as its login link."""
+async def send_invite_email(org: Organization, user: User, token: str, invite_id: int, hours: int) -> bool:
+    """Send the invite through its own Mailflow template. False when the template is not registered or sending fails."""
     try:
         from app.core.notifications.email_service import email_service
+        if INVITE_TEMPLATE_KEY not in email_service.templates:
+            print("[EduFlow Invite] Invite template is not registered; email not sent", flush=True)
+            return False
         first = (user.full_name or "").strip().split()[0] if (user.full_name or "").strip() else "there"
         return bool(await email_service.send_email(
-            template_key="welcome_email", to_email=user.email,
+            template_key=INVITE_TEMPLATE_KEY, to_email=user.email,
             context={"name": user.full_name, "first_name": first, "username": user.email, "email": user.email,
                      "login_url": invite_url(token), "platform_name": "EduFlow",
-                     "school_name": org.name, "invite_url": invite_url(token), "action": "set your password"},
+                     "school_name": org.name, "invite_url": invite_url(token), "valid_hours": hours},
             idempotency_key=email_service.new_idempotency_key("owner-invite", invite_id),
         ))
     except Exception as e:  # the invite exists either way; it can be sent again
@@ -102,51 +108,72 @@ body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#f6f7fb;color:#1c223
 .c{background:#fff;border:1px solid #dfe3ec;border-radius:12px;padding:24px}h1{font-size:20px;margin:0 0 8px}p{color:#5d6678}
 label{display:block;margin:14px 0 0;font-size:14px;color:#5d6678}input{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px 12px;font:inherit;border:1px solid #dfe3ec;border-radius:8px}
 button{margin-top:18px;padding:12px 18px;font:inherit;border:0;border-radius:8px;background:#4f46e5;color:#fff;min-height:44px;cursor:pointer}button:disabled{opacity:.5}
-.e{color:#b42318;font-size:14px;min-height:20px}a{color:#4f46e5}</style></head><body><main><div class="c">@@BODY@@</div></main></body></html>"""
-
-_FORM = """<h1>Set your password</h1><p>@@ORG@@ - @@EMAIL@@</p>
-<form id="f" ><label>New password (8 or more characters)<input id="p" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+.e{color:#b42318;font-size:14px;min-height:20px}a{color:#4f46e5}[hidden]{display:none}</style></head><body><main><div class="c">
+<div id="load"><h1>EduFlow</h1><p>Checking your link...</p></div>
+<div id="bad" hidden><h1>This link has expired or was already used</h1><p>Ask the EduFlow team to send you a new invite.</p></div>
+<form id="f" hidden><h1>Set your password</h1><p id="who"></p>
+<label>New password (8 or more characters)<input id="p" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
 <label>Repeat password<input id="q" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
 <p id="m" class="e" role="alert"></p><button id="b" type="submit">Save password</button></form>
+<div id="ok" hidden><h1>Password saved</h1><p>You can now <a id="l" href="#">sign in to your school</a>.</p></div>
+</div></main>
 <script>
-var f=document.getElementById("f"),m=document.getElementById("m"),b=document.getElementById("b");
-f.addEventListener("submit",async function(e){e.preventDefault();m.textContent="";
-var p=document.getElementById("p").value,q=document.getElementById("q").value;
-if(p!==q){m.textContent="The two passwords do not match.";return}
-b.disabled=true;
-try{var r=await fetch(location.pathname.replace(/\/$/,"")+"/accept",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:p})});
-var d=await r.json().catch(function(){return{}});
-if(r.ok){f.outerHTML='<h1>Password saved</h1><p>You can now <a id="l" href="'+encodeURI(d.login_url)+'">sign in to your school</a>.</p>';return}
-m.textContent=typeof d.detail==="string"?d.detail:"Could not save the password.";b.disabled=false}
-catch(x){m.textContent="Could not reach the server.";b.disabled=false}});
-</script>"""
+(function(){
+var t=location.hash.slice(1);
+history.replaceState(null,"",location.pathname);
+var base=location.pathname.replace(/\/$/,""),$=function(i){return document.getElementById(i)};
+function post(path,body){return fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){return r.json().catch(function(){return{}}).then(function(d){return{ok:r.ok,d:d}})})}
+function show(id){["load","bad","f","ok"].forEach(function(x){$(x).hidden=x!==id})}
+if(!t){show("bad");return}
+post("/check",{token:t}).then(function(r){
+if(!r.ok){show("bad");return}
+$("who").textContent=r.d.school+" - "+r.d.email;show("f")}).catch(function(){show("bad")});
+$("f").addEventListener("submit",function(e){e.preventDefault();$("m").textContent="";
+var p=$("p").value,q=$("q").value;
+if(p!==q){$("m").textContent="The two passwords do not match.";return}
+$("b").disabled=true;
+post("/accept",{token:t,password:p}).then(function(r){
+if(r.ok){$("l").href=r.d.login_url;t="";show("ok");return}
+$("m").textContent=typeof r.d.detail==="string"?r.d.detail:"Could not save the password.";$("b").disabled=false
+}).catch(function(){$("m").textContent="Could not reach the server.";$("b").disabled=false})});
+})();
+</script></body></html>"""
 
 
-@router.get("/{token}", response_class=HTMLResponse)
-async def invite_page(token: str, db: AsyncSession = Depends(get_db)):
-    row = await _valid(db, token) if 20 <= len(token) <= 100 else None
-    if not row:
-        body = "<h1>This link has expired or was already used</h1><p>Ask the EduFlow team to send you a new invite.</p>"
-        return HTMLResponse(_PAGE.replace("@@BODY@@", body), status_code=404, headers=_NO_CACHE)
-    _, user, org = row
-    body = _FORM.replace("@@ORG@@", html.escape(org.name)).replace("@@EMAIL@@", html.escape(user.email))
-    return HTMLResponse(_PAGE.replace("@@BODY@@", body), headers=_NO_CACHE)
+@router.get("", response_class=HTMLResponse)
+async def invite_page():
+    """Static page. The token stays in the URL fragment, which browsers never send to a server."""
+    return HTMLResponse(_PAGE, headers=_NO_CACHE)
 
 
-class AcceptInvite(BaseModel):
+class TokenBody(BaseModel):
+    token: str = Field(..., min_length=20, max_length=100)
+
+
+class AcceptInvite(TokenBody):
     password: str = Field(..., min_length=8, max_length=128)
 
 
-@router.post("/{token}/accept")
-async def accept_invite(token: str, body: AcceptInvite, db: AsyncSession = Depends(get_db)):
-    bad = HTTPException(status_code=400, detail="This link has expired or was already used")
-    if not 20 <= len(token) <= 100:
-        raise bad
+_BAD = "This link has expired or was already used"
+
+
+@router.post("/check")
+async def check_invite(body: TokenBody, db: AsyncSession = Depends(get_db)):
+    row = await _valid(db, body.token)
+    if not row:
+        raise HTTPException(status_code=400, detail=_BAD)
+    _, user, org = row
+    return {"school": org.name, "email": user.email}
+
+
+@router.post("/accept")
+async def accept_invite(body: AcceptInvite, db: AsyncSession = Depends(get_db)):
+    bad = HTTPException(status_code=400, detail=_BAD)
     now = datetime.now(timezone.utc)
     # Claim the invite in one statement so two requests cannot both succeed.
     claimed = (await db.execute(
         update(SchoolInvite)
-        .where(SchoolInvite.token_hash == hash_token(token), SchoolInvite.used_at.is_(None),
+        .where(SchoolInvite.token_hash == hash_token(body.token), SchoolInvite.used_at.is_(None),
                SchoolInvite.expires_at > now)
         .values(used_at=now).returning(SchoolInvite.user_id, SchoolInvite.organization_id)
     )).first()
