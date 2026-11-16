@@ -1,0 +1,55 @@
+name: EduFlow database backup and restore check (manual)
+
+# Manual only. Makes a private custom-format dump of the "eduflow" database ONLY (other apps on the
+# shared Postgres server are not touched) into /home/deploy/eduflow-backups on the host (mode 700,
+# file mode 600). The dump is never printed, uploaded as an artifact or committed. It is then
+# restored into a throwaway, network-less postgres container and table row counts are compared.
+# Output is limited to file size, checksum and per-table count match/mismatch. Nothing is deleted
+# or modified in the production database, and no existing backup file is removed.
+on:
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: [self-hosted, production]
+    steps:
+      - name: Dump eduflow database (private, on host)
+        run: |
+          set -euo pipefail
+          umask 077
+          DIR=/home/deploy/eduflow-backups
+          mkdir -p "$DIR"; chmod 700 "$DIR"
+          TS=$(date -u +%Y%m%dT%H%M%SZ)
+          F="$DIR/eduflow-$TS.dump"
+          docker exec prod_postgre_db sh -c 'pg_dump -U "${POSTGRES_USER:-postgres}" -d eduflow -Fc' > "$F"
+          chmod 600 "$F"
+          echo "$F" > "$RUNNER_TEMP/backup_path"
+          echo "dump size: $(du -h "$F" | cut -f1)"
+          echo "sha256: $(sha256sum "$F" | cut -d' ' -f1)"
+          docker exec -i prod_postgre_db pg_restore -l < "$F" | wc -l | sed 's/^/toc entries: /'
+
+      - name: Row counts in production (counts only)
+        run: |
+          docker exec prod_postgre_db sh -c 'psql -U "${POSTGRES_USER:-postgres}" -d eduflow -At -F" " -c "select table_name, (xpath('"'"'/row/c/text()'"'"', query_to_xml(format('"'"'select count(*) as c from %I.%I'"'"', table_schema, table_name), false, true, '"'"''"'"')))[1]::text from information_schema.tables where table_schema='"'"'public'"'"' and table_type='"'"'BASE TABLE'"'"' order by 1"' > "$RUNNER_TEMP/counts_prod.txt"
+          wc -l < "$RUNNER_TEMP/counts_prod.txt" | sed 's/^/tables: /'
+
+      - name: Restore into a throwaway container and compare
+        run: |
+          set -euo pipefail
+          F=$(cat "$RUNNER_TEMP/backup_path")
+          NAME=eduflow-restore-test
+          docker rm -f "$NAME" >/dev/null 2>&1 || true
+          PW=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)
+          docker run -d --rm --name "$NAME" --network none -e POSTGRES_PASSWORD="$PW" postgres:17 >/dev/null
+          trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do docker exec "$NAME" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 2; done
+          docker exec "$NAME" createdb -U postgres eduflow_check
+          docker exec -i "$NAME" pg_restore -U postgres -d eduflow_check --no-owner --no-privileges < "$F" 2>"$RUNNER_TEMP/restore_err.txt" || true
+          echo "restore stderr lines: $(wc -l < "$RUNNER_TEMP/restore_err.txt")"
+          docker exec "$NAME" sh -c 'psql -U postgres -d eduflow_check -At -F" " -c "select table_name, (xpath('"'"'/row/c/text()'"'"', query_to_xml(format('"'"'select count(*) as c from %I.%I'"'"', table_schema, table_name), false, true, '"'"''"'"')))[1]::text from information_schema.tables where table_schema='"'"'public'"'"' and table_type='"'"'BASE TABLE'"'"' order by 1"' > "$RUNNER_TEMP/counts_restore.txt"
+          if diff -q "$RUNNER_TEMP/counts_prod.txt" "$RUNNER_TEMP/counts_restore.txt" >/dev/null; then
+            echo "RESTORE CHECK PASSED: all $(wc -l < "$RUNNER_TEMP/counts_prod.txt") table row counts match"
+          else
+            echo "RESTORE CHECK FAILED: differing tables:"; diff "$RUNNER_TEMP/counts_prod.txt" "$RUNNER_TEMP/counts_restore.txt" | grep '^[<>]' | awk '{print $1, $2}' | sort -u | head -40
+            exit 1
+          fi
