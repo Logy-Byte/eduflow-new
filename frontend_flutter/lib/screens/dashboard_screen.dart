@@ -165,6 +165,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         color: Colors.blue.shade700,
                         subtitle: 'Present Rate',
                       ),
+                      if (auth.hasPermission('fees.view') && kpis['total_billed'] != null)
                       _kpiCard(
                         title: 'Fee Collection',
                         value: kpis['fee_collection_percent'] != null ? '${kpis['fee_collection_percent']}%' : '--',
@@ -205,13 +206,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const SizedBox(height: 28),
 
               // Upcoming Exams & Notice Board
-              Row(
+              Flex(
+                direction: _narrow(context) ? Axis.vertical : Axis.horizontal,
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Upcoming Exams
-                  Expanded(
-                    flex: 1,
-                    child: Card(
+                  _pane(
+                    context,
+                    Card(
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Column(
@@ -278,12 +281,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 16),
+                  _narrow(context) ? const SizedBox(height: 16) : const SizedBox(width: 16),
 
                   // Notice Board
-                  Expanded(
-                    flex: 1,
-                    child: Card(
+                  _pane(
+                    context,
+                    Card(
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Column(
@@ -361,6 +364,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
+
+  bool _narrow(BuildContext context) => MediaQuery.of(context).size.width < 700;
+
+  // Side by side on wide screens, stacked on phones.
+  Widget _pane(BuildContext context, Widget child) =>
+      _narrow(context) ? child : Expanded(child: child);
 
   Widget _kpiCard({
     required String title,
