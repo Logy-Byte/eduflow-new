@@ -325,6 +325,11 @@ async def fee_summary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    # School-wide totals are institution finance data. Roles without fee access and roles
+    # that only see their own invoices (student, parent) get nothing here.
+    role_key = user.role.key if user.role else None
+    if not has_any_permission(user, "fees.view") or role_key in ("student", "parent"):
+        return None
     res_tot = await db.execute(
         select(func.sum(FeeInvoice.total_amount), func.sum(FeeInvoice.paid_amount)).where(
             FeeInvoice.organization_id == user.organization_id
