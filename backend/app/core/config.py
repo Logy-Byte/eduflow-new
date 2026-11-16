@@ -43,6 +43,11 @@ class Settings(BaseSettings):
         "http://localhost:8080",
     ]
 
+    # Exact origins of internal browser panels (not wildcards) that may call this API
+    # in addition to CORS_ORIGINS. The onboarding panel is a static site, so it is
+    # not a tenant subdomain and the base-domain rule does not cover it.
+    PANEL_ORIGINS: Union[List[str], str] = ["https://onboarding.logybyte.in"]
+
     @property
     def base_domain(self) -> str:
         raw = self.BASE_DOMAIN or "eduflow.logybyte.in"
@@ -85,7 +90,7 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL must be a PostgreSQL URL (postgresql+asyncpg://...). SQLite is not supported.")
         return v
 
-    @field_validator("CORS_ORIGINS", "API_HOSTS", "PLATFORM_ADMIN_EMAILS", mode="before")
+    @field_validator("CORS_ORIGINS", "API_HOSTS", "PLATFORM_ADMIN_EMAILS", "PANEL_ORIGINS", mode="before")
     @classmethod
     def parse_list_field(cls, v):
         if isinstance(v, str):
