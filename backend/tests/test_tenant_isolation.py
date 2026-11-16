@@ -107,3 +107,140 @@ async def test_schools_are_isolated():
         for path in ("/api/classes", "/api/students", "/api/fees/invoices", "/api/organization"):
             r = await ac.get(path, headers=cross)
             assert r.status_code in (401, 403, 404), (path, r.status_code, r.text)
+
+
+@pytest.mark.asyncio
+async def test_schools_are_isolated_more_routes():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8020") as ac:
+        a = await _school(ac, "isoc")
+        b = await _school(ac, "isod")
+
+        cid = (await ac.post("/api/classes", json={"name": "C-Class", "section": "A"}, headers=a)).json()["id"]
+        subj = (await ac.post("/api/subjects", json={"name": "C-Maths", "class_id": cid}, headers=a)).json()["id"]
+        year = await ac.post("/api/academic-years", json={"name": "C-Year", "start_date": "2030-04-01", "end_date": "2031-03-31"}, headers=a)
+        assert year.status_code == 200, year.text
+        yid = year.json()["id"]
+        shift = await ac.post("/api/shifts", json={"name": "C-Shift", "start_time": "08:00", "end_time": "13:00"}, headers=a)
+        assert shift.status_code in (200, 201), shift.text
+        shid = shift.json()["id"]
+        asg = await ac.post("/api/assignments", json={"class_id": cid, "subject_id": subj, "title": "C-Homework",
+                                                       "due_date": "2030-05-01T10:00:00"}, headers=a)
+        assert asg.status_code in (200, 201), asg.text
+        aid = asg.json()["id"]
+        role = await ac.post("/api/users/roles", json={"name": "C-Role", "key": "c_role", "permissions": []}, headers=a)
+        assert role.status_code in (200, 201), role.text
+        rid = role.json()["id"]
+        slot = await ac.post("/api/timetable", json={"class_id": cid, "subject_id": subj, "day_of_week": 0, "period_number": 1,
+                                                      "start_time": "09:00", "end_time": "09:45"}, headers=a)
+        assert slot.status_code in (200, 201), slot.text
+        slid = slot.json()["id"]
+        msg = await ac.post("/api/chat/messages", json={"message": "C-private-message"}, headers=a)
+        assert msg.status_code == 200, msg.text
+
+        # Control: the ids work for school A.
+        assert (await ac.put(f"/api/academic-years/{yid}", json={"name": "C-Year"}, headers=a)).status_code == 200
+
+        for path, needle in [("/api/academic-years", "C-Year"), ("/api/shifts", "C-Shift"),
+                             ("/api/assignments", "C-Homework"), ("/api/users/roles", "C-Role"),
+                             ("/api/timetable", "C-Maths"), ("/api/chat/messages", "C-private-message"),
+                             ("/api/campuses", "isoc")]:
+            r = await ac.get(path, headers=b)
+            assert r.status_code == 200, (path, r.text)
+            assert needle not in r.text, f"{path} leaked school C data to school D"
+
+        attempts = [
+            ("PUT", f"/api/academic-years/{yid}", {"name": "hijack"}),
+            ("DELETE", f"/api/academic-years/{yid}", None),
+            ("GET", f"/api/shifts/{shid}", None),
+            ("PUT", f"/api/shifts/{shid}", {"name": "hijack"}),
+            ("DELETE", f"/api/shifts/{shid}", None),
+            ("GET", f"/api/shifts/{shid}/stats", None),
+            ("PUT", f"/api/assignments/{aid}", {"title": "hijack"}),
+            ("DELETE", f"/api/assignments/{aid}", None),
+            ("GET", f"/api/assignments/{aid}/submissions", None),
+            ("PUT", f"/api/users/roles/{rid}", {"name": "hijack"}),
+            ("DELETE", f"/api/timetable/{slid}", None),
+        ]
+        for method, path, body in attempts:
+            r = await ac.request(method, path, json=body, headers=b)
+            assert r.status_code in (403, 404), (method, path, r.status_code, r.text)
+
+        # B cannot put records into A's class.
+        r = await ac.post("/api/timetable", json={"class_id": cid, "subject_id": subj, "day_of_week": 1, "period_number": 2,
+                                                   "start_time": "10:00", "end_time": "10:45"}, headers=b)
+        assert r.status_code in (403, 404, 422), (r.status_code, r.text)
+        r = await ac.post("/api/assignments", json={"class_id": cid, "subject_id": subj, "title": "intruder",
+                                                     "due_date": "2030-05-01T10:00:00"}, headers=b)
+        assert r.status_code in (403, 404, 422), (r.status_code, r.text)
+        r = await ac.post("/api/subjects", json={"name": "intruder", "class_id": cid}, headers=b)
+        assert r.status_code in (403, 404, 422), (r.status_code, r.text)
+
+        # A is unchanged.
+        assert "C-Shift" in (await ac.get("/api/shifts", headers=a)).text
+        assert "C-Homework" in (await ac.get("/api/assignments", headers=a)).text
+        assert "C-Role" in (await ac.get("/api/users/roles", headers=a)).text
+        assert "C-Maths" in (await ac.get("/api/timetable", headers=a)).text
+        assert "intruder" not in (await ac.get("/api/subjects", headers=a)).text
+
+
+@pytest.mark.asyncio
+async def test_timetable_slot_only_uses_own_school_records():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8020") as ac:
+        a = await _school(ac, "isoe")
+        b = await _school(ac, "isof")
+        acid = (await ac.post("/api/classes", json={"name": "E-Class", "section": "A"}, headers=a)).json()["id"]
+        asub = (await ac.post("/api/subjects", json={"name": "E-Maths", "class_id": acid}, headers=a)).json()["id"]
+        ashift = (await ac.post("/api/shifts", json={"name": "E-Shift", "start_time": "08:00", "end_time": "13:00"}, headers=a)).json()["id"]
+        bcid = (await ac.post("/api/classes", json={"name": "F-Class", "section": "A"}, headers=b)).json()["id"]
+        bsub = (await ac.post("/api/subjects", json={"name": "F-Maths", "class_id": bcid}, headers=b)).json()["id"]
+
+        def slot(**kw):
+            base = {"class_id": bcid, "subject_id": bsub, "day_of_week": 0, "period_number": 1,
+                    "start_time": "09:00", "end_time": "09:45"}
+            base.update(kw)
+            return base
+
+        # Each of A's records is refused when B uses it, and the answer never shows A's subject name.
+        for bad in ({"class_id": acid}, {"subject_id": asub}, {"shift_id": ashift}):
+            r = await ac.post("/api/timetable", json=slot(**bad), headers=b)
+            assert r.status_code == 404, (bad, r.status_code, r.text)
+            assert "E-Maths" not in r.text
+        # Control: the same request with B's own records works.
+        ok = await ac.post("/api/timetable", json=slot(), headers=b)
+        assert ok.status_code == 201, ok.text
+        assert (await ac.get("/api/timetable", headers=a)).json() == []
+
+
+@pytest.mark.asyncio
+async def test_people_and_shifts_only_use_own_school_records():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8020") as ac:
+        a = await _school(ac, "isog")
+        b = await _school(ac, "isoh")
+        acid = (await ac.post("/api/classes", json={"name": "G-Class", "section": "A"}, headers=a)).json()["id"]
+        ashift = (await ac.post("/api/shifts", json={"name": "G-Shift", "start_time": "08:00", "end_time": "13:00"}, headers=a)).json()["id"]
+        acampus = (await ac.get("/api/campuses", headers=a)).json()[0]["id"]
+        bcid = (await ac.post("/api/classes", json={"name": "H-Class", "section": "A"}, headers=b)).json()["id"]
+        bstu = await ac.post("/api/students", json={"full_name": "H One", "email": "one@isoh.example.com",
+                                                     "class_id": bcid, "password": "another-long-pass"}, headers=b)
+        assert bstu.status_code == 200, bstu.text  # control: B's own class works
+
+        def student(email, **kw):
+            return dict({"full_name": "H Two", "email": email, "class_id": bcid, "password": "another-long-pass"}, **kw)
+
+        for bad in ({"class_id": acid}, {"shift_id": ashift}):
+            r = await ac.post("/api/students", json=student("two@isoh.example.com", **bad), headers=b)
+            assert r.status_code in (400, 404, 422), (bad, r.status_code, r.text)
+            assert "G-Class" not in r.text and "G-Shift" not in r.text
+        for bad in ({"class_id": acid}, {"shift_id": ashift}):
+            r = await ac.put(f"/api/students/{bstu.json()['id']}", json=bad, headers=b)
+            assert r.status_code in (400, 404, 422), (bad, r.status_code, r.text)
+        r = await ac.post("/api/teachers", json={"full_name": "H Teacher", "email": "t@isoh.example.com",
+                                                  "password": "teacher-long-pass", "shift_id": ashift}, headers=b)
+        assert r.status_code in (400, 404, 422), r.text
+        r = await ac.post("/api/shifts", json={"name": "H-Shift", "start_time": "08:00", "end_time": "13:00",
+                                               "campus_id": acampus}, headers=b)
+        assert r.status_code in (400, 404, 422), r.text
+        # The refused requests changed nothing: B's student is still in B's class and no extra people were added.
+        rows = (await ac.get("/api/students", headers=b)).json()
+        assert [x["email"] for x in rows] == ["one@isoh.example.com"] and rows[0]["class_id"] == bcid
+        assert (await ac.get("/api/teachers", headers=b)).json() == []
