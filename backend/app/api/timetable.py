@@ -229,7 +229,7 @@ async def delete_timetable_slot(
 @router.get("/workload")
 async def get_faculty_workload(
     campus_id: Optional[int] = None,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permission("timetable.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     """
