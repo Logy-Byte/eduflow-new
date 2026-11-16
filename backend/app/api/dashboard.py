@@ -4,7 +4,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, has_any_permission
 from app.core.db import get_db
 from app.models import (
     Exam,
@@ -75,6 +75,16 @@ async def get_dashboard_overview(
     billed = float(fee_row[0] or 0.0)
     collected = float(fee_row[1] or 0.0)
     fee_percent = round((collected / billed * 100), 1) if billed > 0 else None
+
+    # School-wide money totals are institution finance data. Roles without fee
+    # access (e.g. teacher) and roles that only see their own invoices
+    # (student, parent) must not receive them.
+    role_key = user.role.key if user.role else None
+    can_see_fee_totals = has_any_permission(user, "fees.view") and role_key not in ("student", "parent")
+    if not can_see_fee_totals:
+        billed = None
+        collected = None
+        fee_percent = None
 
     # 6. Recent Notices
     res_notices = await db.execute(
