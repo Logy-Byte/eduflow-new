@@ -153,17 +153,31 @@ jobs:
               -d text="${MSG}"
           else
             echo "Sending APK to Telegram chat/channel ${TELEGRAM_CHAT_ID}..."
-            HTTP_RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
-              -F chat_id="${TELEGRAM_CHAT_ID}" \
-              -F document=@"${APK_FILE}" \
-              -F parse_mode="HTML" \
-              -F caption="${CAPTION}")
+            # sendDocument is not idempotent: a retry after the server may have received the file can post a duplicate.
+            # So retry only when curl failed before any connection was made (exit 6 or 7), and never after a 5xx or timeout.
+            ATTEMPT=1
+            while true; do
+              CURL_RC=0
+              HTTP_RESPONSE=$(curl -sS --connect-timeout 20 --max-time 300 -w "\n%{http_code}" -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+                -F chat_id="${TELEGRAM_CHAT_ID}" \
+                -F document=@"${APK_FILE}" \
+                -F parse_mode="HTML" \
+                -F caption="${CAPTION}") || CURL_RC=$?
+              if { [ "$CURL_RC" -eq 6 ] || [ "$CURL_RC" -eq 7 ]; } && [ "$ATTEMPT" -lt 3 ]; then
+                echo "::warning::Could not connect to Telegram (curl exit ${CURL_RC}), retrying (attempt ${ATTEMPT})."
+                ATTEMPT=$((ATTEMPT + 1))
+                sleep 10
+                continue
+              fi
+              break
+            done
 
             HTTP_CODE=$(echo "$HTTP_RESPONSE" | tail -n1)
             RESPONSE_BODY=$(echo "$HTTP_RESPONSE" | sed '$d')
 
-            if [ "$HTTP_CODE" -ne 200 ]; then
-              echo "::error::Telegram API responded with HTTP ${HTTP_CODE}: ${RESPONSE_BODY}"
+            if [ "$CURL_RC" -ne 0 ] || [ "$HTTP_CODE" != "200" ]; then
+              echo "::error::Telegram upload not confirmed (curl exit ${CURL_RC}, HTTP ${HTTP_CODE}). The file may or may not have arrived, so it was not re-sent. The APK is in this run's artifacts: ${RUN_URL}"
+              echo "Response: ${RESPONSE_BODY}"
               exit 1
             fi
 
