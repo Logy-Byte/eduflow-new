@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'rehearse or reset'
+        description: 'rehearse, check (read only) or reset'
         required: true
         default: 'rehearse'
       confirm:
@@ -28,9 +28,9 @@ jobs:
           CONFIRM: ${{ github.event.inputs.confirm }}
         run: |
           case "$MODE" in
-            rehearse) ;;
+            rehearse|check) ;;
             reset) [ "$CONFIRM" = "reset" ] || { echo 'Type "reset" to confirm.'; exit 1; } ;;
-            *) echo 'mode must be rehearse or reset'; exit 1 ;;
+            *) echo 'mode must be rehearse, check or reset'; exit 1 ;;
           esac
       - name: Run
         env:
@@ -130,6 +130,36 @@ jobs:
               -e NEW_EMAIL="$EMAIL" -e NEW_SCHOOL="$SCHOOL" -e NEW_PW "$IMG" python - < "$TMP/recreate.py"
           }
 
+          cat > "$TMP/roles.sql" <<'SQL'
+          select format('DO $x$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=%L) THEN CREATE ROLE %I %s %s; END IF; END $x$;', rolname, rolname,
+            case when rolcanlogin then 'LOGIN' else 'NOLOGIN' end, case when rolsuper then 'SUPERUSER' else 'NOSUPERUSER' end)
+          from pg_roles where rolname !~ '^pg_';
+          SQL
+          cat > "$TMP/sig.sql" <<'SQL'
+          select 'owner', c.relkind, c.relname, pg_get_userbyid(c.relowner) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','S','v','i') order by 3,2;
+          select 'acl', c.relname, coalesce(c.relacl::text,'') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','S') order by 2;
+          select 'seq', sequencename, coalesce(last_value::text,'null') from pg_sequences where schemaname='public' order by 2;
+          select 'dbowner', pg_get_userbyid(datdba) from pg_database where datname = current_database();
+          SQL
+          sig() { psqlc "$1" "$2" < "$TMP/sig.sql"; }
+
+          check_host() {
+            say "CHECK (read only): no changes"
+            [ "$(curdb "$PGC" eduflow)" = eduflow ] || die "db guard"
+            line=$(grep -E '^PLATFORM_ADMIN_EMAILS=' "$ENVF" 2>/dev/null | tail -1 | sed 's/^[^=]*=//' | tr 'A-Z' 'a-z')
+            n=$(echo "$line" | tr ',;"[]'"'"' ' '\n\n\n\n\n\n\n' | grep -c '@')
+            for e in "$EMAIL" koyiladavignesh@gmail.com admin@logybyte.in; do
+              if echo "$line" | tr ',;"[]'"'"' ' '\n\n\n\n\n\n\n' | grep -qx "$e"; then echo "allowlist has $e: YES"; else echo "allowlist has $e: NO"; fi
+            done
+            echo "allowlist entry count: $n"
+            echo "running API container env allows new address: $(docker exec "$API" sh -c 'printenv PLATFORM_ADMIN_EMAILS' 2>/dev/null | tr 'A-Z' 'a-z' | tr ',;"[]'"'"' ' '\n\n\n\n\n\n\n' | grep -cx "$EMAIL")  (1=yes, 0=no; needs API recreate to pick up .env edits)"
+            echo "sessions on eduflow db (excluding this one), by count only:"
+            echo "select count(*) from pg_stat_activity where datname='eduflow' and pid <> pg_backend_pid();" | psqlc "$PGC" eduflow
+            echo "db owner and distinct table owners (count only):"; sig "$PGC" eduflow | awk '$1=="owner"{o[$4]=1} END{n=0; for(k in o) n++; print n " distinct owner role(s)"}'
+            df -h /home/deploy | tail -1
+            docker inspect -f 'api running={{.State.Running}} restart={{.HostConfig.RestartPolicy.Name}}' "$API"
+          }
+
           rehearse() {
             say "REHEARSAL on an isolated copy only (production data is only READ)"
             trap 'stop_pg' EXIT
@@ -152,6 +182,15 @@ jobs:
             ( set -e; psqlc "$RPG" eduflow "-1" < "$TMP/truncate.sql"; echo "select 1/0;" | psqlc "$RPG" eduflow ) >/dev/null 2>&1 && die "induced failure did not fail"
             say "induced failure occurred as expected; recovering"
             restore_into_rehearsal "$DUMP"; counts "$RPG" eduflow > "$TMP/c2.txt"; same_counts "$TMP/c_src.txt" "$TMP/c2.txt" "recovery after failure restores original" || exit 1
+            say "--- D. owner-preserving restore (as production rollback does) into a production-role equivalent"
+            sig "$PGC" eduflow | grep -v "^dbowner" > "$TMP/sig_prod.txt"
+            docker exec -i "$PGC" sh -c 'psql -U "${POSTGRES_USER:-postgres}" -d eduflow -At -v ON_ERROR_STOP=1' < "$TMP/roles.sql" > "$TMP/roles_gen.sql"
+            psqlc "$RPG" eduflow < "$TMP/roles_gen.sql" >/dev/null 2>"$TMP/roles_err.txt"; echo "role create stderr lines: $(wc -l < "$TMP/roles_err.txt")"
+            psqlc "$RPG" eduflow "-1" < "$TMP/truncate.sql" || die "truncate (D)"
+            docker exec -i "$RPG" pg_restore -U postgres -d eduflow --clean --if-exists --single-transaction < "$DUMP" 2>"$TMP/restore_err.txt"; echo "owner-preserving restore stderr lines: $(wc -l < "$TMP/restore_err.txt")"
+            counts "$RPG" eduflow > "$TMP/c3.txt"; same_counts "$TMP/c_src.txt" "$TMP/c3.txt" "owner-preserving restore row counts" || exit 1
+            sig "$RPG" eduflow | grep -v "^dbowner" > "$TMP/sig_rehearsal.txt"
+            if diff -q "$TMP/sig_prod.txt" "$TMP/sig_rehearsal.txt" >/dev/null; then say "OWNERS, ACLs and SEQUENCE VALUES identical to production ($(wc -l < "$TMP/sig_prod.txt") entries)"; else say "SIGNATURE DIFFERS (names only):"; diff "$TMP/sig_prod.txt" "$TMP/sig_rehearsal.txt" | grep '^[<>]' | awk '{print $1,$2,$3}' | sort -u | head -20; exit 1; fi
             say "REHEARSAL PASSED (dump kept: $DUMP)"
           }
 
@@ -160,15 +199,20 @@ jobs:
             say "PRODUCTION RESET of database eduflow ONLY"
             [ "$(curdb "$PGC" eduflow)" = eduflow ] || die "db guard"
             API_WAS_UP=$(docker inspect -f '{{.State.Running}}' "$API")
-            restart_api() { say "starting API"; (cd /opt/stacks/eduflow-prod && docker compose -p eduflow-prod up -d --no-build --no-deps eduflow-backend) || say "API START FAILED"; }
+            restart_api() { [ "$API_WAS_UP" = true ] || { say "API was not running before; leaving it stopped"; return; }; say "starting API (recreate so it reads the current .env)"; (cd /opt/stacks/eduflow-prod && docker compose -p eduflow-prod up -d --no-build --no-deps --force-recreate eduflow-backend) || say "API START FAILED"; }
             trap 'stop_pg; restart_api' EXIT
+            avail=$(df -Pk /home/deploy | awk 'NR==2{print $4}'); [ "$avail" -gt 512000 ] || die "less than 500 MB free"
             say "quiescing API"; docker stop "$API" >/dev/null || die "cannot stop API"
+            sleep 3
+            other=$(echo "select count(*) from pg_stat_activity where datname='eduflow' and pid <> pg_backend_pid();" | psqlc "$PGC" eduflow)
+            [ "$other" = 0 ] || die "$other other session(s) still connected to eduflow; refusing to continue"
             counts "$PGC" eduflow > "$TMP/c_src.txt" || { die counts; }
             dump_prod pre-reset
             start_pg; restore_into_rehearsal "$DUMP"
             counts "$RPG" eduflow > "$TMP/c_chk.txt"
             same_counts "$TMP/c_src.txt" "$TMP/c_chk.txt" "fresh backup restores identically in the throwaway DB" || die "backup check failed, aborting before any change"
             stop_pg
+            counts "$PGC" eduflow > "$TMP/c_pre.txt"; same_counts "$TMP/c_src.txt" "$TMP/c_pre.txt" "no writes between backup and truncate" || die "data changed after backup; aborting before any change"
             recover() { say "FAILURE: restoring $DUMP into eduflow"; docker exec -i "$PGC" sh -c 'pg_restore -U "${POSTGRES_USER:-postgres}" -d eduflow --clean --if-exists --single-transaction' < "$DUMP"; counts "$PGC" eduflow > "$TMP/c_rec.txt"; same_counts "$TMP/c_src.txt" "$TMP/c_rec.txt" "recovery"; }
             say "truncating eduflow tables (plans, alembic_version kept)"
             if ! psqlc "$PGC" eduflow "-1" < "$TMP/truncate.sql"; then recover; die "truncate failed (recovery attempted)"; fi
@@ -179,7 +223,6 @@ jobs:
             trap 'restart_api' EXIT
           }
 
-          case "$MODE" in rehearse) rehearse;; reset) reset_prod;; *) die "bad mode";; esac
-
+          case "$MODE" in rehearse) rehearse;; check) check_host;; reset) reset_prod;; *) die "bad mode";; esac
           EOS
           bash "$RUNNER_TEMP/eduflow-reset.sh"
