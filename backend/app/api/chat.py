@@ -30,7 +30,8 @@ async def list_messages(
             | ((ChatMessage.sender_id == recipient_id) & (ChatMessage.recipient_id == user.id))
         )
     else:
-        query = query.where(ChatMessage.channel == channel)
+        # The school-wide channel only shows messages meant for everyone, never direct messages.
+        query = query.where(ChatMessage.channel == channel, ChatMessage.recipient_id.is_(None))
 
     res = await db.execute(query.order_by(ChatMessage.created_at.asc()).limit(100))
     messages = res.scalars().all()
@@ -55,6 +56,12 @@ async def send_message(
     user: User = Depends(require_permission("chat.use")),
     db: AsyncSession = Depends(get_db),
 ):
+    if data.recipient_id is not None:
+        found = await db.execute(
+            select(User.id).where(User.id == data.recipient_id, User.organization_id == user.organization_id)
+        )
+        if found.scalar_one_or_none() is None:
+            raise HTTPException(status_code=404, detail="Recipient not found")
     msg = ChatMessage(
         organization_id=user.organization_id,
         sender_id=user.id,
