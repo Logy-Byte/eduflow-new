@@ -161,4 +161,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(result?['teacher_id'], 5);
   });
+
+  testWidgets('subject add: a grade with all sections returns every section id', (tester) async {
+    Map<String, dynamic>? result;
+    final classes = [
+      {'id': 1, 'name': 'Grade A', 'section': 'A'},
+      {'id': 2, 'name': 'Grade A', 'section': 'B'},
+      {'id': 3, 'name': 'Grade B', 'section': 'A'},
+    ];
+    await _host(tester, (c) async => result = await showSubjectForm(c, classes: classes));
+    await tester.enterText(find.widgetWithText(TextFormField, 'Subject name'), 'S3');
+    await tester.tap(find.text('Grade / class (optional)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Grade A').last);
+    await tester.pumpAndSettle();
+    // Deselect section B.
+    await tester.tap(find.text('Section B'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+    expect(result?['class_ids'], [1]);
+    expect(result?['class_id'], 1);
+  });
 }
