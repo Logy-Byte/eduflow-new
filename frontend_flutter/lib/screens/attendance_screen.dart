@@ -20,6 +20,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   bool _isLoading = true;
   bool _isSaving = false;
 
+  // Only people who mark attendance get the editable sheet. Everyone else only reads what was recorded.
+  bool get _canMark => context.read<AuthProvider>().hasPermission('attendance.mark');
+
   @override
   void initState() {
     super.initState();
@@ -33,6 +36,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       if (resC is List && resC.isNotEmpty) {
         _classes = resC;
         _selectedClassId = resC.first['id'];
+        if (!_canMark) {
+          // Students and read-only viewers open on their own class.
+          final own = await ApiService().get('/students');
+          if (own is List && own.isNotEmpty) {
+            final ownClass = own.first['class_id'];
+            if (_classes.any((c) => c['id'] == ownClass)) _selectedClassId = ownClass;
+          }
+        }
         await _loadAttendanceSheet();
       } else {
         setState(() => _isLoading = false);
@@ -57,8 +68,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       final records = attRes is List ? attRes : [];
 
       final map = <int, String>{};
-      for (var s in studs) {
-        map[s['id']] = 'present'; // default present
+      if (_canMark) {
+        for (var s in studs) {
+          map[s['id']] = 'present'; // default present while marking
+        }
       }
       for (var r in records) {
         map[r['student_id']] = r['status'] ?? 'present';
@@ -181,7 +194,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                           itemBuilder: (context, i) {
                             final s = _students[i];
                             final sid = s['id'] as int;
-                            final currentStatus = _attendanceMap[sid] ?? 'present';
+                            final currentStatus = _attendanceMap[sid] ?? (_canMark ? 'present' : 'not_marked');
 
                             return Card(
                               child: Padding(
@@ -205,12 +218,18 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                         ],
                                       ),
                                     ),
-                                    // Status toggle chips
-                                    _statusChip(sid, 'present', 'Present', Colors.green, currentStatus == 'present'),
-                                    const SizedBox(width: 6),
-                                    _statusChip(sid, 'absent', 'Absent', Colors.red, currentStatus == 'absent'),
-                                    const SizedBox(width: 6),
-                                    _statusChip(sid, 'late', 'Late', Colors.amber, currentStatus == 'late'),
+                                    if (_canMark) ...[
+                                      // Status toggle chips
+                                      _statusChip(sid, 'present', 'Present', Colors.green, currentStatus == 'present'),
+                                      const SizedBox(width: 6),
+                                      _statusChip(sid, 'absent', 'Absent', Colors.red, currentStatus == 'absent'),
+                                      const SizedBox(width: 6),
+                                      _statusChip(sid, 'late', 'Late', Colors.amber, currentStatus == 'late'),
+                                    ] else
+                                      Text(
+                                        _statusLabel(currentStatus),
+                                        style: const TextStyle(fontWeight: FontWeight.bold),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -222,6 +241,21 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         ),
       ),
     );
+  }
+
+  String _statusLabel(String status) {
+    switch (status) {
+      case 'present':
+        return 'Present';
+      case 'absent':
+        return 'Absent';
+      case 'late':
+        return 'Late';
+      case 'excused':
+        return 'Excused';
+      default:
+        return 'Not marked';
+    }
   }
 
   Widget _statusChip(int sid, String status, String label, MaterialColor color, bool isSelected) {

@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
 from app.core.db import get_db
 from app.models import AcademicYear, Exam, ExamSchedule, SchoolClass, StudentGrade, StudentProfile, Subject, User
 from app.schemas.schemas import (
@@ -283,6 +283,11 @@ async def list_exam_grades(
 
     res = await db.execute(query)
     grades = res.scalars().all()
+
+    # Staff who grade or manage exams see every mark. Everyone else sees only their own.
+    if not has_any_permission(user, "exams.grade", "exams.manage"):
+        own = await own_student_ids(db, user)
+        grades = [g for g in grades if g.student_id in own]
 
     return [
         {

@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
 from app.core.db import get_db
 from app.core.security import get_password_hash
 from app.models import Role, SchoolClass, Shift, StudentProfile, User
@@ -44,6 +44,12 @@ async def list_students(
         )
         .where(StudentProfile.organization_id == user.organization_id)
     )
+    # Staff with student access see the directory. Everyone else sees only their own record(s).
+    if not has_any_permission(user, "students.view", "students.manage"):
+        own = await own_student_ids(db, user)
+        if not own:
+            return []
+        query = query.where(StudentProfile.id.in_(own))
     if class_id:
         query = query.where(StudentProfile.class_id == class_id)
     if shift_id:

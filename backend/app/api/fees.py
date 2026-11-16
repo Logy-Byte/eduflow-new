@@ -6,7 +6,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
 from app.core.db import get_db
 from app.models import FeeCategory, FeeInvoice, FeePayment, FeeStructure, SchoolClass, StudentProfile, User
 from app.schemas.schemas import (
@@ -41,6 +41,11 @@ async def list_invoices(
 
     res = await db.execute(query.order_by(FeeInvoice.due_date.desc()))
     invoices = res.scalars().all()
+
+    # Staff who bill or collect fees see every invoice. Everyone else sees only their own.
+    if not has_any_permission(user, "fees.manage", "fees.collect", "reports.view"):
+        own = await own_student_ids(db, user)
+        invoices = [i for i in invoices if i.student_id in own]
 
     return [
         {

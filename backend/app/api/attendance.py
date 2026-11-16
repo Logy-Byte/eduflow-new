@@ -5,7 +5,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
 from app.core.db import get_db
 from app.models import SchoolClass, StudentAttendance, StudentProfile, User
 from app.schemas.schemas import BatchAttendanceRequest, StudentAttendanceOut
@@ -44,6 +44,11 @@ async def get_class_attendance(
         )
     )
     records = res.scalars().all()
+
+    # Staff who mark or manage attendance see the class. Everyone else sees only their own record(s).
+    if not has_any_permission(user, "attendance.mark", "attendance.manage"):
+        own = await own_student_ids(db, user)
+        records = [r for r in records if r.student_id in own]
 
     return [
         {

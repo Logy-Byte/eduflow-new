@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, require_any_permission, require_permission
 from app.core.db import get_db
 from app.core.security import get_password_hash
 from app.models import Department, Role, Shift, TeacherProfile, User
@@ -18,7 +18,9 @@ async def list_teachers(
     department_id: Optional[int] = None,
     shift_id: Optional[int] = None,
     employment_type: Optional[str] = None,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_any_permission(
+        "teachers.view", "teachers.manage", "timetable.manage", "subjects.manage", "library.issue"
+    )),
     db: AsyncSession = Depends(get_db),
 ):
     query = (
