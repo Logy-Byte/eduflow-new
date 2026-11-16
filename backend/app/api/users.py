@@ -24,7 +24,7 @@ def _unknown_permissions(requested, already_held=()):
 @router.get("")
 async def list_users(
     user_type: Optional[str] = None,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_permission("settings.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     query = (
