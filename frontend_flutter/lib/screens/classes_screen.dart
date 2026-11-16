@@ -116,7 +116,15 @@ class _ClassesScreenState extends State<ClassesScreen> {
     if (values == null) return;
     try {
       if (existing == null) {
-        await ApiService().post('/subjects', values);
+        final ids = values['class_ids'];
+        final base = Map<String, dynamic>.from(values)..remove('class_ids');
+        if (ids is List && ids.isNotEmpty) {
+          for (final id in ids) {
+            await ApiService().post('/subjects', {...base, 'class_id': id});
+          }
+        } else {
+          await ApiService().post('/subjects', base);
+        }
       } else {
         await ApiService().put('/subjects/${existing['id']}', values);
       }
