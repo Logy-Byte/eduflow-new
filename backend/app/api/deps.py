@@ -12,7 +12,7 @@ import hmac
 
 from app.core.security import decode_token, password_fingerprint
 from app.core.tenancy import extract_tenant_slug
-from app.models import ActivityLog, Campus, Organization, Role, User
+from app.models import ActivityLog, Campus, Organization, Role, StudentProfile, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
@@ -144,3 +144,38 @@ async def record_activity(
         await db.commit()
     except Exception as e:
         print(f"[EduFlow ActivityLog] Error writing audit log: {e}")
+
+
+
+def has_any_permission(user: User, *permissions: str) -> bool:
+    """True when the user holds at least one of the listed permissions."""
+    held = set(get_user_permissions(user))
+    return any(p in held for p in permissions)
+
+
+def require_any_permission(*permissions: str):
+    async def _guard(user: User = Depends(get_current_user)) -> User:
+        if not has_any_permission(user, *permissions):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Missing required permission: {' or '.join(permissions)}",
+            )
+        return user
+
+    return _guard
+
+
+async def own_student_ids(db: AsyncSession, user: User) -> set:
+    """Student profile ids this login may see as its own.
+
+    A student sees their own profile. A parent sees a child only when the profile
+    explicitly points at that parent login (parent_user_id); nothing is inferred
+    from names, emails or phone numbers.
+    """
+    res = await db.execute(
+        select(StudentProfile.id).where(
+            StudentProfile.organization_id == user.organization_id,
+            (StudentProfile.user_id == user.id) | (StudentProfile.parent_user_id == user.id),
+        )
+    )
+    return set(res.scalars().all())
