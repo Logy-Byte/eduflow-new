@@ -101,10 +101,10 @@ body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#f6f7fb;color:#1c223
 .c{background:#fff;border:1px solid #dfe3ec;border-radius:12px;padding:24px}h1{font-size:20px;margin:0 0 8px}p{color:#5d6678}
 label{display:block;margin:14px 0 0;font-size:14px;color:#5d6678}input{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px 12px;font:inherit;border:1px solid #dfe3ec;border-radius:8px}
 button{margin-top:18px;padding:12px 18px;font:inherit;border:0;border-radius:8px;background:#4f46e5;color:#fff;min-height:44px;cursor:pointer}button:disabled{opacity:.5}
-.e{color:#b42318;font-size:14px;min-height:20px}a{color:#4f46e5}</style></head><body><main><div class="c">%s</div></main></body></html>"""
+.e{color:#b42318;font-size:14px;min-height:20px}a{color:#4f46e5}</style></head><body><main><div class="c">@@BODY@@</div></main></body></html>"""
 
-_FORM = """<h1>Set your password</h1><p>%(org)s - %(email)s</p>
-<form id="f" data-t="%(t)s"><label>New password (8 or more characters)<input id="p" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+_FORM = """<h1>Set your password</h1><p>@@ORG@@ - @@EMAIL@@</p>
+<form id="f" ><label>New password (8 or more characters)<input id="p" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
 <label>Repeat password<input id="q" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
 <p id="m" class="e" role="alert"></p><button id="b" type="submit">Save password</button></form>
 <script>
@@ -126,10 +126,10 @@ async def invite_page(token: str, db: AsyncSession = Depends(get_db)):
     row = await _valid(db, token) if 20 <= len(token) <= 100 else None
     if not row:
         body = "<h1>This link has expired or was already used</h1><p>Ask the EduFlow team to send you a new invite.</p>"
-        return HTMLResponse(_PAGE % body, status_code=404, headers=_NO_CACHE)
+        return HTMLResponse(_PAGE.replace("@@BODY@@", body), status_code=404, headers=_NO_CACHE)
     _, user, org = row
-    body = _FORM % {"org": html.escape(org.name), "email": html.escape(user.email), "t": html.escape(token)}
-    return HTMLResponse(_PAGE % body, headers=_NO_CACHE)
+    body = _FORM.replace("@@ORG@@", html.escape(org.name)).replace("@@EMAIL@@", html.escape(user.email))
+    return HTMLResponse(_PAGE.replace("@@BODY@@", body), headers=_NO_CACHE)
 
 
 class AcceptInvite(BaseModel):
