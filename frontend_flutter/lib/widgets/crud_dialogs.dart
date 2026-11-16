@@ -94,7 +94,14 @@ class _ClassFormState extends State<_ClassForm> {
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;
+            if (!editing && _grade != null && _sectionIds.isEmpty) {
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('Select at least one section')));
+              return;
+            }
+            final ids = [for (final c in _sectionsOf(_grade)) if (_sectionIds.contains(c['id'])) c['id'] as int];
             Navigator.pop(context, {
+              if (!editing && _grade != null) 'class_ids': ids,
               'name': _name.text.trim(),
               'section': _section.text.trim(),
               'capacity': int.parse(_capacity.text.trim()),
@@ -107,7 +114,8 @@ class _ClassFormState extends State<_ClassForm> {
   }
 }
 
-/// Add or edit a subject. [classes] are the choices for the class dropdown.
+/// Add or edit a subject. [classes] are the class rows (grade name plus section).
+/// When adding, pick a grade, then the sections; the result carries `class_ids` and the screen adds the subject once per section.
 /// [teachers] are the choices for the teacher dropdown: maps with `user_id` and `full_name`.
 Future<Map<String, dynamic>?> showSubjectForm(
   BuildContext context, {
@@ -140,6 +148,20 @@ class _SubjectFormState extends State<_SubjectForm> {
       TextEditingController(text: widget.initial?['syllabus_description']?.toString() ?? '');
   int? _classId;
   int? _teacherId;
+  String? _grade;
+  Set<int> _sectionIds = {};
+
+  List<String> get _grades {
+    final out = <String>[];
+    for (final c in widget.classes) {
+      final n = '${c['name']}';
+      if (!out.contains(n)) out.add(n);
+    }
+    return out;
+  }
+
+  List<Map<String, dynamic>> _sectionsOf(String? grade) =>
+      [for (final c in widget.classes) if ('${c['name']}' == grade) c as Map<String, dynamic>];
 
   @override
   void initState() {
@@ -185,17 +207,55 @@ class _SubjectFormState extends State<_SubjectForm> {
                   return (n == null || n < 0 || n > 100) ? 'Enter a number from 0 to 100' : null;
                 },
               ),
-              DropdownButtonFormField<int?>(
-                value: _classId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Class (optional)'),
-                items: [
-                  const DropdownMenuItem<int?>(value: null, child: Text('No class')),
-                  for (final c in widget.classes)
-                    DropdownMenuItem<int?>(value: c['id'] as int, child: Text('${c['name']} - ${c['section']}')),
-                ],
-                onChanged: (v) => setState(() => _classId = v),
-              ),
+              if (editing)
+                DropdownButtonFormField<int?>(
+                  value: _classId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Class (optional)'),
+                  items: [
+                    const DropdownMenuItem<int?>(value: null, child: Text('No class')),
+                    for (final c in widget.classes)
+                      DropdownMenuItem<int?>(value: c['id'] as int, child: Text('${c['name']} - ${c['section']}')),
+                  ],
+                  onChanged: (v) => setState(() => _classId = v),
+                ),
+              if (!editing) ...[
+                DropdownButtonFormField<String?>(
+                  value: _grade,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Grade / class (optional)'),
+                  items: [
+                    const DropdownMenuItem<String?>(value: null, child: Text('No class')),
+                    for (final g in _grades) DropdownMenuItem<String?>(value: g, child: Text(g)),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _grade = v;
+                    // Start with every section of the grade selected.
+                    _sectionIds = {for (final c in _sectionsOf(v)) c['id'] as int};
+                  }),
+                ),
+                if (_grade != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final c in _sectionsOf(_grade))
+                          FilterChip(
+                            label: Text('Section ${c['section']}'),
+                            selected: _sectionIds.contains(c['id']),
+                            onSelected: (on) => setState(() {
+                              if (on) {
+                                _sectionIds.add(c['id'] as int);
+                              } else {
+                                _sectionIds.remove(c['id']);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
               DropdownButtonFormField<int?>(
                 value: _teacherId,
                 isExpanded: true,
@@ -229,7 +289,7 @@ class _SubjectFormState extends State<_SubjectForm> {
               'name': _name.text.trim(),
               'code': _code.text.trim().isEmpty ? null : _code.text.trim(),
               'credits': double.parse(_credits.text.trim()),
-              'class_id': _classId,
+              'class_id': editing ? _classId : (ids.length == 1 ? ids.first : null),
               'teacher_id': _teacherId,
               'syllabus_description': _syllabus.text.trim().isEmpty ? null : _syllabus.text.trim(),
             });
