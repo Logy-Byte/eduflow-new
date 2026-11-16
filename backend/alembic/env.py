@@ -24,13 +24,6 @@ def get_sync_database_url() -> str:
     url = settings.DATABASE_URL
     if url.startswith("postgresql+asyncpg://"):
         return url.replace("postgresql+asyncpg://", "postgresql+psycopg://")
-    elif url.startswith("sqlite+aiosqlite://"):
-        raw_path = url.replace("sqlite+aiosqlite:///", "")
-        if raw_path.startswith("./"):
-            backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-            abs_db = os.path.join(backend_dir, raw_path[2:]).replace("\\", "/")
-            return f"sqlite:///{abs_db}"
-        return url.replace("sqlite+aiosqlite://", "sqlite://")
     return url
 
 
@@ -41,7 +34,6 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        render_as_batch=True if "sqlite" in url else False,
     )
 
     with context.begin_transaction():
@@ -63,8 +55,7 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
-            render_as_batch=True if "sqlite" in url else False,
-        )
+            )
 
         with context.begin_transaction():
             context.run_migrations()
