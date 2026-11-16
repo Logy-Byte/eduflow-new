@@ -246,7 +246,7 @@ async def create_organization(
 
 async def issue_and_send(db: AsyncSession, org: Organization, owner: User, admin: User, hours: int, ip) -> bool:
     token, invite_id = await issue_invite(db, org, owner, admin.id, hours)
-    sent = await send_invite_email(org, owner, token, invite_id)
+    sent = await send_invite_email(org, owner, token, invite_id, hours)
     await record_activity(
         db, org.id, admin.id, "platform.owner_invite_sent" if sent else "platform.owner_invite_failed",
         entity_type="organization", entity_id=org.id,
