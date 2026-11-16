@@ -56,7 +56,7 @@ jobs:
 
       - name: Run Backend Tests
         env:
-          TEST_DATABASE_URL: postgresql+asyncpg://postgres:password@localhost:5432/eduflow_test
+          TEST_DATABASE_URL: postgresql+asyncpg://postgres:password@localhost:5432/postgres
           SECRET_KEY: test-secret-key-32chars-minimum-length
         run: |
           cd backend
