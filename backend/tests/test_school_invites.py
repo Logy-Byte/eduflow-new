@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
-from sqlalchemy import select, update
+from sqlalchemy import inspect, select, text, update
 
 from main import app
 from app.core.config import settings
@@ -235,3 +235,22 @@ async def test_failed_send_is_reported_and_suspended_school_link_dies(sent, monk
         async with AsyncSessionLocal() as s:
             acts = (await s.execute(select(ActivityLog.action))).scalars().all()
             assert "platform.owner_invite_failed" in acts
+
+
+@pytest.mark.asyncio
+async def test_existing_database_gets_the_new_table_without_touching_data(sent, monkeypatch):
+    """Deploy runs migrate.py (create_all, then alembic). A database from before this change has no
+    school_invites table: create_all must add it and leave every existing row alone."""
+    async with _client() as ac:
+        await ac.post("/api/auth/register-school", json={
+            "school_name": "Old School", "admin_name": "Old Owner", "admin_email": "old@old.example.com",
+            "admin_password": PASS, "desired_subdomain": "oldschool"})
+    async with engine.begin() as conn:
+        await conn.execute(text("DROP TABLE school_invites"))
+        assert "school_invites" not in await conn.run_sync(lambda c: inspect(c).get_table_names())
+        await conn.run_sync(Base.metadata.create_all)
+        assert "school_invites" in await conn.run_sync(lambda c: inspect(c).get_table_names())
+        await conn.run_sync(Base.metadata.create_all)  # running again changes nothing
+    async with AsyncSessionLocal() as s:
+        assert (await s.execute(select(Organization.slug))).scalars().all() == ["oldschool"]
+        assert (await s.execute(select(User.email))).scalars().all() == ["old@old.example.com"]
