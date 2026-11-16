@@ -2,7 +2,7 @@
 
 Tokens are random, shown only in the email link, and stored as a SHA-256 hash. A link works once,
 expires, and can only set a password on an owner who has never had one, so it cannot be used to
-reset an account that is already in use.
+reset an account that is already in use. Delivery uses the existing Mailflow welcome_email template.
 """
 import hashlib
 import html
