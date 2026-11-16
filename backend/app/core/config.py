@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     PUBLIC_PORT: Optional[str] = None
     API_HOSTS: Union[List[str], str] = ["api.eduflow.logybyte.in"]
 
+    # Internal platform admin: comma-separated emails allowed to use /api/platform.
+    # Empty means nobody, whatever the is_platform_admin flag says in the database.
+    PLATFORM_ADMIN_EMAILS: Union[List[str], str] = []
+
     # Frontend & CORS
     FRONTEND_URL: str = "http://localhost:5175"
     CORS_ORIGINS: Union[List[str], str] = [
@@ -52,6 +56,13 @@ class Settings(BaseSettings):
     def public_port(self) -> str:
         return self.PUBLIC_PORT or ""
 
+    @property
+    def platform_admin_emails(self) -> set:
+        raw = self.PLATFORM_ADMIN_EMAILS or []
+        if isinstance(raw, str):
+            raw = [raw]
+        return {str(e).strip().lower() for e in raw if str(e).strip()}
+
     def tenant_url(self, slug: str) -> str:
         port = f":{self.public_port}" if self.public_port else ""
         return f"{self.public_scheme}://{slug}.{self.base_domain}{port}"
@@ -74,7 +85,7 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL must be a PostgreSQL URL (postgresql+asyncpg://...). SQLite is not supported.")
         return v
 
-    @field_validator("CORS_ORIGINS", "API_HOSTS", mode="before")
+    @field_validator("CORS_ORIGINS", "API_HOSTS", "PLATFORM_ADMIN_EMAILS", mode="before")
     @classmethod
     def parse_list_field(cls, v):
         if isinstance(v, str):
