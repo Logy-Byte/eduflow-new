@@ -228,23 +228,36 @@ class _SubjectFormState extends State<_SubjectForm> {
                   }),
                 ),
                 if (_grade != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 8,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (final c in _sectionsOf(_grade))
-                          FilterChip(
-                            label: Text('Section ${c['section']}'),
-                            selected: _sectionIds.contains(c['id']),
-                            onSelected: (on) => setState(() {
-                              if (on) {
-                                _sectionIds.add(c['id'] as int);
-                              } else {
-                                _sectionIds.remove(c['id']);
-                              }
-                            }),
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            for (final c in _sectionsOf(_grade))
+                              FilterChip(
+                                label: Text('Section ${c['section']}'),
+                                selected: _sectionIds.contains(c['id']),
+                                onSelected: (on) => setState(() {
+                                  if (on) {
+                                    _sectionIds.add(c['id'] as int);
+                                  } else {
+                                    _sectionIds.remove(c['id']);
+                                  }
+                                }),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _sectionIds.isEmpty
+                              ? 'Select at least one section.'
+                              : 'Will be added to ${_sectionIds.length} of ${_sectionsOf(_grade).length} '
+                                  'section(s) of $_grade. Tap a section to include or skip it.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                       ],
                     ),
                   ),
