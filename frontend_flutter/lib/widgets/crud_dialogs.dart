@@ -262,9 +262,6 @@ class _SubjectFormState extends State<_SubjectForm> {
                     ),
                   ),
               ],
-                    ),
-                  ),
-              ],
               DropdownButtonFormField<int?>(
                 value: _teacherId,
                 isExpanded: true,
