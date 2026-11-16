@@ -5,6 +5,7 @@ from httpx import AsyncClient, ASGITransport
 from sqlalchemy import select, update
 
 from main import app
+from app.core.config import settings
 from app.core.db import AsyncSessionLocal, Base, engine
 from app.core.security import create_handoff_token, create_refresh_token
 from app.models import ActivityLog, Organization, User
@@ -53,10 +54,12 @@ async def _make_platform_admin(email):
         await s.commit()
 
 
-async def _two_schools(ac):
+async def _two_schools(ac, monkeypatch=None):
     staff = await _school(ac, "staffco", "Staff Co")
     victim = await _school(ac, "victim", "Victim School")
     await _make_platform_admin(staff)
+    if monkeypatch is not None:
+        monkeypatch.setattr(settings, "PLATFORM_ADMIN_EMAILS", [staff])
     admin_tok = (await _login(ac, staff, "staffco")).json()["access_token"]
     victim_tok = (await _login(ac, victim, "victim")).json()["access_token"]
     async with AsyncSessionLocal() as s:
@@ -81,9 +84,9 @@ async def test_requires_login_and_platform_admin():
 
 
 @pytest.mark.asyncio
-async def test_list_get_search_and_no_secrets():
+async def test_list_get_search_and_no_secrets(monkeypatch):
     async with _client() as ac:
-        admin_tok, victim, _, vid, _ = await _two_schools(ac)
+        admin_tok, victim, _, vid, _ = await _two_schools(ac, monkeypatch)
         r = await ac.get("/api/platform/organizations", headers=_h(admin_tok))
         assert r.status_code == 200
         body = r.json()
@@ -100,9 +103,9 @@ async def test_list_get_search_and_no_secrets():
 
 
 @pytest.mark.asyncio
-async def test_suspend_cuts_off_existing_sessions_and_reactivate_restores():
+async def test_suspend_cuts_off_existing_sessions_and_reactivate_restores(monkeypatch):
     async with _client() as ac:
-        admin_tok, victim, victim_tok, vid, _ = await _two_schools(ac)
+        admin_tok, victim, victim_tok, vid, _ = await _two_schools(ac, monkeypatch)
         assert (await ac.get("/api/auth/me", headers=_h(victim_tok))).status_code == 200
         r = await ac.post(f"/api/platform/organizations/{vid}/suspend", headers=_h(admin_tok))
         assert r.status_code == 200 and r.json()["is_active"] is False and r.json()["changed"] is True
@@ -132,12 +135,32 @@ async def test_suspend_cuts_off_existing_sessions_and_reactivate_restores():
 
 
 @pytest.mark.asyncio
-async def test_cannot_suspend_own_school_and_cannot_delete():
+async def test_cannot_suspend_own_school_and_cannot_delete(monkeypatch):
     async with _client() as ac:
-        admin_tok, _, _, vid, sid = await _two_schools(ac)
+        admin_tok, _, _, vid, sid = await _two_schools(ac, monkeypatch)
         r = await ac.post(f"/api/platform/organizations/{sid}/suspend", headers=_h(admin_tok))
         assert r.status_code == 400
         assert (await ac.get("/api/auth/me", headers=_h(admin_tok))).status_code == 200
         # there is no delete route
         assert (await ac.delete(f"/api/platform/organizations/{vid}", headers=_h(admin_tok))).status_code == 405
         assert (await ac.get(f"/api/platform/organizations/{vid}", headers=_h(admin_tok))).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_flag_alone_or_allow_list_alone_is_not_enough(monkeypatch):
+    async with _client() as ac:
+        staff = await _school(ac, "staffco", "Staff Co")
+        other = await _school(ac, "otherco", "Other Co")
+        await _make_platform_admin(staff)
+        flagged = (await _login(ac, staff, "staffco")).json()["access_token"]
+        listed = (await _login(ac, other, "otherco")).json()["access_token"]
+        # flag set in the database, but the allow-list is empty (the default): refused
+        assert settings.platform_admin_emails == set()
+        assert (await ac.get("/api/platform/organizations", headers=_h(flagged))).status_code == 403
+        # on the allow-list but without the database flag: refused
+        monkeypatch.setattr(settings, "PLATFORM_ADMIN_EMAILS", [other.upper()])
+        assert (await ac.get("/api/platform/organizations", headers=_h(listed))).status_code == 403
+        assert (await ac.get("/api/platform/organizations", headers=_h(flagged))).status_code == 403
+        # both: allowed (the email match ignores case and spaces)
+        monkeypatch.setattr(settings, "PLATFORM_ADMIN_EMAILS", [f" {staff.upper()} "])
+        assert (await ac.get("/api/platform/organizations", headers=_h(flagged))).status_code == 200
