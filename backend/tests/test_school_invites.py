@@ -98,8 +98,9 @@ async def test_only_platform_admin_can_create(sent, monkeypatch):
         body = await _body()
         assert (await ac.post("/api/platform/organizations", json=body)).status_code == 401
         r = await ac.post("/api/auth/register-school", json={
-            "school_name": "Plain", "admin_name": "P", "admin_email": "p@plain.example.com",
+            "school_name": "Plain School", "admin_name": "Plain Owner", "admin_email": "p@plain.example.com",
             "admin_password": PASS, "desired_subdomain": "plain"})
+        assert r.status_code == 200
         tok = (await _login(ac, "p@plain.example.com", "plain", PASS)).json()["access_token"]
         assert (await ac.post("/api/platform/organizations", json=body, headers=_h(tok))).status_code == 403
     async with AsyncSessionLocal() as s:
