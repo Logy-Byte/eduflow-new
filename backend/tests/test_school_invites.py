@@ -1,5 +1,6 @@
 """School creation by a platform admin + owner invites: the owner sets their own password from a single-use link."""
 import hashlib
+import importlib
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -10,10 +11,12 @@ from sqlalchemy import select, update
 from main import app
 from app.core.config import settings
 from app.core.db import AsyncSessionLocal, Base, engine
-from app.core.notifications import email_service as email_module
 from app.models import ActivityLog, Organization, Plan, User
 from app.models.models import SchoolInvite
 from app.seed import ensure_default_plans
+
+# the package re-exports the client instance under the same name, so load the module explicitly
+email_module = importlib.import_module("app.core.notifications.email_service")
 
 PASS = "a-long-enough-pass"
 NEW_PASS = "owner-chosen-secret-1"
