@@ -65,3 +65,9 @@ jobs:
         run: |
           cd frontend_flutter
           flutter pub get
+
+
+      - name: Run Flutter Tests
+        run: |
+          cd frontend_flutter
+          flutter test
