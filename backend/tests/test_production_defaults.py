@@ -46,3 +46,23 @@ def test_placeholder_secret_key_is_always_refused(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "development")
     with pytest.raises(ValueError):
         Settings(_env_file=None)
+
+
+def test_database_url_is_required(monkeypatch):
+    _clean(monkeypatch)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)
+
+
+def test_sqlite_database_url_is_refused(monkeypatch):
+    _clean(monkeypatch)
+    monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///./x.db")
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)
+
+
+def test_postgresql_database_url_is_accepted(monkeypatch):
+    _clean(monkeypatch)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db_test")
+    assert Settings(_env_file=None).DATABASE_URL.startswith("postgresql")

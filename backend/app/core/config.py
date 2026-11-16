@@ -13,7 +13,8 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 1 day
     REFRESH_TOKEN_EXPIRE_DAYS: int = 14
-    DATABASE_URL: str = "sqlite+aiosqlite:///./eduflow.db"
+    # Required, PostgreSQL only (e.g. postgresql+asyncpg://user:pass@host:5432/db). No default on purpose.
+    DATABASE_URL: str
 
     # Razorpay Payment Gateway Settings
     RAZORPAY_KEY_ID: str = "rzp_test_placeholder_key"
@@ -64,6 +65,13 @@ class Settings(BaseSettings):
     def empty_means_default(cls, v):
         if isinstance(v, str) and v.strip() == "":
             return None
+        return v
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def require_postgresql(cls, v):
+        if not (v or "").strip().lower().startswith("postgresql"):
+            raise ValueError("DATABASE_URL must be a PostgreSQL URL (postgresql+asyncpg://...). SQLite is not supported.")
         return v
 
     @field_validator("CORS_ORIGINS", "API_HOSTS", mode="before")
