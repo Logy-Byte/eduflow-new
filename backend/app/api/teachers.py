@@ -85,6 +85,17 @@ async def add_teacher(
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already exists in this institution")
 
+    if data.department_id is not None:
+        dep = await db.execute(
+            select(Department.id).where(Department.id == data.department_id, Department.organization_id == user.organization_id)
+        )
+        if dep.scalar_one_or_none() is None:
+            raise HTTPException(status_code=400, detail="Department not found")
+    if data.shift_id is not None:
+        shf = await db.execute(select(Shift.id).where(Shift.id == data.shift_id, Shift.organization_id == user.organization_id))
+        if shf.scalar_one_or_none() is None:
+            raise HTTPException(status_code=400, detail="Shift not found")
+
     new_user = User(
         organization_id=user.organization_id,
         campus_id=user.campus_id,
