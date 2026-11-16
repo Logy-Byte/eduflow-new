@@ -240,6 +240,22 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (auth.sessionNotice != null) ...[
+          Container(
+            key: const Key('session-notice'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              auth.sessionNotice!,
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.onErrorContainer),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         TextField(
           controller: _slugController,
           decoration: InputDecoration(

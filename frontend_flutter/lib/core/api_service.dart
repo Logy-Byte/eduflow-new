@@ -12,6 +12,14 @@ class ApiService {
   String? _slug;
   String? _campusId;
 
+  /// Called when the server rejects the signed-in session (HTTP 401 on an
+  /// authenticated request), for example after the password was changed on
+  /// another device. The app clears the session and shows the sign-in screen.
+  void Function()? onSessionExpired;
+
+  static const sessionEndedMessage =
+      'Your session has ended. Please sign in again.';
+
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _token = prefs.getString('eduflow_token');
@@ -63,7 +71,7 @@ class ApiService {
 
   Future<dynamic> get(String path, {Map<String, dynamic>? queryParams}) async {
     final res = await http.get(_buildUri(path, queryParams), headers: _headers);
-    return _handleResponse(res);
+    return _handleResponse(res, path);
   }
 
   Future<dynamic> post(String path, [dynamic body]) async {
@@ -72,7 +80,7 @@ class ApiService {
       headers: _headers,
       body: body != null ? jsonEncode(body) : null,
     );
-    return _handleResponse(res);
+    return _handleResponse(res, path);
   }
 
   Future<dynamic> put(String path, [dynamic body]) async {
@@ -81,15 +89,24 @@ class ApiService {
       headers: _headers,
       body: body != null ? jsonEncode(body) : null,
     );
-    return _handleResponse(res);
+    return _handleResponse(res, path);
   }
 
   Future<dynamic> delete(String path) async {
     final res = await http.delete(_buildUri(path), headers: _headers);
-    return _handleResponse(res);
+    return _handleResponse(res, path);
   }
 
-  dynamic _handleResponse(http.Response res) {
+  dynamic _handleResponse(http.Response res, String path) {
+    final isPublic = path.endsWith('/auth/login') ||
+        path.endsWith('/auth/register-school');
+    if (res.statusCode == 401 &&
+        !isPublic &&
+        _token != null &&
+        _token!.isNotEmpty) {
+      onSessionExpired?.call();
+      throw ApiException(sessionEndedMessage, 401);
+    }
     if (res.statusCode >= 200 && res.statusCode < 300) {
       if (res.body.isEmpty) return null;
       return jsonDecode(utf8.decode(res.bodyBytes));
