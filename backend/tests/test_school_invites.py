@@ -83,9 +83,17 @@ async def _body(**over):
 
 
 def _token(sent):
-    links = [c["context"]["login_url"] for c in sent if "/api/invite/" in str(c["context"].get("login_url"))]
+    links = [c["context"]["login_url"] for c in sent if "/api/invite#" in str(c["context"].get("login_url"))]
     assert len(links) >= 1
-    return links[-1].rsplit("/", 1)[1]
+    return links[-1].rsplit("#", 1)[1]
+
+
+async def _acc(ac, token, password):
+    return await ac.post("/api/invite/accept", json={"token": token, "password": password})
+
+
+async def _chk(ac, token):
+    return await ac.post("/api/invite/check", json={"token": token})
 
 
 async def _login(ac, email, slug, password):
@@ -117,7 +125,7 @@ async def test_create_then_owner_sets_own_password(sent, monkeypatch):
         out = r.json()
         assert out["slug"] == "audit-test" and out["owner_password_set"] is False and out["invite_email_sent"] is True
         token = _token(sent)
-        assert len(sent) == 1 and sent[0]["template_key"] == "welcome_email"
+        assert len(sent) == 1 and sent[0]["template_key"] == "school_owner_invite"
         assert sent[0]["to"] == "owner@audit-test.example.com"
         # the token is only in the email: not in the API response, the database or the activity log
         assert token not in r.text
@@ -132,17 +140,19 @@ async def test_create_then_owner_sets_own_password(sent, monkeypatch):
         # before accepting, nobody can sign in as the owner, with any password
         for pw in ("", PASS, NEW_PASS, "!pending-invite"):
             assert (await _login(ac, "owner@audit-test.example.com", "audit-test", pw)).status_code in (400, 401, 422)
-        page = await ac.get(f"/api/invite/{token}")
-        assert page.status_code == 200 and "Audit Test School" in page.text
+        page = await ac.get("/api/invite")
+        assert page.status_code == 200 and token not in page.text and "Audit Test School" not in page.text
+        chk = await _chk(ac, token)
+        assert chk.status_code == 200 and chk.json() == {"school": "Audit Test School", "email": "owner@audit-test.example.com"}
         assert page.headers["cache-control"] == "no-store" and page.headers["referrer-policy"] == "no-referrer"
-        ok = await ac.post(f"/api/invite/{token}/accept", json={"password": NEW_PASS})
+        ok = await _acc(ac, token, NEW_PASS)
         assert ok.status_code == 200 and ok.json()["login_url"] == f"{settings.tenant_url('audit-test')}/login"
         assert NEW_PASS not in ok.text
         login = await _login(ac, "owner@audit-test.example.com", "audit-test", NEW_PASS)
         assert login.status_code == 200 and "access_token" in login.json()
         # single use
-        assert (await ac.post(f"/api/invite/{token}/accept", json={"password": "another-secret-22"})).status_code == 400
-        assert (await ac.get(f"/api/invite/{token}")).status_code == 404
+        assert (await _acc(ac, token, "another-secret-22")).status_code == 400
+        assert (await _chk(ac, token)).status_code == 400
         assert (await _login(ac, "owner@audit-test.example.com", "audit-test", "another-secret-22")).status_code != 200
 
 
@@ -153,18 +163,20 @@ async def test_bad_expired_and_short_password(sent, monkeypatch):
         sent.clear()
         assert (await ac.post("/api/platform/organizations", json=await _body(), headers=_h(admin))).status_code == 201
         token = _token(sent)
-        for bad in ("x" * 43, "short", "A" * 200):
-            assert (await ac.post(f"/api/invite/{bad}/accept", json={"password": NEW_PASS})).status_code == 400
-            assert (await ac.get(f"/api/invite/{bad}")).status_code == 404
+        assert (await _acc(ac, "x" * 43, NEW_PASS)).status_code == 400
+        assert (await _chk(ac, "x" * 43)).status_code == 400
+        for bad in ("short", "A" * 200):
+            assert (await _acc(ac, bad, NEW_PASS)).status_code == 422
+            assert (await _chk(ac, bad)).status_code == 422
         # a too-short password is refused without using up the link
-        assert (await ac.post(f"/api/invite/{token}/accept", json={"password": "short"})).status_code == 422
-        assert (await ac.get(f"/api/invite/{token}")).status_code == 200
+        assert (await _acc(ac, token, "short")).status_code == 422
+        assert (await _chk(ac, token)).status_code == 200
         # expired
         async with AsyncSessionLocal() as s:
             await s.execute(update(SchoolInvite).values(expires_at=datetime.now(timezone.utc) - timedelta(minutes=1)))
             await s.commit()
-        assert (await ac.post(f"/api/invite/{token}/accept", json={"password": NEW_PASS})).status_code == 400
-        assert (await ac.get(f"/api/invite/{token}")).status_code == 404
+        assert (await _acc(ac, token, NEW_PASS)).status_code == 400
+        assert (await _chk(ac, token)).status_code == 400
         assert (await _login(ac, "owner@audit-test.example.com", "audit-test", NEW_PASS)).status_code != 200
 
 
@@ -180,8 +192,8 @@ async def test_new_invite_replaces_old_and_cannot_hijack_used_account(sent, monk
         assert rs.status_code == 200 and rs.json()["invite_email_sent"] is True
         second = _token(sent)
         assert second != first
-        assert (await ac.post(f"/api/invite/{first}/accept", json={"password": NEW_PASS})).status_code == 400
-        assert (await ac.post(f"/api/invite/{second}/accept", json={"password": NEW_PASS})).status_code == 200
+        assert (await _acc(ac, first, NEW_PASS)).status_code == 400
+        assert (await _acc(ac, second, NEW_PASS)).status_code == 200
         # once the owner has a password, an invite can never be issued again
         again = await ac.post(f"/api/platform/organizations/{oid}/invite", json={"invite_valid_hours": 24}, headers=_h(admin))
         assert again.status_code == 409
@@ -225,7 +237,7 @@ async def test_failed_send_is_reported_and_suspended_school_link_dies(sent, monk
         oid, token = r.json()["id"], _token(sent)
         s_ = await ac.post(f"/api/platform/organizations/{oid}/suspend", headers=_h(admin))
         assert s_.status_code == 200
-        assert (await ac.post(f"/api/invite/{token}/accept", json={"password": NEW_PASS})).status_code == 400
+        assert (await _acc(ac, token, NEW_PASS)).status_code == 400
         # mail service failure: the school still exists and the response says the email did not go
         async def boom(self, *a, **k):
             raise RuntimeError("mail down")
@@ -254,3 +266,17 @@ async def test_existing_database_gets_the_new_table_without_touching_data(sent, 
     async with AsyncSessionLocal() as s:
         assert (await s.execute(select(Organization.slug))).scalars().all() == ["oldschool"]
         assert (await s.execute(select(User.email))).scalars().all() == ["old@old.example.com"]
+
+
+@pytest.mark.asyncio
+async def test_missing_invite_template_fails_closed(sent, monkeypatch):
+    """No silent fallback to another template: the school is created, the response and the log say the email did not go."""
+    async with _client() as ac:
+        admin = await _admin(ac, monkeypatch)
+        sent.clear()
+        monkeypatch.setattr(email_module.email_service, "templates", {})
+        r = await ac.post("/api/platform/organizations", json=await _body(), headers=_h(admin))
+        assert r.status_code == 201 and r.json()["invite_email_sent"] is False
+        assert sent == []
+        async with AsyncSessionLocal() as s:
+            assert "platform.owner_invite_failed" in (await s.execute(select(ActivityLog.action))).scalars().all()
