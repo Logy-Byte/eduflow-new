@@ -57,10 +57,12 @@ Future<Map<String, dynamic>?> showRoomForm(BuildContext context) {
                   decoration: const InputDecoration(labelText: 'Room number or name *'),
                   validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a room number' : null,
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: building,
                   decoration: const InputDecoration(labelText: 'Building (optional)'),
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: capacity,
                   keyboardType: TextInputType.number,
@@ -70,6 +72,7 @@ Future<Map<String, dynamic>?> showRoomForm(BuildContext context) {
                     return (n == null || n < 1 || n > 5000) ? 'Enter 1 to 5000' : null;
                   },
                 ),
+                const SizedBox(height: 14),
                 DropdownButtonFormField<String>(
                   value: type,
                   isExpanded: true,

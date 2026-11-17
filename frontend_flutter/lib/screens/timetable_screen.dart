@@ -133,26 +133,40 @@ class _TimetableScreenState extends State<TimetableScreen> {
   @override
   Widget build(BuildContext context) {
     final canManage = context.watch<AuthProvider>().hasPermission('timetable.manage');
+    final isMobile = MediaQuery.of(context).size.width < 600;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Academic & Batch Timetable', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Timetable', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
           if (canManage && _selectedClassId != null)
-            TextButton.icon(
-              icon: Icon(Icons.add, color: Theme.of(context).colorScheme.primary),
-              label: Text('Add session', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold)),
-              onPressed: _addSlot,
-            ),
-          TextButton.icon(
-            icon: Icon(Icons.analytics_outlined, color: Theme.of(context).colorScheme.primary),
-            label: Text('Faculty Workload & Conflicts', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold)),
-            onPressed: _showWorkloadDialog,
-          ),
-          const SizedBox(width: 16),
+            isMobile
+                ? IconButton(
+                    icon: Icon(Icons.add, color: Theme.of(context).colorScheme.primary),
+                    tooltip: 'Add session',
+                    onPressed: _addSlot,
+                  )
+                : TextButton.icon(
+                    icon: Icon(Icons.add, color: Theme.of(context).colorScheme.primary),
+                    label: Text('Add session', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold)),
+                    onPressed: _addSlot,
+                  ),
+          isMobile
+              ? IconButton(
+                  icon: Icon(Icons.analytics_outlined, color: Theme.of(context).colorScheme.primary),
+                  tooltip: 'Faculty Workload & Conflicts',
+                  onPressed: _showWorkloadDialog,
+                )
+              : TextButton.icon(
+                  icon: Icon(Icons.analytics_outlined, color: Theme.of(context).colorScheme.primary),
+                  label: Text('Faculty Workload & Conflicts', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold)),
+                  onPressed: _showWorkloadDialog,
+                ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(isMobile ? 16 : 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -200,51 +214,104 @@ class _TimetableScreenState extends State<TimetableScreen> {
             ],
 
             // Controls: Class selector & Day tabs
-            Row(
-              children: [
-                DropdownButton<int?>(
-                  value: _selectedClassId,
-                  hint: const Text('Select Class / Batch'),
-                  items: [
-                    const DropdownMenuItem<int?>(value: null, child: Text('All Classes & Batches', style: TextStyle(fontWeight: FontWeight.bold))),
-                    ..._classes.map((c) {
-                      final shiftTag = c['shift_name'] != null ? ' [${c['shift_name']}]' : '';
-                      return DropdownMenuItem<int?>(
-                        value: c['id'],
-                        child: Text('${c['name']} - ${c['section']}$shiftTag', style: const TextStyle(fontWeight: FontWeight.bold)),
-                      );
-                    }),
-                  ],
-                  onChanged: (id) {
-                    setState(() => _selectedClassId = id);
-                    _loadSlots();
-                  },
-                ),
-                const SizedBox(width: 24),
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: List.generate(_days.length, (idx) {
-                        final isSel = _selectedDay == idx;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(_days[idx]),
-                            selected: isSel,
-                            selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                            onSelected: (_) {
-                              setState(() => _selectedDay = idx);
-                              _loadSlots();
-                            },
-                          ),
+            if (isMobile) ...[
+              DropdownButtonHideUnderline(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).cardColor,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: DropdownButton<int?>(
+                    isExpanded: true,
+                    value: _selectedClassId,
+                    hint: const Text('Select Class / Batch'),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('All Classes & Batches', style: TextStyle(fontWeight: FontWeight.bold))),
+                      ..._classes.map((c) {
+                        final shiftTag = c['shift_name'] != null ? ' [${c['shift_name']}]' : '';
+                        return DropdownMenuItem<int?>(
+                          value: c['id'],
+                          child: Text('${c['name']} - ${c['section']}$shiftTag', style: const TextStyle(fontWeight: FontWeight.bold)),
                         );
                       }),
-                    ),
+                    ],
+                    onChanged: (id) {
+                      setState(() => _selectedClassId = id);
+                      _loadSlots();
+                    },
                   ),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: List.generate(_days.length, (idx) {
+                    final isSel = _selectedDay == idx;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(_days[idx]),
+                        selected: isSel,
+                        selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                        onSelected: (_) {
+                          setState(() => _selectedDay = idx);
+                          _loadSlots();
+                        },
+                      ),
+                    );
+                  }),
+                ),
+              ),
+            ] else ...[
+              Row(
+                children: [
+                  DropdownButton<int?>(
+                    value: _selectedClassId,
+                    hint: const Text('Select Class / Batch'),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('All Classes & Batches', style: TextStyle(fontWeight: FontWeight.bold))),
+                      ..._classes.map((c) {
+                        final shiftTag = c['shift_name'] != null ? ' [${c['shift_name']}]' : '';
+                        return DropdownMenuItem<int?>(
+                          value: c['id'],
+                          child: Text('${c['name']} - ${c['section']}$shiftTag', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        );
+                      }),
+                    ],
+                    onChanged: (id) {
+                      setState(() => _selectedClassId = id);
+                      _loadSlots();
+                    },
+                  ),
+                  const SizedBox(width: 24),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: List.generate(_days.length, (idx) {
+                          final isSel = _selectedDay == idx;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(_days[idx]),
+                              selected: isSel,
+                              selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                              onSelected: (_) {
+                                setState(() => _selectedDay = idx);
+                                _loadSlots();
+                              },
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 20),
 
             // Slots list / grid
@@ -384,76 +451,107 @@ class _WorkloadDialogState extends State<_WorkloadDialog> {
       title: Row(
         children: [
           Icon(Icons.speed, color: Theme.of(context).colorScheme.primary),
-          SizedBox(width: 10),
-          Text('Faculty Workload & Collision Monitor', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'Faculty Workload & Conflicts',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
-      content: SizedBox(
-        width: 750,
-        height: 450,
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 750,
+          maxHeight: MediaQuery.of(context).size.height * 0.7,
+        ),
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const SizedBox(
+                height: 140,
+                child: Center(child: CircularProgressIndicator()),
+              )
             : _workload.isEmpty
-                ? const Center(child: Text('No faculty workload assigned yet.'))
-                : SingleChildScrollView(
-                    child: DataTable(
-                      headingRowColor: WidgetStateProperty.all(Colors.grey.shade100),
-                      columns: const [
-                        DataColumn(label: Text('Lecturer / Faculty', style: TextStyle(fontWeight: FontWeight.bold))),
-                        DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.bold))),
-                        DataColumn(label: Text('Weekly Lectures', style: TextStyle(fontWeight: FontWeight.bold))),
-                        DataColumn(label: Text('Hours / Limit', style: TextStyle(fontWeight: FontWeight.bold))),
-                        DataColumn(label: Text('Utilization', style: TextStyle(fontWeight: FontWeight.bold))),
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.assignment_turned_in_outlined, size: 48, color: Colors.grey.shade400),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No faculty workload assigned yet.',
+                          style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                          textAlign: TextAlign.center,
+                        ),
                       ],
-                      rows: _workload.map((w) {
-                        final isOver = w['is_overloaded'] == true;
-                        final util = w['utilization_pct'] ?? 0.0;
-                        return DataRow(
-                          cells: [
-                            DataCell(Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(w['full_name'] ?? 'Faculty', style: const TextStyle(fontWeight: FontWeight.bold)),
-                                Text(w['department'] ?? 'General', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-                              ],
-                            )),
-                            DataCell(Text(
-                              w['employment_type'] == 'visiting_lecturer' ? 'Visiting / Hourly' : 'Permanent',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: w['employment_type'] == 'visiting_lecturer' ? Colors.orange.shade800 : Colors.indigo.shade800,
-                              ),
-                            )),
-                            DataCell(Text('${w['lectures_per_week']} sessions', style: const TextStyle(fontWeight: FontWeight.bold))),
-                            DataCell(Text('${w['weekly_hours_scheduled']} / ${w['max_weekly_hours']} hrs')),
-                            DataCell(Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: isOver ? Colors.red.shade100 : Colors.green.shade100,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    '$util%',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                      color: isOver ? Colors.red.shade800 : Colors.green.shade800,
-                                    ),
-                                  ),
-                                ),
-                                if (isOver) ...[
-                                  const SizedBox(width: 4),
-                                  const Icon(Icons.warning_amber_rounded, color: Colors.red, size: 16),
-                                ],
-                              ],
-                            )),
+                    ),
+                  )
+                : Scrollbar(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.vertical,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: DataTable(
+                          headingRowColor: WidgetStateProperty.all(Colors.grey.shade100),
+                          columns: const [
+                            DataColumn(label: Text('Lecturer / Faculty', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('Weekly Lectures', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('Hours / Limit', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('Utilization', style: TextStyle(fontWeight: FontWeight.bold))),
                           ],
-                        );
-                      }).toList(),
+                          rows: _workload.map((w) {
+                            final isOver = w['is_overloaded'] == true;
+                            final util = w['utilization_pct'] ?? 0.0;
+                            return DataRow(
+                              cells: [
+                                DataCell(Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(w['full_name'] ?? 'Faculty', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                    Text(w['department'] ?? 'General', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                                  ],
+                                )),
+                                DataCell(Text(
+                                  w['employment_type'] == 'visiting_lecturer' ? 'Visiting / Hourly' : 'Permanent',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: w['employment_type'] == 'visiting_lecturer' ? Colors.orange.shade800 : Colors.indigo.shade800,
+                                  ),
+                                )),
+                                DataCell(Text('${w['lectures_per_week']} sessions', style: const TextStyle(fontWeight: FontWeight.bold))),
+                                DataCell(Text('${w['weekly_hours_scheduled']} / ${w['max_weekly_hours']} hrs')),
+                                DataCell(Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: isOver ? Colors.red.shade100 : Colors.green.shade100,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        '$util%',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                          color: isOver ? Colors.red.shade800 : Colors.green.shade800,
+                                        ),
+                                      ),
+                                    ),
+                                    if (isOver) ...[
+                                      const SizedBox(width: 4),
+                                      const Icon(Icons.warning_amber_rounded, color: Colors.red, size: 16),
+                                    ],
+                                  ],
+                                )),
+                              ],
+                            );
+                          }).toList(),
+                        ),
+                      ),
                     ),
                   ),
       ),

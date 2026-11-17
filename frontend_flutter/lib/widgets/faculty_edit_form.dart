@@ -76,21 +76,26 @@ class _FacultyEditFormState extends State<_FacultyEditForm> {
                       ? 'Enter the full name'
                       : null,
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _phone,
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(labelText: 'Phone')),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _designation,
                     decoration: const InputDecoration(labelText: 'Designation')),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _code,
                     decoration:
                         const InputDecoration(labelText: 'Employee code')),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _qualification,
                     decoration:
                         const InputDecoration(labelText: 'Qualification')),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _specialization,
                     decoration:

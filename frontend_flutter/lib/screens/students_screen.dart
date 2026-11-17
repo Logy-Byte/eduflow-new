@@ -55,6 +55,8 @@ class _StudentsScreenState extends State<StudentsScreen> {
     final phoneCtrl = TextEditingController();
     final parentCtrl = TextEditingController();
     int? classId = _classes.isNotEmpty ? _classes.first['id'] : null;
+    String? dialogError;
+    bool isSaving = false;
 
     showDialog(
       context: context,
@@ -69,6 +71,33 @@ class _StudentsScreenState extends State<StudentsScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (dialogError != null) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.errorContainer,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.error_outline, size: 20, color: Theme.of(context).colorScheme.error),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  dialogError!,
+                                  style: TextStyle(
+                                    color: Theme.of(context).colorScheme.onErrorContainer,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       TextField(
                         controller: nameCtrl,
                         decoration: const InputDecoration(labelText: 'Student Full Name *'),
@@ -90,11 +119,12 @@ class _StudentsScreenState extends State<StudentsScreen> {
                       const SizedBox(height: 12),
                       DropdownButtonFormField<int>(
                         value: classId,
+                        isExpanded: true,
                         decoration: const InputDecoration(labelText: 'Class & Section *'),
                         items: _classes.map((c) {
                           return DropdownMenuItem<int>(
                             value: c['id'],
-                            child: Text('${c['name']} - ${c['section']}'),
+                            child: Text('${c['name']} - ${c['section']}', overflow: TextOverflow.ellipsis),
                           );
                         }).toList(),
                         onChanged: (val) => setDialogState(() => classId = val),
@@ -119,22 +149,25 @@ class _StudentsScreenState extends State<StudentsScreen> {
                 ),
               ),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                TextButton(
+                  onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
                 FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
-                  onPressed: () async {
-                    if (nameCtrl.text.isEmpty || emailCtrl.text.isEmpty || classId == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please fill mandatory fields.')),
-                      );
+                  onPressed: isSaving ? null : () async {
+                    if (nameCtrl.text.trim().isEmpty || emailCtrl.text.trim().isEmpty || classId == null) {
+                      setDialogState(() => dialogError = 'Please fill mandatory fields.');
                       return;
                     }
                     if (passCtrl.text.length < 8) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Use a first password of at least 8 characters.')),
-                      );
+                      setDialogState(() => dialogError = 'Use a first password of at least 8 characters.');
                       return;
                     }
+                    setDialogState(() {
+                      isSaving = true;
+                      dialogError = null;
+                    });
                     try {
                       await ApiService().post('/students', {
                         'password': passCtrl.text,
@@ -145,13 +178,27 @@ class _StudentsScreenState extends State<StudentsScreen> {
                         'phone': phoneCtrl.text.trim(),
                         'parent_name': parentCtrl.text.trim(),
                       });
-                      Navigator.pop(ctx);
+                      if (ctx.mounted) Navigator.pop(ctx);
                       _loadData();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Student admitted successfully!'), backgroundColor: Colors.green),
+                        );
+                      }
                     } catch (e) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+                      setDialogState(() {
+                        isSaving = false;
+                        dialogError = friendlyError(e);
+                      });
                     }
                   },
-                  child: const Text('Admit Student'),
+                  child: isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Admit Student'),
                 ),
               ],
             );

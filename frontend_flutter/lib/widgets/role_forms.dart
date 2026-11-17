@@ -26,6 +26,7 @@ Future<Map<String, dynamic>?> showRoleDialog(BuildContext context,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextField(controller: name, decoration: const InputDecoration(labelText: 'Role name')),
+                const SizedBox(height: 14),
                 TextField(controller: desc, decoration: const InputDecoration(labelText: 'Description')),
                 if (editing)
                   Padding(

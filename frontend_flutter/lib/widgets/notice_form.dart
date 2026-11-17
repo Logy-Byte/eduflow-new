@@ -56,6 +56,7 @@ class _NoticeFormState extends State<_NoticeForm> {
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
               ),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _content,
                 maxLines: 4,
@@ -65,6 +66,7 @@ class _NoticeFormState extends State<_NoticeForm> {
                     ? 'Enter the message'
                     : null,
               ),
+              const SizedBox(height: 14),
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 value: _priority,
@@ -78,6 +80,7 @@ class _NoticeFormState extends State<_NoticeForm> {
                 ],
                 onChanged: (v) => setState(() => _priority = v ?? 'normal'),
               ),
+              const SizedBox(height: 14),
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 value: _audience,

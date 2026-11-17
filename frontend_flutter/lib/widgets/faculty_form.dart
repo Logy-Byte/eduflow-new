@@ -56,6 +56,7 @@ class _FacultyFormState extends State<_FacultyForm> {
                       ? 'Enter the full name'
                       : null,
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _email,
                   keyboardType: TextInputType.emailAddress,
@@ -66,6 +67,7 @@ class _FacultyFormState extends State<_FacultyForm> {
                     return ok ? null : 'Enter a valid email';
                   },
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _password,
                   obscureText: _hide,
@@ -83,19 +85,23 @@ class _FacultyFormState extends State<_FacultyForm> {
                       ? 'Use at least 8 characters'
                       : null,
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _phone,
                     keyboardType: TextInputType.phone,
                     decoration:
                         const InputDecoration(labelText: 'Phone')),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _code,
                     decoration: const InputDecoration(
                         labelText: 'Employee code')),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _qualification,
                     decoration: const InputDecoration(
                         labelText: 'Qualification')),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _designation,
                     decoration: const InputDecoration(

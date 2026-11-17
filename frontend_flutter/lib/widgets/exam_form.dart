@@ -84,6 +84,7 @@ class _ExamFormState extends State<ExamForm> {
                 decoration: const InputDecoration(labelText: 'Exam name'),
                 validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
               ),
+              const SizedBox(height: 14),
               DropdownButtonFormField<String>(
                 value: _type,
                 isExpanded: true,
@@ -91,7 +92,9 @@ class _ExamFormState extends State<ExamForm> {
                 items: [for (final t in examTypes) DropdownMenuItem(value: t, child: Text(examTypeLabel(t)))],
                 onChanged: (v) => setState(() => _type = v ?? _type),
               ),
+              const SizedBox(height: 14),
               _dateField(_start, 'Start date', (v) => _parseExamDate(v) == null ? 'Use YYYY-MM-DD' : null),
+              const SizedBox(height: 14),
               _dateField(_end, 'End date', (v) {
                 final e = _parseExamDate(v);
                 if (e == null) return 'Use YYYY-MM-DD';

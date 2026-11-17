@@ -73,12 +73,14 @@ class _InvoiceFormState extends State<_InvoiceForm> {
                   onChanged: (v) => setState(() => _studentId = v),
                   validator: (v) => v == null ? 'Choose a student' : null,
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _title,
                   decoration: const InputDecoration(labelText: 'Fee title *'),
                   validator: (v) =>
                       (v ?? '').trim().isEmpty ? 'Enter a title' : null,
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _amount,
                   keyboardType:
@@ -91,6 +93,7 @@ class _InvoiceFormState extends State<_InvoiceForm> {
                         : null;
                   },
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _due,
                   readOnly: true,

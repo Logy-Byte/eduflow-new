@@ -93,7 +93,9 @@ class _AcademicYearFormState extends State<AcademicYearForm> {
                 decoration: const InputDecoration(labelText: 'Name'),
                 validator: (v) => _requiredText(v, 'Enter a name'),
               ),
+              const SizedBox(height: 14),
               _dateField(_start, 'Start date', (v) => _parseDate(v) == null ? 'Use YYYY-MM-DD' : null),
+              const SizedBox(height: 14),
               _dateField(_end, 'End date', (v) {
                 final e = _parseDate(v);
                 if (e == null) return 'Use YYYY-MM-DD';
@@ -101,6 +103,7 @@ class _AcademicYearFormState extends State<AcademicYearForm> {
                 if (s != null && e.isBefore(s)) return 'End must not be before start';
                 return null;
               }),
+              const SizedBox(height: 14),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Current year'),
@@ -183,7 +186,9 @@ class _ShiftFormState extends State<ShiftForm> {
                 decoration: const InputDecoration(labelText: 'Name'),
                 validator: (v) => _requiredText(v, 'Enter a name'),
               ),
+              const SizedBox(height: 14),
               TextFormField(controller: _code, decoration: const InputDecoration(labelText: 'Code (optional)')),
+              const SizedBox(height: 14),
               DropdownButtonFormField<String>(
                 value: _type,
                 isExpanded: true,
@@ -191,12 +196,14 @@ class _ShiftFormState extends State<ShiftForm> {
                 items: [for (final t in shiftTypes) DropdownMenuItem(value: t, child: Text(shiftTypeLabel(t)))],
                 onChanged: (v) => setState(() => _type = v ?? _type),
               ),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _start,
                 keyboardType: TextInputType.datetime,
                 decoration: const InputDecoration(labelText: 'Start time', hintText: 'HH:MM (24-hour)'),
                 validator: (v) => parseClock(v) == null ? 'Use HH:MM, 24-hour' : null,
               ),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _end,
                 keyboardType: TextInputType.datetime,

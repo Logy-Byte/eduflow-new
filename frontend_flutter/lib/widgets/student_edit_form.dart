@@ -72,28 +72,34 @@ class _StudentEditFormState extends State<_StudentEditForm> {
                       ? 'Enter the full name'
                       : null,
                 ),
+                const SizedBox(height: 14),
                 DropdownButtonFormField<int>(
                   value: _classId,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Class'),
                   items: widget.classes
                       .map((c) => DropdownMenuItem<int>(
                           value: c['id'] as int,
-                          child: Text('${c['name']} - ${c['section']}')))
+                          child: Text('${c['name']} - ${c['section']}', overflow: TextOverflow.ellipsis)))
                       .toList(),
                   onChanged: (v) => setState(() => _classId = v),
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _roll,
                     decoration:
                         const InputDecoration(labelText: 'Roll number')),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _phone,
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(labelText: 'Phone')),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _parent,
                     decoration:
                         const InputDecoration(labelText: 'Parent name')),
+                const SizedBox(height: 14),
                 TextFormField(
                     controller: _parentPhone,
                     keyboardType: TextInputType.phone,

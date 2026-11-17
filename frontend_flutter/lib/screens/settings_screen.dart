@@ -169,7 +169,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
       for (final y in _years)
         Card(
           child: ListTile(
-            title: Text('${y['name']}${y['is_current'] == true ? '  (current)' : ''}'),
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    y['name'] ?? '',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (y['is_current'] == true) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'current',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
             subtitle: Text('${y['start_date']} to ${y['end_date']}'),
             trailing: _rowMenu(canYears, () => _saveYear(existing: Map<String, dynamic>.from(y)),
                 () => _deleteYear(Map<String, dynamic>.from(y)), 'Delete'),
@@ -196,11 +225,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Card(
           child: ListTile(
             leading: const Icon(Icons.apartment_outlined),
-            title: Text(c.name),
-            subtitle: Text([
-              if (c.isMain) 'Main campus',
-              if ((c.code ?? '').isNotEmpty) 'Code ${c.code}',
-            ].join(' - ')),
+            title: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    c.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (c.isMain) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'Main',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            subtitle: (c.code ?? '').isNotEmpty ? Text('Code: ${c.code}') : null,
           ),
         ),
       const SizedBox(height: 24),
@@ -238,15 +292,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final org = auth.org;
+    final isMobile = MediaQuery.of(context).size.width < 600;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Institution Settings & Access Governance', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Institution Settings', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(isMobile ? 16 : 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -255,43 +310,87 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // School Profile Card
                   Card(
                     child: Padding(
-                      padding: const EdgeInsets.all(20),
+                      padding: EdgeInsets.all(isMobile ? 16 : 20),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text('Institution Profile', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
-                          _infoRow('School Name', org?.name ?? '-'),
-                          _infoRow('Subdomain Slug', '${org?.slug}.${AppConstants.baseDomain}'),
-                          Row(
-                            children: [
-                              Expanded(child: _infoRow('Affiliation Board', (org?.boardAffiliation ?? '').isEmpty ? 'Not set' : org!.boardAffiliation!)),
-                              if (auth.hasPermission('settings.manage'))
-                                TextButton(onPressed: () => _editBoard(auth), child: const Text('Edit')),
-                            ],
+                          _infoRow(
+                            label: 'School Name',
+                            value: org?.name ?? '-',
                           ),
-                          _infoRow('Institution Type', (org?.institutionType ?? 'k12_school').toUpperCase()),
-                          Row(
-                            children: [
-                              Expanded(child: _infoRow('Active Subscription', '${org?.planName} (${org?.subscriptionStatus.toUpperCase()})')),
-                              TextButton(
-                                onPressed: () async {
-                                  try {
-                                    final res = await ApiService().get('/plans');
-                                    if (!mounted) return;
-                                    await showPlansDialog(context,
-                                        plans: res is List ? res : const [], currentPlanName: org?.planName);
-                                  } catch (e) {
-                                    if (!mounted) return;
-                                    ScaffoldMessenger.of(context)
-                                        .showSnackBar(SnackBar(content: Text(friendlyError(e))));
-                                  }
-                                },
-                                child: const Text('View plans'),
+                          const Divider(height: 14),
+                          _infoRow(
+                            label: 'Subdomain Slug',
+                            value: '${org?.slug ?? ''}.${AppConstants.baseDomain}',
+                          ),
+                          const Divider(height: 14),
+                          _infoRow(
+                            label: 'Affiliation Board',
+                            value: (org?.boardAffiliation ?? '').isEmpty ? 'Not set' : org!.boardAffiliation!,
+                            action: auth.hasPermission('settings.manage')
+                                ? TextButton(
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    onPressed: () => _editBoard(auth),
+                                    child: const Text('Edit', style: TextStyle(fontSize: 12)),
+                                  )
+                                : null,
+                          ),
+                          const Divider(height: 14),
+                          _infoRow(
+                            label: 'Institution Type',
+                            value: (org?.institutionType ?? 'k12_school').toUpperCase(),
+                          ),
+                          const Divider(height: 14),
+                          _infoRow(
+                            label: 'Active Subscription',
+                            value: org?.planName ?? 'Starter',
+                            badge: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(4),
                               ),
-                            ],
+                              child: Text(
+                                (org?.subscriptionStatus ?? 'trial').toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                              ),
+                            ),
+                            action: TextButton(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () async {
+                                try {
+                                  final res = await ApiService().get('/plans');
+                                  if (!mounted) return;
+                                  await showPlansDialog(context,
+                                      plans: res is List ? res : const [], currentPlanName: org?.planName);
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context)
+                                      .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+                                }
+                              },
+                              child: const Text('View plans', style: TextStyle(fontSize: 12)),
+                            ),
                           ),
-                          _infoRow('Currency & Timezone', '${org?.currency} (${org?.timezone})'),
+                          const Divider(height: 14),
+                          _infoRow(
+                            label: 'Currency & Timezone',
+                            value: '${org?.currency ?? 'INR'} (${org?.timezone ?? 'Asia/Kolkata'})',
+                          ),
                         ],
                       ),
                     ),
@@ -351,15 +450,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _infoRow(String label, String value) {
+  Widget _infoRow({
+    required String label,
+    required String value,
+    Widget? badge,
+    Widget? action,
+  }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-        ],
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth > 160 ? constraints.maxWidth - 120 : constraints.maxWidth * 0.6,
+                        ),
+                        child: Text(
+                          value,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (badge != null) badge,
+                      if (action != null) action,
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

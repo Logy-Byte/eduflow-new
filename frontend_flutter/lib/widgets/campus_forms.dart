@@ -59,8 +59,11 @@ Future<Map<String, dynamic>?> showCampusForm(BuildContext context) {
                 decoration: const InputDecoration(labelText: 'Campus name *'),
                 validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a name' : null,
               ),
+              const SizedBox(height: 14),
               TextFormField(controller: code, decoration: const InputDecoration(labelText: 'Code (optional)')),
+              const SizedBox(height: 14),
               TextFormField(controller: address, decoration: const InputDecoration(labelText: 'Address (optional)')),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: phone,
                 keyboardType: TextInputType.phone,

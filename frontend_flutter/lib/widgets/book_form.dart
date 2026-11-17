@@ -60,19 +60,23 @@ class _BookFormState extends State<_BookForm> {
                 decoration: const InputDecoration(labelText: 'Title'),
                 validator: (v) => _required(v, 'Enter a title'),
               ),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _author,
                 decoration: const InputDecoration(labelText: 'Author'),
                 validator: (v) => _required(v, 'Enter an author'),
               ),
+              const SizedBox(height: 14),
               TextFormField(
                   controller: _isbn,
                   decoration:
                       const InputDecoration(labelText: 'ISBN (optional)')),
+              const SizedBox(height: 14),
               TextFormField(
                   controller: _category,
                   decoration:
                       const InputDecoration(labelText: 'Category (optional)')),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _copies,
                 keyboardType: TextInputType.number,
@@ -84,6 +88,7 @@ class _BookFormState extends State<_BookForm> {
                       : null;
                 },
               ),
+              const SizedBox(height: 14),
               TextFormField(
                   controller: _rack,
                   decoration:

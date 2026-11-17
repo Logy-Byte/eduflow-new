@@ -97,6 +97,7 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
               ),
+              const SizedBox(height: 14),
               DropdownButtonFormField<int>(
                 value: _classId,
                 isExpanded: true,
@@ -115,6 +116,7 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                     _subjectId = null;
                 }),
               ),
+              const SizedBox(height: 14),
               DropdownButtonFormField<int>(
                 value: _subjectId,
                 isExpanded: true,
@@ -127,12 +129,14 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                 validator: (v) => v == null ? 'Choose a subject' : null,
                 onChanged: (v) => setState(() => _subjectId = v),
               ),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _desc,
                 maxLines: 3,
                 decoration:
                     const InputDecoration(labelText: 'Instructions (optional)'),
               ),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _marks,
                 keyboardType:
@@ -145,6 +149,7 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                       : null;
                 },
               ),
+              const SizedBox(height: 14),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Due date'),

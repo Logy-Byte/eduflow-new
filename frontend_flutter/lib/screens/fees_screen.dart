@@ -42,6 +42,8 @@ class _FeesScreenState extends State<FeesScreen> {
   void _showCollectPaymentDialog(dynamic inv) {
     final amountCtrl = TextEditingController(text: '${inv['total_amount'] - inv['paid_amount']}');
     String paymentMethod = 'upi';
+    String? dialogError;
+    bool isSaving = false;
 
     showDialog(
       context: context,
@@ -55,6 +57,33 @@ class _FeesScreenState extends State<FeesScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (dialogError != null) ...[
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.errorContainer,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.error_outline, size: 18, color: Theme.of(context).colorScheme.error),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                dialogError!,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.onErrorContainer,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     Text('Student: ${inv['student_name']} (Roll: ${inv['roll_number']})'),
                     const SizedBox(height: 12),
                     TextField(
@@ -65,6 +94,7 @@ class _FeesScreenState extends State<FeesScreen> {
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       value: paymentMethod,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Payment Mode'),
                       items: const [
                         DropdownMenuItem(value: 'upi', child: Text('UPI / QR Code')),
@@ -78,31 +108,31 @@ class _FeesScreenState extends State<FeesScreen> {
                 ),
               ),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                TextButton(onPressed: isSaving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
                 FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
-                  onPressed: () async {
+                  onPressed: isSaving ? null : () async {
                     final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
                     final due = (inv['total_amount'] as num) - (inv['paid_amount'] as num);
                     if (amt > due + 0.000001) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('The amount still due is ₹$due. Enter that or less.')),
-                      );
+                      setDialogState(() => dialogError = 'The amount still due is ₹$due. Enter that or less.');
                       return;
                     }
                     if (amt <= 0) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Enter an amount greater than zero.')),
-                      );
+                      setDialogState(() => dialogError = 'Enter an amount greater than zero.');
                       return;
                     }
+                    setDialogState(() {
+                      isSaving = true;
+                      dialogError = null;
+                    });
                     try {
                       await ApiService().post('/fees/payments', {
                         'invoice_id': inv['id'],
                         'amount': amt,
                         'payment_method': paymentMethod,
                       });
-                      Navigator.pop(ctx);
+                      if (ctx.mounted) Navigator.pop(ctx);
                       _loadFees();
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -110,10 +140,19 @@ class _FeesScreenState extends State<FeesScreen> {
                         );
                       }
                     } catch (e) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+                      setDialogState(() {
+                        isSaving = false;
+                        dialogError = friendlyError(e);
+                      });
                     }
                   },
-                  child: const Text('Record Payment'),
+                  child: isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Record Payment'),
                 ),
               ],
             );

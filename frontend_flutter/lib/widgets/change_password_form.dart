@@ -104,6 +104,7 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                 decoration:
                     const InputDecoration(labelText: 'Current password'),
               ),
+              const SizedBox(height: 16),
               TextField(
                 controller: _next,
                 obscureText: true,
@@ -111,6 +112,7 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                     labelText: 'New password',
                     helperText: 'At least 8 characters'),
               ),
+              const SizedBox(height: 16),
               TextField(
                 controller: _confirm,
                 obscureText: true,

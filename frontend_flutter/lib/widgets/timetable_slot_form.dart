@@ -65,6 +65,7 @@ class _SlotFormState extends State<_SlotForm> {
                   onChanged: (v) => setState(() => _subjectId = v),
                   validator: (v) => v == null ? 'Choose a subject' : null,
                 ),
+                const SizedBox(height: 14),
                 DropdownButtonFormField<int>(
                   value: _teacherId,
                   isExpanded: true,
@@ -77,6 +78,7 @@ class _SlotFormState extends State<_SlotForm> {
                       .toList(),
                   onChanged: (v) => setState(() => _teacherId = v),
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _period,
                   keyboardType: TextInputType.number,
@@ -89,6 +91,7 @@ class _SlotFormState extends State<_SlotForm> {
                         : null;
                   },
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _start,
                   decoration: const InputDecoration(
@@ -97,6 +100,7 @@ class _SlotFormState extends State<_SlotForm> {
                       ? null
                       : 'Use 24 hour time like 09:00',
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _end,
                   decoration: const InputDecoration(

@@ -59,6 +59,7 @@ Future<Map<String, dynamic>?> showFeeCategoryForm(BuildContext context) {
             decoration: const InputDecoration(labelText: 'Category name *'),
             validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a name' : null,
           ),
+          const SizedBox(height: 14),
           TextFormField(
             controller: desc,
             decoration: const InputDecoration(labelText: 'Description (optional)'),
@@ -114,6 +115,7 @@ Future<Map<String, dynamic>?> showFeeStructureForm(
                   onChanged: (v) => set(() => classId = v),
                   validator: (v) => v == null ? 'Choose a class' : null,
                 ),
+                const SizedBox(height: 14),
                 DropdownButtonFormField<int>(
                   value: catId,
                   isExpanded: true,
@@ -128,6 +130,7 @@ Future<Map<String, dynamic>?> showFeeStructureForm(
                   onChanged: (v) => set(() => catId = v),
                   validator: (v) => v == null ? 'Choose a category' : null,
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: amount,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -137,6 +140,7 @@ Future<Map<String, dynamic>?> showFeeStructureForm(
                     return (n == null || n <= 0) ? 'Enter an amount greater than zero' : null;
                   },
                 ),
+                const SizedBox(height: 14),
                 DropdownButtonFormField<String>(
                   value: frequency,
                   isExpanded: true,

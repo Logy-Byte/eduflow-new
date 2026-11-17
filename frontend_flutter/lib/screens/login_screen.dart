@@ -338,6 +338,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         const SizedBox(height: 14),
         DropdownButtonFormField<String>(
           value: _selectedInstitutionType,
+          isExpanded: true,
           decoration: InputDecoration(
             labelText: 'Institution Category',
             prefixIcon: const Icon(Icons.category_outlined, size: 20),
@@ -347,7 +348,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           items: _institutionTypes.map((type) {
             return DropdownMenuItem<String>(
               value: type['value'],
-              child: Text(type['label']!, style: const TextStyle(fontSize: 14)),
+              child: Text(
+                type['label']!,
+                style: const TextStyle(fontSize: 14),
+                overflow: TextOverflow.ellipsis,
+              ),
             );
           }).toList(),
           onChanged: (val) {

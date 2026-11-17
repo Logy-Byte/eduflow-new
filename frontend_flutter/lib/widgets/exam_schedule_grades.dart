@@ -149,6 +149,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                   }),
                   validator: (v) => v == null ? 'Choose a class' : null,
                 ),
+                const SizedBox(height: 14),
                 DropdownButtonFormField<int>(
                   value: _subjectId,
                   isExpanded: true,
@@ -160,6 +161,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                   onChanged: (v) => setState(() => _subjectId = v),
                   validator: (v) => v == null ? 'Choose a subject' : null,
                 ),
+                const SizedBox(height: 14),
                 FormField<DateTime>(
                   validator: (_) => _date == null ? 'Choose the exam date' : null,
                   builder: (state) => ListTile(
@@ -188,6 +190,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                     },
                   ),
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _start,
                   decoration: const InputDecoration(
@@ -196,6 +199,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                       ? null
                       : 'Use 24 hour time like 09:00',
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _end,
                   decoration: const InputDecoration(
@@ -210,6 +214,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                     return null;
                   },
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _max,
                   keyboardType:
@@ -220,6 +225,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                     return (n == null || n <= 0) ? 'Enter more than 0' : null;
                   },
                 ),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _pass,
                   keyboardType:

@@ -71,11 +71,13 @@ class _ClassFormState extends State<_ClassForm> {
                 decoration: const InputDecoration(labelText: 'Class name'),
                 validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a class name' : null,
               ),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _section,
                 decoration: const InputDecoration(labelText: 'Section'),
                 validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a section' : null,
               ),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _capacity,
                 keyboardType: TextInputType.number,
@@ -190,7 +192,9 @@ class _SubjectFormState extends State<_SubjectForm> {
                 decoration: const InputDecoration(labelText: 'Subject name'),
                 validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a subject name' : null,
               ),
+              const SizedBox(height: 14),
               TextFormField(controller: _code, decoration: const InputDecoration(labelText: 'Code (optional)')),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _credits,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -200,7 +204,8 @@ class _SubjectFormState extends State<_SubjectForm> {
                   return (n == null || n < 0 || n > 100) ? 'Enter a number from 0 to 100' : null;
                 },
               ),
-              if (editing)
+              if (editing) ...[
+                const SizedBox(height: 14),
                 DropdownButtonFormField<int?>(
                   value: _classId,
                   isExpanded: true,
@@ -212,7 +217,9 @@ class _SubjectFormState extends State<_SubjectForm> {
                   ],
                   onChanged: (v) => setState(() => _classId = v),
                 ),
+              ],
               if (!editing) ...[
+                const SizedBox(height: 14),
                 DropdownButtonFormField<String?>(
                   value: _grade,
                   isExpanded: true,
@@ -262,6 +269,7 @@ class _SubjectFormState extends State<_SubjectForm> {
                     ),
                   ),
               ],
+              const SizedBox(height: 14),
               DropdownButtonFormField<int?>(
                 value: _teacherId,
                 isExpanded: true,
@@ -277,6 +285,7 @@ class _SubjectFormState extends State<_SubjectForm> {
                 ],
                 onChanged: (v) => setState(() => _teacherId = v),
               ),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _syllabus,
                 maxLines: 3,
