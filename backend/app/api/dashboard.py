@@ -86,6 +86,13 @@ async def get_dashboard_overview(
         collected = None
         fee_percent = None
 
+    # School-wide head counts are staff data. Students and parents only see
+    # their own records and notices, so they get no totals.
+    if role_key in ("student", "parent"):
+        total_students = None
+        total_teachers = None
+        total_classes = None
+
     # 6. Recent Notices
     res_notices = await db.execute(
         select(Notice)
