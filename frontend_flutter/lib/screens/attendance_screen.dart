@@ -3,6 +3,11 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
+import '../core/constants.dart';
+import '../core/friendly_error.dart';
+import '../widgets/api_error_notice.dart';
+import '../widgets/eduflow_illustrations.dart';
+import '../widgets/eduflow_ui_components.dart';
 
 class AttendanceScreen extends StatefulWidget {
   const AttendanceScreen({super.key});
@@ -16,12 +21,16 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   int? _selectedClassId;
   DateTime _selectedDate = DateTime.now();
   List<dynamic> _students = [];
-  Map<int, String> _attendanceMap = {}; // student_id -> 'present', 'absent', 'late'
+  Map<int, String> _attendanceMap =
+      {}; // student_id -> 'present', 'absent', 'late'
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _showMarkingSheet = false;
+  String? _error;
+  bool _requiresSignIn = false;
 
-  // Only people who mark attendance get the editable sheet. Everyone else only reads what was recorded.
-  bool get _canMark => context.read<AuthProvider>().hasPermission('attendance.mark');
+  bool get _canMark =>
+      context.read<AuthProvider>().hasPermission('attendance.mark');
 
   @override
   void initState() {
@@ -30,47 +39,72 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 
   Future<void> _loadClasses() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+      _requiresSignIn = false;
+    });
     try {
       final resC = await ApiService().get('/classes');
-      if (resC is List && resC.isNotEmpty) {
-        _classes = resC;
-        _selectedClassId = resC.first['id'];
+      if (!mounted) return;
+      final classes = resC is List ? resC : <dynamic>[];
+      if (classes.isNotEmpty) {
+        setState(() {
+          _classes = classes;
+          _selectedClassId = classes.first['id'];
+        });
         if (!_canMark) {
-          // Students and read-only viewers open on their own class.
           final own = await ApiService().get('/students');
           if (own is List && own.isNotEmpty) {
             final ownClass = own.first['class_id'];
-            if (_classes.any((c) => c['id'] == ownClass)) _selectedClassId = ownClass;
+            if (mounted && _classes.any((c) => c['id'] == ownClass)) {
+              setState(() => _selectedClassId = ownClass);
+            }
           }
         }
-        await _loadAttendanceSheet();
+        if (mounted) await _loadAttendanceSheet();
       } else {
-        setState(() => _isLoading = false);
+        setState(() {
+          _classes = classes;
+          _students = [];
+          _attendanceMap = {};
+          _isLoading = false;
+        });
       }
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (!mounted) return;
+      setState(() {
+        _error = friendlyError(e);
+        _requiresSignIn = e is ApiException && e.statusCode == 401;
+        _isLoading = false;
+      });
     }
   }
 
   Future<void> _loadAttendanceSheet() async {
     if (_selectedClassId == null) return;
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+      _requiresSignIn = false;
+    });
     try {
       final dateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
-      final studRes = await ApiService().get('/students', queryParams: {'class_id': _selectedClassId});
+      final studRes = await ApiService()
+          .get('/students', queryParams: {'class_id': _selectedClassId});
       final attRes = await ApiService().get('/attendance/class', queryParams: {
         'class_id': _selectedClassId,
         'att_date': dateStr,
       });
 
+      if (!mounted) return;
       final studs = studRes is List ? studRes : [];
       final records = attRes is List ? attRes : [];
 
       final map = <int, String>{};
       if (_canMark) {
         for (var s in studs) {
-          map[s['id']] = 'present'; // default present while marking
+          map[s['id']] = 'present';
         }
       }
       for (var r in records) {
@@ -83,7 +117,12 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         _isLoading = false;
       });
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (!mounted) return;
+      setState(() {
+        _error = friendlyError(e);
+        _requiresSignIn = e is ApiException && e.statusCode == 401;
+        _isLoading = false;
+      });
     }
   }
 
@@ -105,172 +144,513 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         'attendances': items,
       });
 
-      setState(() => _isSaving = false);
+      setState(() {
+        _isSaving = false;
+        _showMarkingSheet = false;
+      });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Attendance recorded successfully!'), backgroundColor: Colors.green),
+          const SnackBar(
+              content: Text('Attendance recorded successfully!'),
+              backgroundColor: Colors.green),
         );
       }
     } catch (e) {
       setState(() => _isSaving = false);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error: $e')));
       }
     }
   }
 
+  int get _presentCount =>
+      _attendanceMap.values.where((v) => v == 'present').length;
+  int get _absentCount =>
+      _attendanceMap.values.where((v) => v == 'absent').length;
+  int get _lateCount => _attendanceMap.values.where((v) => v == 'late').length;
+
+  double? get _attendanceRate {
+    final total = _attendanceMap.length;
+    if (total == 0) return null;
+    return ((_presentCount + (_lateCount * 0.5)) / total * 100)
+        .clamp(0.0, 100.0);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final dateDisplay = DateFormat('EEE, dd MMM yyyy').format(_selectedDate);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dateDisplay = DateFormat('EEE, MMM d, yyyy').format(_selectedDate);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Attendance Hub', style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          if (context.watch<AuthProvider>().hasPermission('attendance.mark'))
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
-              onPressed: _isSaving ? null : _saveAttendance,
-              icon: _isSaving
-                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Icon(Icons.save_outlined, size: 18),
-              label: const Text('Save Attendance'),
-            ),
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
+      backgroundColor:
+          isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Selectors: Class & Date
+            if (_isLoading) ...[
+              const LinearProgressIndicator(minHeight: 2),
+              const SizedBox(height: 12),
+            ],
+            if (_error != null) ...[
+              ApiErrorNotice(
+                message: _error!,
+                onRetry: _loadClasses,
+                requiresSignIn: _requiresSignIn,
+              ),
+              const SizedBox(height: 12),
+            ],
+            // Date Switcher Row (< Tue, Nov 18, 2025 > with calendar icon)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: isDark ? AppConstants.darkSurface : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 10,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left_rounded, size: 22),
+                    onPressed: () {
+                      setState(() => _selectedDate =
+                          _selectedDate.subtract(const Duration(days: 1)));
+                      _loadAttendanceSheet();
+                    },
+                  ),
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _selectedDate,
+                        firstDate: DateTime(2024),
+                        lastDate: DateTime(2030),
+                      );
+                      if (picked != null) {
+                        setState(() => _selectedDate = picked);
+                        _loadAttendanceSheet();
+                      }
+                    },
+                    child: Row(
+                      children: [
+                        Text(
+                          dateDisplay,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color:
+                                isDark ? Colors.white : const Color(0xFF1E1B4B),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.calendar_month_outlined,
+                            size: 18, color: Color(0xFF6B51FF)),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.chevron_right_rounded, size: 22),
+                    onPressed: () {
+                      setState(() => _selectedDate =
+                          _selectedDate.add(const Duration(days: 1)));
+                      _loadAttendanceSheet();
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // 3 Stat Cards (Present, Absent, Late)
             Row(
               children: [
-                DropdownButton<int?>(
-                  value: _selectedClassId,
-                  items: _classes.map((c) {
-                    return DropdownMenuItem<int?>(
-                      value: c['id'],
-                      child: Text('${c['name']} - ${c['section']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    );
-                  }).toList(),
-                  onChanged: (id) {
-                    setState(() => _selectedClassId = id);
-                    _loadAttendanceSheet();
-                  },
+                Expanded(
+                  child: _attendanceStatCard(
+                    icon: Icons.check_circle_rounded,
+                    iconColor: const Color(0xFF10B981),
+                    iconBg: const Color(0xFFE8F8F0),
+                    label: 'Present',
+                    count: _attendanceMap.isEmpty ? '—' : '$_presentCount',
+                  ),
                 ),
-                const SizedBox(width: 24),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.calendar_today, size: 16),
-                  label: Text(dateDisplay),
-                  onPressed: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _selectedDate,
-                      firstDate: DateTime(2025),
-                      lastDate: DateTime(2030),
-                    );
-                    if (picked != null) {
-                      setState(() => _selectedDate = picked);
-                      _loadAttendanceSheet();
-                    }
-                  },
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _attendanceStatCard(
+                    icon: Icons.error_rounded,
+                    iconColor: const Color(0xFFEF4444),
+                    iconBg: const Color(0xFFFEE2E2),
+                    label: 'Absent',
+                    count: _attendanceMap.isEmpty ? '—' : '$_absentCount',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _attendanceStatCard(
+                    icon: Icons.schedule_rounded,
+                    iconColor: const Color(0xFFF59E0B),
+                    iconBg: const Color(0xFFFEF3C7),
+                    label: 'Late',
+                    count: _attendanceMap.isEmpty ? '—' : '$_lateCount',
+                  ),
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+
+            // Attendance Rate Circular Gauge Card
+            EduFlowCard(
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  if (_attendanceRate case final percentage?)
+                    CircularAttendanceGauge(percentage: percentage, size: 100)
+                  else
+                    const SizedBox(
+                      width: 100,
+                      height: 100,
+                      child: Center(
+                        child: Text(
+                          '—',
+                          style: TextStyle(
+                              fontSize: 22, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              'Attendance Rate',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF1E1B4B),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          _attendanceRate == null
+                              ? 'No records for this date'
+                              : 'For the selected date',
+                          style: TextStyle(
+                              fontSize: 12, color: Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 20),
 
-            // Students attendance checklist
-            Expanded(
-              child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _students.isEmpty
-                      ? const Center(child: Text('No students in this class.'))
-                      : ListView.separated(
-                          itemCount: _students.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (context, i) {
-                            final s = _students[i];
-                            final sid = s['id'] as int;
-                            final currentStatus = _attendanceMap[sid] ?? (_canMark ? 'present' : 'not_marked');
-
-                            return Card(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                child: Row(
-                                  children: [
-                                    CircleAvatar(
-                                      backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                                      child: Text(
-                                        (s['full_name'] ?? 'S')[0],
-                                        style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 14),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(s['full_name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
-                                          Text('Roll: ${s['roll_number'] ?? 'N/A'}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-                                        ],
-                                      ),
-                                    ),
-                                    if (_canMark) ...[
-                                      // Status toggle chips
-                                      _statusChip(sid, 'present', 'Present', Colors.green, currentStatus == 'present'),
-                                      const SizedBox(width: 6),
-                                      _statusChip(sid, 'absent', 'Absent', Colors.red, currentStatus == 'absent'),
-                                      const SizedBox(width: 6),
-                                      _statusChip(sid, 'late', 'Late', Colors.amber, currentStatus == 'late'),
-                                    ] else
-                                      Text(
-                                        _statusLabel(currentStatus),
-                                        style: const TextStyle(fontWeight: FontWeight.bold),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+            // Class-Wise Attendance Section
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Class-Wise Attendance',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () {
+                    setState(() => _showMarkingSheet = !_showMarkingSheet);
+                  },
+                  child: Text(
+                    _showMarkingSheet ? 'Close Sheet ✕' : 'View All  ›',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF5038ED),
+                    ),
+                  ),
+                ),
+              ],
             ),
+            const SizedBox(height: 12),
+
+            // Class Attendance Progress Items
+            if (_classes.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: Center(
+                  child: Text(
+                    'No classes available.',
+                    style: TextStyle(color: Colors.grey.shade500),
+                  ),
+                ),
+              )
+            else
+              ..._classes.map((c) {
+                final isSelected = c['id'] == _selectedClassId;
+                final name = '${c['name']} - ${c['section']}';
+                return _classProgressItem(
+                  name: name,
+                  percent: null,
+                  isSelected: isSelected,
+                  onTap: () {
+                    setState(() {
+                      _selectedClassId = c['id'];
+                      _showMarkingSheet = true;
+                    });
+                    _loadAttendanceSheet();
+                  },
+                );
+              }),
+
+            // Editable Attendance Sheet (if class selected or sheet requested)
+            if (_showMarkingSheet && _students.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Student Roll Sheet',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                    ),
+                  ),
+                  if (_canMark)
+                    EduFlowPillButton(
+                      label: _isSaving ? 'Saving...' : 'Save Sheet',
+                      icon: Icons.check,
+                      height: 38,
+                      onPressed: _isSaving ? null : _saveAttendance,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _students.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (context, i) {
+                  final s = _students[i];
+                  final sid = s['id'] as int;
+                  final status = _attendanceMap[sid] ?? 'unmarked';
+
+                  return EduFlowCard(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 18,
+                          backgroundColor: const Color(0xFFF0EDFF),
+                          child: Text(
+                            (s['full_name'] ?? 'S')[0],
+                            style: const TextStyle(
+                              color: Color(0xFF5038ED),
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s['full_name'] ?? '',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                              Text(
+                                'Roll: ${s['roll_number'] ?? 'N/A'}',
+                                style: TextStyle(
+                                    fontSize: 11, color: Colors.grey.shade500),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_canMark) ...[
+                          _statusPill(sid, 'present', 'P',
+                              const Color(0xFF10B981), status == 'present'),
+                          const SizedBox(width: 6),
+                          _statusPill(sid, 'absent', 'A',
+                              const Color(0xFFEF4444), status == 'absent'),
+                          const SizedBox(width: 6),
+                          _statusPill(sid, 'late', 'L', const Color(0xFFF59E0B),
+                              status == 'late'),
+                        ] else
+                          EduFlowStatusBadge(label: status.toUpperCase()),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  String _statusLabel(String status) {
-    switch (status) {
-      case 'present':
-        return 'Present';
-      case 'absent':
-        return 'Absent';
-      case 'late':
-        return 'Late';
-      case 'excused':
-        return 'Excused';
-      default:
-        return 'Not marked';
-    }
+  Widget _attendanceStatCard({
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBg,
+    required String label,
+    required String count,
+  }) {
+    return EduFlowCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      child: Column(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: iconBg,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: iconColor, size: 18),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: Colors.grey.shade500,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            count,
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF0F172A),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
-  Widget _statusChip(int sid, String status, String label, MaterialColor color, bool isSelected) {
-    return FilterChip(
-      selected: isSelected,
-      label: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isSelected ? Colors.white : color.shade800)),
-      backgroundColor: color.shade50,
-      selectedColor: color.shade600,
-      checkmarkColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      onSelected: (_) {
+  Widget _classProgressItem({
+    required String name,
+    required int? percent,
+    bool isSelected = false,
+    VoidCallback? onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: EduFlowCard(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        onTap: onTap,
+        color: isSelected ? const Color(0xFFF5F3FF) : null,
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0EDFF),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.school_outlined,
+                  color: Color(0xFF5038ED), size: 20),
+            ),
+            const SizedBox(width: 14),
+            SizedBox(
+              width: 80,
+              child: Text(
+                name,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: Color(0xFF1E1B4B),
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Container(
+                  height: 6,
+                  color: const Color(0xFFEEF2F6),
+                  alignment: Alignment.centerLeft,
+                  child: percent == null
+                      ? null
+                      : FractionallySizedBox(
+                          widthFactor: percent / 100.0,
+                          child: const ColoredBox(color: Color(0xFF10B981)),
+                        ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              percent == null ? '—' : '$percent%',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
+                color: Color(0xFF1E1B4B),
+              ),
+            ),
+            const SizedBox(width: 2),
+            const Icon(Icons.chevron_right_rounded,
+                size: 16, color: Color(0xFF94A3B8)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statusPill(
+      int sid, String status, String label, Color color, bool isSelected) {
+    return GestureDetector(
+      onTap: () {
         setState(() {
           _attendanceMap[sid] = status;
         });
       },
+      child: Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          color: isSelected ? color : color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: isSelected ? Colors.white : color,
+          ),
+        ),
+      ),
     );
   }
 }

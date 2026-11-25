@@ -20,12 +20,16 @@ class NavDestinationItem {
 class AppShell extends StatefulWidget {
   final int selectedIndex;
   final ValueChanged<int> onDestinationSelected;
+  final GlobalKey<ScaffoldState> scaffoldKey;
+  final ValueChanged<bool> onDrawerChanged;
   final Widget child;
 
   const AppShell({
     super.key,
     required this.selectedIndex,
     required this.onDestinationSelected,
+    required this.scaffoldKey,
+    required this.onDrawerChanged,
     required this.child,
   });
 
@@ -34,19 +38,58 @@ class AppShell extends StatefulWidget {
   static const List<int> bottomBarScreens = [0, 1, 5, 6];
 
   static const List<NavDestinationItem> destinations = [
-    NavDestinationItem(title: 'Dashboard', icon: Icons.dashboard_outlined, permission: 'dashboard.view'),
-    NavDestinationItem(title: 'Students', icon: Icons.school_outlined, permission: 'students.view'),
-    NavDestinationItem(title: 'Faculty', icon: Icons.badge_outlined, permission: 'teachers.view'),
-    NavDestinationItem(title: 'Classes', icon: Icons.meeting_room_outlined, permission: 'classes.view'),
-    NavDestinationItem(title: 'Timetable', icon: Icons.calendar_month_outlined, permission: 'timetable.view'),
-    NavDestinationItem(title: 'Attendance', icon: Icons.fact_check_outlined, permission: 'attendance.view'),
-    NavDestinationItem(title: 'LMS Homework', icon: Icons.assignment_outlined, permission: 'assignments.view'),
-    NavDestinationItem(title: 'Exams & Grades', icon: Icons.grade_outlined, permission: 'exams.view'),
-    NavDestinationItem(title: 'Fees & Billing', icon: Icons.receipt_long_outlined, permission: 'fees.view'),
-    NavDestinationItem(title: 'Library', icon: Icons.local_library_outlined, permission: 'library.view'),
-    NavDestinationItem(title: 'Notice Board', icon: Icons.campaign_outlined, permission: 'notices.view'),
-    NavDestinationItem(title: 'Campus Chat', icon: Icons.chat_bubble_outline, permission: 'chat.use'),
-    NavDestinationItem(title: 'Settings', icon: Icons.settings_outlined, permission: 'settings.view'),
+    NavDestinationItem(
+        title: 'Dashboard',
+        icon: Icons.dashboard_outlined,
+        permission: 'dashboard.view'),
+    NavDestinationItem(
+        title: 'Students',
+        icon: Icons.school_outlined,
+        permission: 'students.view'),
+    NavDestinationItem(
+        title: 'Faculty',
+        icon: Icons.badge_outlined,
+        permission: 'teachers.view'),
+    NavDestinationItem(
+        title: 'Classes',
+        icon: Icons.meeting_room_outlined,
+        permission: 'classes.view'),
+    NavDestinationItem(
+        title: 'Timetable',
+        icon: Icons.calendar_month_outlined,
+        permission: 'timetable.view'),
+    NavDestinationItem(
+        title: 'Attendance',
+        icon: Icons.fact_check_outlined,
+        permission: 'attendance.view'),
+    NavDestinationItem(
+        title: 'LMS Homework',
+        icon: Icons.assignment_outlined,
+        permission: 'assignments.view'),
+    NavDestinationItem(
+        title: 'Exams & Grades',
+        icon: Icons.grade_outlined,
+        permission: 'exams.view'),
+    NavDestinationItem(
+        title: 'Fees & Billing',
+        icon: Icons.receipt_long_outlined,
+        permission: 'fees.view'),
+    NavDestinationItem(
+        title: 'Library',
+        icon: Icons.local_library_outlined,
+        permission: 'library.view'),
+    NavDestinationItem(
+        title: 'Notice Board',
+        icon: Icons.campaign_outlined,
+        permission: 'notices.view'),
+    NavDestinationItem(
+        title: 'Campus Chat',
+        icon: Icons.chat_bubble_outline,
+        permission: 'chat.use'),
+    NavDestinationItem(
+        title: 'Settings',
+        icon: Icons.settings_outlined,
+        permission: 'settings.view'),
   ];
 
   @override
@@ -55,7 +98,6 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   bool _isCollapsed = false;
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
   Widget build(BuildContext context) {
@@ -63,13 +105,16 @@ class _AppShellState extends State<AppShell> {
     final isDesktop = MediaQuery.of(context).size.width >= 900;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final visibleDestinations = AppShell.destinations
-        .where((d) => auth.hasPermission(d.permission))
-        .toList();
+    final visibleDestinations = auth.isAuthenticated
+        ? AppShell.destinations
+            .where((d) => auth.hasPermission(d.permission))
+            .toList()
+        : AppShell.destinations;
 
     if (isDesktop) {
       // Desktop / Tablet Landscape Layout
       return Scaffold(
+        key: widget.scaffoldKey,
         body: Row(
           children: [
             // Left Collapsible Sidebar Navigation
@@ -79,7 +124,9 @@ class _AppShellState extends State<AppShell> {
                 color: isDark ? AppConstants.darkSurface : Colors.white,
                 border: Border(
                   right: BorderSide(
-                    color: isDark ? AppConstants.darkBorder : AppConstants.lightBorder,
+                    color: isDark
+                        ? AppConstants.darkBorder
+                        : AppConstants.lightBorder,
                   ),
                 ),
               ),
@@ -127,9 +174,11 @@ class _AppShellState extends State<AppShell> {
                   // Campus Switcher Dropdown (if multiple campuses exist)
                   if (!_isCollapsed && auth.campuses.length > 1)
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
                           color: isDark ? Colors.black26 : Colors.grey.shade100,
                           borderRadius: BorderRadius.circular(8),
@@ -166,11 +215,14 @@ class _AppShellState extends State<AppShell> {
                       itemCount: visibleDestinations.length,
                       itemBuilder: (context, index) {
                         final item = visibleDestinations[index];
-                        final originalIndex = AppShell.destinations.indexOf(item);
-                        final isSelected = widget.selectedIndex == originalIndex;
+                        final originalIndex =
+                            AppShell.destinations.indexOf(item);
+                        final isSelected =
+                            widget.selectedIndex == originalIndex;
 
                         return Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          margin: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
                           child: ListTile(
                             dense: true,
                             shape: RoundedRectangleBorder(
@@ -178,14 +230,23 @@ class _AppShellState extends State<AppShell> {
                             ),
                             selected: isSelected,
                             selectedTileColor: isDark
-                                ? Theme.of(context).colorScheme.primary.withOpacity(0.2)
-                                : Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                            selectedColor: Theme.of(context).colorScheme.primary,
+                                ? Theme.of(context)
+                                    .colorScheme
+                                    .primary
+                                    .withOpacity(0.2)
+                                : Theme.of(context)
+                                    .colorScheme
+                                    .primary
+                                    .withValues(alpha: 0.12),
+                            selectedColor:
+                                Theme.of(context).colorScheme.primary,
                             leading: Icon(
                               item.icon,
                               color: isSelected
                                   ? Theme.of(context).colorScheme.primary
-                                  : (isDark ? Colors.grey.shade400 : Colors.grey.shade700),
+                                  : (isDark
+                                      ? Colors.grey.shade400
+                                      : Colors.grey.shade700),
                               size: 20,
                             ),
                             title: _isCollapsed
@@ -194,10 +255,13 @@ class _AppShellState extends State<AppShell> {
                                     item.title,
                                     style: TextStyle(
                                       fontSize: 13,
-                                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w600
+                                          : FontWeight.normal,
                                     ),
                                   ),
-                            onTap: () => widget.onDestinationSelected(originalIndex),
+                            onTap: () =>
+                                widget.onDestinationSelected(originalIndex),
                           ),
                         );
                       },
@@ -210,7 +274,9 @@ class _AppShellState extends State<AppShell> {
                     decoration: BoxDecoration(
                       border: Border(
                         top: BorderSide(
-                          color: isDark ? AppConstants.darkBorder : AppConstants.lightBorder,
+                          color: isDark
+                              ? AppConstants.darkBorder
+                              : AppConstants.lightBorder,
                         ),
                       ),
                     ),
@@ -218,10 +284,16 @@ class _AppShellState extends State<AppShell> {
                       children: [
                         CircleAvatar(
                           radius: 16,
-                          backgroundColor: Theme.of(context).colorScheme.primary,
+                          backgroundColor:
+                              Theme.of(context).colorScheme.primary,
                           child: Text(
-                            auth.user?.fullName.isNotEmpty == true ? auth.user!.fullName[0] : 'U',
-                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                            auth.user?.fullName.isNotEmpty == true
+                                ? auth.user!.fullName[0]
+                                : 'U',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold),
                           ),
                         ),
                         if (!_isCollapsed) ...[
@@ -233,12 +305,16 @@ class _AppShellState extends State<AppShell> {
                               children: [
                                 Text(
                                   auth.user?.fullName ?? 'User',
-                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 Text(
                                   auth.user?.roleName ?? 'Faculty',
-                                  style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                                  style: TextStyle(
+                                      fontSize: 10,
+                                      color: Colors.grey.shade500),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ],
@@ -246,14 +322,17 @@ class _AppShellState extends State<AppShell> {
                           ),
                           IconButton(
                             icon: Icon(
-                              auth.isDarkMode ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                              auth.isDarkMode
+                                  ? Icons.light_mode_outlined
+                                  : Icons.dark_mode_outlined,
                               size: 18,
                             ),
                             onPressed: () => auth.toggleDarkMode(),
                             tooltip: 'Toggle Theme',
                           ),
                           IconButton(
-                            icon: const Icon(Icons.lock_reset_outlined, size: 18),
+                            icon:
+                                const Icon(Icons.lock_reset_outlined, size: 18),
                             onPressed: () => showChangePassword(context),
                             tooltip: 'Change password',
                           ),
@@ -276,27 +355,87 @@ class _AppShellState extends State<AppShell> {
         ),
       );
     } else {
-      // Mobile / Compact Layout
+      // Mobile / Compact Layout matching EduFlow Figma UI
+      final currentTitle = AppShell.destinations.length > widget.selectedIndex
+          ? AppShell.destinations[widget.selectedIndex].title
+          : AppConstants.appName;
+
       return Scaffold(
-        key: _scaffoldKey,
+        key: widget.scaffoldKey,
+        onDrawerChanged: widget.onDrawerChanged,
+        backgroundColor:
+            isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
         appBar: AppBar(
-          title: Text(
-            auth.org?.name ?? AppConstants.appName,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          backgroundColor: isDark ? AppConstants.darkSurface : Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.menu_rounded, size: 24),
+            onPressed: () => widget.scaffoldKey.currentState?.openDrawer(),
           ),
+          centerTitle: true,
+          title: widget.selectedIndex == 0
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const EduFlowLogo(size: 24),
+                    const SizedBox(width: 8),
+                    Text(
+                      AppConstants.appName,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 18,
+                        color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ],
+                )
+              : Text(
+                  currentTitle,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 17,
+                    color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                  ),
+                ),
           actions: [
-            IconButton(
-              icon: Icon(auth.isDarkMode ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
-              onPressed: () => auth.toggleDarkMode(),
-            ),
-            IconButton(
-              icon: const Icon(Icons.lock_reset_outlined),
-              tooltip: 'Change password',
-              onPressed: () => showChangePassword(context),
-            ),
-            IconButton(
-              icon: const Icon(Icons.logout_outlined),
-              onPressed: () => auth.logout(),
+            Padding(
+              padding: const EdgeInsets.only(right: 14),
+              child: Stack(
+                alignment: Alignment.topRight,
+                children: [
+                  GestureDetector(
+                    onTap: () => widget.scaffoldKey.currentState?.openDrawer(),
+                    child: CircleAvatar(
+                      radius: 17,
+                      backgroundColor: Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withValues(alpha: 0.15),
+                      child: Text(
+                        auth.user?.fullName.isNotEmpty == true
+                            ? auth.user!.fullName[0]
+                            : 'U',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.primary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF59E0B),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 1.5),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -306,16 +445,26 @@ class _AppShellState extends State<AppShell> {
               UserAccountsDrawerHeader(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Theme.of(context).colorScheme.primary, AppConstants.darken(Theme.of(context).colorScheme.primary)],
+                    colors: [
+                      Theme.of(context).colorScheme.primary,
+                      AppConstants.darken(Theme.of(context).colorScheme.primary)
+                    ],
                   ),
                 ),
-                accountName: Text(auth.user?.fullName ?? 'User'),
-                accountEmail: Text('${auth.user?.email} (${auth.user?.roleName})'),
+                accountName: Text(auth.user?.fullName ?? 'User',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                accountEmail:
+                    Text('${auth.user?.email} • ${auth.user?.roleName}'),
                 currentAccountPicture: CircleAvatar(
                   backgroundColor: Colors.white,
                   child: Text(
-                    auth.user?.fullName.isNotEmpty == true ? auth.user!.fullName[0] : 'E',
-                    style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 24, fontWeight: FontWeight.bold),
+                    auth.user?.fullName.isNotEmpty == true
+                        ? auth.user!.fullName[0]
+                        : 'E',
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
@@ -337,29 +486,92 @@ class _AppShellState extends State<AppShell> {
                   },
                 ),
               ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(auth.isDarkMode
+                    ? Icons.light_mode_outlined
+                    : Icons.dark_mode_outlined),
+                title: Text(auth.isDarkMode ? 'Light Mode' : 'Dark Mode'),
+                onTap: () => auth.toggleDarkMode(),
+              ),
+              ListTile(
+                leading: const Icon(Icons.lock_reset_outlined),
+                title: const Text('Change Password'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showChangePassword(context);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.logout_outlined, color: Colors.red),
+                title:
+                    const Text('Sign Out', style: TextStyle(color: Colors.red)),
+                onTap: () => auth.logout(),
+              ),
+              const SizedBox(height: 16),
             ],
           ),
         ),
         body: widget.child,
-        bottomNavigationBar: NavigationBar(
-          // Any screen that is not on the bar highlights "More".
-          selectedIndex: AppShell.bottomBarScreens.contains(widget.selectedIndex)
-              ? AppShell.bottomBarScreens.indexOf(widget.selectedIndex)
-              : AppShell.bottomBarScreens.length,
-          onDestinationSelected: (i) {
-            if (i < AppShell.bottomBarScreens.length) {
-              widget.onDestinationSelected(AppShell.bottomBarScreens[i]);
-            } else {
-              _scaffoldKey.currentState?.openDrawer();
-            }
-          },
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Home'),
-            NavigationDestination(icon: Icon(Icons.school_outlined), label: 'Students'),
-            NavigationDestination(icon: Icon(Icons.fact_check_outlined), label: 'Attendance'),
-            NavigationDestination(icon: Icon(Icons.assignment_outlined), label: 'Homework'),
-            NavigationDestination(icon: Icon(Icons.menu), label: 'More'),
-          ],
+        bottomNavigationBar: Container(
+          decoration: BoxDecoration(
+            color: isDark ? AppConstants.darkSurface : Colors.white,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 16,
+                offset: const Offset(0, -2),
+              ),
+            ],
+          ),
+          child: NavigationBar(
+            backgroundColor: isDark ? AppConstants.darkSurface : Colors.white,
+            indicatorColor:
+                Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
+            selectedIndex:
+                AppShell.bottomBarScreens.contains(widget.selectedIndex)
+                    ? AppShell.bottomBarScreens.indexOf(widget.selectedIndex)
+                    : AppShell.bottomBarScreens.length,
+            onDestinationSelected: (i) {
+              if (i < AppShell.bottomBarScreens.length) {
+                widget.onDestinationSelected(AppShell.bottomBarScreens[i]);
+              } else {
+                widget.scaffoldKey.currentState?.openDrawer();
+              }
+            },
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.grid_view_rounded),
+                selectedIcon:
+                    Icon(Icons.grid_view_rounded, color: Color(0xFF5B45E0)),
+                label: 'Home',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.people_alt_outlined),
+                selectedIcon:
+                    Icon(Icons.people_alt_rounded, color: Color(0xFF5B45E0)),
+                label: 'Students',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.fact_check_outlined),
+                selectedIcon:
+                    Icon(Icons.fact_check_rounded, color: Color(0xFF5B45E0)),
+                label: 'Attendance',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.menu_book_outlined),
+                selectedIcon:
+                    Icon(Icons.menu_book_rounded, color: Color(0xFF5B45E0)),
+                label: 'Homework',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.more_horiz_rounded),
+                selectedIcon:
+                    Icon(Icons.more_horiz_rounded, color: Color(0xFF5B45E0)),
+                label: 'More',
+              ),
+            ],
+          ),
         ),
       );
     }

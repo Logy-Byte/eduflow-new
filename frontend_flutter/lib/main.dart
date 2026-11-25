@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import 'core/constants.dart';
 import 'state/auth_provider.dart';
 import 'widgets/app_shell.dart';
-import 'screens/login_screen.dart';
+import 'screens/welcome_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/students_screen.dart';
 import 'screens/teachers_screen.dart';
@@ -46,7 +46,27 @@ class EduFlowApp extends StatelessWidget {
       theme: AppConstants.themeFor(auth.accent, Brightness.light),
       darkTheme: AppConstants.themeFor(auth.accent, Brightness.dark),
       themeMode: auth.isDarkMode ? ThemeMode.dark : ThemeMode.light,
-      home: auth.isAuthenticated ? const MainNavigationHub() : const LoginScreen(),
+      home: const AppStartupScreen(),
+    );
+  }
+}
+
+class AppStartupScreen extends StatefulWidget {
+  const AppStartupScreen({super.key});
+
+  @override
+  State<AppStartupScreen> createState() => _AppStartupScreenState();
+}
+
+class _AppStartupScreenState extends State<AppStartupScreen> {
+  bool _showDashboard = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_showDashboard) return const MainNavigationHub();
+
+    return WelcomeScreen(
+      onContinue: () => setState(() => _showDashboard = true),
     );
   }
 }
@@ -59,38 +79,96 @@ class MainNavigationHub extends StatefulWidget {
 }
 
 class _MainNavigationHubState extends State<MainNavigationHub> {
-  int _selectedIndex = 0;
+  late final List<int> _navigationStack;
+  late final List<Widget> _screenStack;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  bool _isDrawerOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _navigationStack = [0];
+    _screenStack = [_screenFor(0)];
+  }
 
   void _onNavigate(int index) {
-    setState(() => _selectedIndex = index);
+    if (index < 0 || index >= AppShell.destinations.length) return;
+    if (index == _navigationStack.last) return;
+
+    setState(() {
+      _navigationStack.add(index);
+      _screenStack.add(_screenFor(index));
+    });
+  }
+
+  void _onBack() {
+    if (_navigationStack.length <= 1) return;
+    setState(() {
+      _navigationStack.removeLast();
+      _screenStack.removeLast();
+    });
+  }
+
+  void _onDrawerChanged(bool isOpen) {
+    if (_isDrawerOpen == isOpen) return;
+    setState(() => _isDrawerOpen = isOpen);
+  }
+
+  Widget _screenFor(int index) {
+    switch (index) {
+      case 0:
+        return DashboardScreen(onNavigate: _onNavigate);
+      case 1:
+        return const StudentsScreen();
+      case 2:
+        return const TeachersScreen();
+      case 3:
+        return const ClassesScreen();
+      case 4:
+        return const TimetableScreen();
+      case 5:
+        return const AttendanceScreen();
+      case 6:
+        return const AssignmentsScreen();
+      case 7:
+        return const ExamsScreen();
+      case 8:
+        return const FeesScreen();
+      case 9:
+        return const LibraryScreen();
+      case 10:
+        return const NoticesScreen();
+      case 11:
+        return const ChatScreen();
+      case 12:
+        return const SettingsScreen();
+      default:
+        return DashboardScreen(onNavigate: _onNavigate);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final List<Widget> screens = [
-      DashboardScreen(onNavigate: _onNavigate), // 0
-      const StudentsScreen(),                   // 1
-      const TeachersScreen(),                   // 2
-      const ClassesScreen(),                    // 3
-      const TimetableScreen(),                  // 4
-      const AttendanceScreen(),                 // 5
-      const AssignmentsScreen(),                // 6
-      const ExamsScreen(),                      // 7
-      const FeesScreen(),                       // 8
-      const LibraryScreen(),                    // 9
-      const NoticesScreen(),                    // 10
-      const ChatScreen(),                       // 11
-      const SettingsScreen(),                   // 12
-    ];
-
-    final safeIndex = (_selectedIndex >= 0 && _selectedIndex < screens.length)
-        ? _selectedIndex
-        : 0;
-
-    return AppShell(
-      selectedIndex: safeIndex,
-      onDestinationSelected: _onNavigate,
-      child: screens[safeIndex],
+    return PopScope<Object?>(
+      canPop: _navigationStack.length == 1 && !_isDrawerOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_isDrawerOpen) {
+          _scaffoldKey.currentState?.closeDrawer();
+        } else if (_navigationStack.length > 1) {
+          _onBack();
+        }
+      },
+      child: AppShell(
+        selectedIndex: _navigationStack.last,
+        onDestinationSelected: _onNavigate,
+        scaffoldKey: _scaffoldKey,
+        onDrawerChanged: _onDrawerChanged,
+        child: IndexedStack(
+          index: _screenStack.length - 1,
+          children: _screenStack,
+        ),
+      ),
     );
   }
 }

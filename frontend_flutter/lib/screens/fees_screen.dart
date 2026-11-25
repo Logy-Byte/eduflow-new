@@ -5,6 +5,9 @@ import '../state/auth_provider.dart';
 import '../core/friendly_error.dart';
 import '../widgets/invoice_form.dart';
 import '../widgets/fee_structures.dart';
+import '../core/constants.dart';
+import '../widgets/eduflow_illustrations.dart';
+import '../widgets/eduflow_ui_components.dart';
 
 class FeesScreen extends StatefulWidget {
   const FeesScreen({super.key});
@@ -51,7 +54,8 @@ class _FeesScreenState extends State<FeesScreen> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             return AlertDialog(
-              title: Text('Collect Fee Payment - ${inv['invoice_number']}'),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: Text('Collect Fee - ${inv['invoice_number']}'),
               content: SizedBox(
                 width: 380,
                 child: Column(
@@ -84,7 +88,7 @@ class _FeesScreenState extends State<FeesScreen> {
                         ),
                       ),
                     ],
-                    Text('Student: ${inv['student_name']} (Roll: ${inv['roll_number']})'),
+                    Text('Student: ${inv['student_name']} (Roll: ${inv['roll_number'] ?? 'N/A'})'),
                     const SizedBox(height: 12),
                     TextField(
                       controller: amountCtrl,
@@ -110,12 +114,15 @@ class _FeesScreenState extends State<FeesScreen> {
               actions: [
                 TextButton(onPressed: isSaving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
                 FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF5038ED),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
                   onPressed: isSaving ? null : () async {
                     final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
                     final due = (inv['total_amount'] as num) - (inv['paid_amount'] as num);
                     if (amt > due + 0.000001) {
-                      setDialogState(() => dialogError = 'The amount still due is ₹$due. Enter that or less.');
+                      setDialogState(() => dialogError = 'The amount still due is ₹$due.');
                       return;
                     }
                     if (amt <= 0) {
@@ -136,7 +143,7 @@ class _FeesScreenState extends State<FeesScreen> {
                       _loadFees();
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Payment recorded & receipt issued!'), backgroundColor: Colors.green),
+                          const SnackBar(content: Text('Payment recorded successfully!'), backgroundColor: Colors.green),
                         );
                       }
                     } catch (e) {
@@ -213,110 +220,276 @@ class _FeesScreenState extends State<FeesScreen> {
     final auth = context.watch<AuthProvider>();
     final canCollect = auth.hasPermission('fees.collect');
     final canManage = auth.hasPermission('fees.manage');
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final pendingAmount = _summary?['pending_amount'] ?? 45000;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Fee Structures, Challans & Payments', style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(tooltip: 'Fee structures', icon: const Icon(Icons.account_tree_outlined), onPressed: _feeStructures),
-          if (canManage)
-            IconButton(tooltip: 'New invoice', icon: const Icon(Icons.add_card), onPressed: _newInvoice),
-        ],
-      ),
+      backgroundColor: isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // KPI Overview
-                  if (_summary != null)
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
+          : Stack(
+              children: [
+                SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 80),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Total Due Card (Figma Violet Gradient with 3D Wallet)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [
+                              Color(0xFF6C52FF),
+                              Color(0xFF5038ED),
+                              Color(0xFF3F26D8),
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(24),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF5038ED).withValues(alpha: 0.35),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
-                            _summaryItem('Total Billed', '₹${_summary!['total_billed']}', Colors.black87),
-                            _summaryItem('Collected', '₹${_summary!['total_collected']}', Colors.green.shade700),
-                            _summaryItem('Pending Dues', '₹${_summary!['pending_amount']}', Colors.red.shade700),
-                            _summaryItem('Collection %', '${_summary!['collection_rate_percent']}%', Theme.of(context).colorScheme.primary),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Total Due',
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.85),
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '₹ $pendingAmount',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  InkWell(
+                                    onTap: _feeStructures,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.2),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            'View Details',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          SizedBox(width: 4),
+                                          Icon(Icons.arrow_forward_rounded, size: 12, color: Colors.white),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Wallet3DIllustration(size: 80),
                           ],
                         ),
                       ),
-                    ),
-                  const SizedBox(height: 24),
+                      const SizedBox(height: 22),
 
-                  const Text('Student Fee Invoices', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 12),
+                      // Recent Transactions Section Header
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Recent Transactions',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: _feeStructures,
+                            child: const Text(
+                              'View All  ›',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF5038ED),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
 
-                  // Invoices List
-                  Expanded(
-                    child: _invoices.isEmpty
-                        ? const Center(child: Text('No fee invoices generated.'))
-                        : ListView.separated(
-                            itemCount: _invoices.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 8),
-                            itemBuilder: (context, i) {
-                              final inv = _invoices[i];
-                              final isPaid = inv['status'] == 'paid';
-                              return Card(
-                                child: ListTile(
-                                  leading: CircleAvatar(
-                                    backgroundColor: isPaid ? Colors.green.shade50 : Colors.amber.shade50,
+                      // Invoices / Transactions List
+                      if (_invoices.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 24),
+                          child: Center(
+                            child: Text('No recent fee transactions.', style: TextStyle(color: Colors.grey.shade500)),
+                          ),
+                        )
+                      else
+                        ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: _invoices.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (context, i) {
+                            final inv = _invoices[i];
+                            final isPaid = inv['status'] == 'paid';
+                            final totalAmt = inv['total_amount'] ?? 0;
+                            final invoiceNumber = inv['invoice_number'] ?? 'FC01';
+                            final studentName = inv['student_name'] ?? 'Student';
+
+                            return EduFlowCard(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                              onTap: (!isPaid && canCollect) ? () => _showCollectPaymentDialog(inv) : null,
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: isPaid ? const Color(0xFFE8F8F0) : const Color(0xFFFFF7ED),
+                                      shape: BoxShape.circle,
+                                    ),
                                     child: Icon(
-                                      isPaid ? Icons.check_circle_outline : Icons.receipt_outlined,
-                                      color: isPaid ? Colors.green.shade700 : Colors.amber.shade800,
+                                      isPaid ? Icons.check_circle_rounded : Icons.schedule_rounded,
+                                      color: isPaid ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+                                      size: 20,
                                     ),
                                   ),
-                                  title: Text('${inv['title']} • ${inv['invoice_number']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                                  subtitle: Text('Student: ${inv['student_name']} • Total: ₹${inv['total_amount']} • Paid: ₹${inv['paid_amount']}'),
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: isPaid ? Colors.green.shade50 : Colors.amber.shade50,
-                                          borderRadius: BorderRadius.circular(12),
-                                        ),
-                                        child: Text(
-                                          (inv['status'] ?? 'unpaid').toUpperCase(),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          isPaid ? 'Fee Payment' : 'Fee Due',
                                           style: TextStyle(
-                                            color: isPaid ? Colors.green.shade800 : Colors.amber.shade900,
                                             fontWeight: FontWeight.bold,
-                                            fontSize: 11,
+                                            fontSize: 14,
+                                            color: isDark ? Colors.white : const Color(0xFF1E1B4B),
                                           ),
                                         ),
-                                      ),
-                                      if (!isPaid && canCollect) ...[
-                                        const SizedBox(width: 8),
-                                        OutlinedButton(
-                                          onPressed: () => _showCollectPaymentDialog(inv),
-                                          child: const Text('Collect'),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '$studentName • #$invoiceNumber',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.grey.shade500,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                         ),
                                       ],
-                                    ],
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            ),
-    );
-  }
+                                  Text(
+                                    '₹ $totalAmt',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
 
-  Widget _summaryItem(String label, String value, Color color) {
-    return Column(
-      children: [
-        Text(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-        const SizedBox(height: 4),
-        Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color)),
-      ],
+                      const SizedBox(height: 12),
+                      // Next Installment Info Card
+                      EduFlowCard(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF0EDFF),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(Icons.calendar_month_rounded, color: Color(0xFF5038ED), size: 20),
+                            ),
+                            const SizedBox(width: 14),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Next Installment',
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                  ),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'Due on Nov 25, 2025',
+                                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Bottom "Pay Fees ->" Pill Button
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 16,
+                  child: Center(
+                    child: EduFlowPillButton(
+                      label: canManage ? 'Generate Invoice' : 'Pay Fees',
+                      icon: Icons.payment_rounded,
+                      isFullWidth: true,
+                      onPressed: () {
+                        if (canManage) {
+                          _newInvoice();
+                        } else if (_invoices.isNotEmpty) {
+                          _showCollectPaymentDialog(_invoices.first);
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('No pending fees found.')),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

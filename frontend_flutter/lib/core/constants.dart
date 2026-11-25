@@ -18,24 +18,26 @@ class AppConstants {
     if (kIsWeb) {
       return '/api';
     }
-    // Android emulator uses 10.0.2.2, iOS / Desktop uses localhost
-    return defaultTargetPlatform == TargetPlatform.android
-        ? 'http://10.0.2.2:8020/api'
-        : 'http://localhost:8020/api';
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      // Physical Android devices cannot reach the developer machine via 10.0.2.2.
+      // Use the deployed API by default; set API_BASE_URL for local development.
+      return productionApiUrl;
+    }
+    return 'http://localhost:8020/api';
   }
 
-  // Educational Brand Palette (EduFlow Indigo & Emerald)
-  static const Color primaryIndigo = Color(0xFF4F46E5);
-  static const Color primaryDark = Color(0xFF3730A3);
-  static const Color primaryLight = Color(0xFFEEF2FF);
-  static const Color accentEmerald = Color(0xFF059669);
-  static const Color accentAmber = Color(0xFFD97706);
-  static const Color accentRose = Color(0xFFE11D48);
+  // Educational Brand Palette (EduFlow Purple & Indigo as per Figma design)
+  static const Color primaryIndigo = Color(0xFF5B45E0);
+  static const Color primaryDark = Color(0xFF4330B8);
+  static const Color primaryLight = Color(0xFFF0EEFE);
+  static const Color accentEmerald = Color(0xFF10B981);
+  static const Color accentAmber = Color(0xFFF59E0B);
+  static const Color accentRose = Color(0xFFEF4444);
 
   // Surfaces & Backgrounds
-  static const Color lightBackground = Color(0xFFF8FAFC);
+  static const Color lightBackground = Color(0xFFF6F8FE);
   static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightBorder = Color(0xFFE2E8F0);
+  static const Color lightBorder = Color(0xFFEAE8F5);
 
   static const Color darkBackground = Color(0xFF0F172A);
   static const Color darkSurface = Color(0xFF1E293B);
@@ -55,7 +57,9 @@ class AppConstants {
   /// A darker shade of [c] for gradients and pressed states.
   static Color darken(Color c, [double amount = 0.12]) {
     final hsl = HSLColor.fromColor(c);
-    return hsl.withLightness((hsl.lightness - amount).clamp(0.0, 1.0)).toColor();
+    return hsl
+        .withLightness((hsl.lightness - amount).clamp(0.0, 1.0))
+        .toColor();
   }
 
   static ThemeData get lightTheme => themeFor(primaryIndigo, Brightness.light);
@@ -71,8 +75,10 @@ class AppConstants {
       useMaterial3: true,
       // In light mode the primary is the chosen accent itself, so the default stays the brand indigo.
       colorScheme: dark
-          ? ColorScheme.fromSeed(seedColor: accent, brightness: brightness, surface: surface)
-          : ColorScheme.fromSeed(seedColor: accent, brightness: brightness, surface: surface)
+          ? ColorScheme.fromSeed(
+              seedColor: accent, brightness: brightness, surface: surface)
+          : ColorScheme.fromSeed(
+                  seedColor: accent, brightness: brightness, surface: surface)
               .copyWith(primary: accent, onPrimary: Colors.white),
       scaffoldBackgroundColor: dark ? darkBackground : lightBackground,
       appBarTheme: AppBarTheme(
@@ -86,13 +92,19 @@ class AppConstants {
         elevation: 0,
         color: surface,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: border)),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: border)),
       ),
       inputDecorationTheme: InputDecorationTheme(
         border: OutlineInputBorder(borderRadius: radius),
-        enabledBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: border)),
-        focusedBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: accent, width: 1.6)),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        enabledBorder: OutlineInputBorder(
+            borderRadius: radius, borderSide: BorderSide(color: border)),
+        focusedBorder: OutlineInputBorder(
+            borderRadius: radius,
+            borderSide: BorderSide(color: accent, width: 1.6)),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -115,7 +127,8 @@ class AppConstants {
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: radius),
       ),
-      listTileTheme: ListTileThemeData(shape: RoundedRectangleBorder(borderRadius: radius)),
+      listTileTheme: ListTileThemeData(
+          shape: RoundedRectangleBorder(borderRadius: radius)),
     );
   }
 }

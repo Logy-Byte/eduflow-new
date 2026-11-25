@@ -5,6 +5,7 @@ import 'constants.dart';
 
 class ApiService {
   static final ApiService _instance = ApiService._internal();
+  static const _requestTimeout = Duration(seconds: 15);
   factory ApiService() => _instance;
   ApiService._internal();
 
@@ -70,7 +71,9 @@ class ApiService {
   }
 
   Future<dynamic> get(String path, {Map<String, dynamic>? queryParams}) async {
-    final res = await http.get(_buildUri(path, queryParams), headers: _headers);
+    final res = await http
+        .get(_buildUri(path, queryParams), headers: _headers)
+        .timeout(_requestTimeout);
     return _handleResponse(res, path);
   }
 
@@ -79,7 +82,7 @@ class ApiService {
       _buildUri(path),
       headers: _headers,
       body: body != null ? jsonEncode(body) : null,
-    );
+    ).timeout(_requestTimeout);
     return _handleResponse(res, path);
   }
 
@@ -88,12 +91,14 @@ class ApiService {
       _buildUri(path),
       headers: _headers,
       body: body != null ? jsonEncode(body) : null,
-    );
+    ).timeout(_requestTimeout);
     return _handleResponse(res, path);
   }
 
   Future<dynamic> delete(String path) async {
-    final res = await http.delete(_buildUri(path), headers: _headers);
+    final res = await http
+        .delete(_buildUri(path), headers: _headers)
+        .timeout(_requestTimeout);
     return _handleResponse(res, path);
   }
 

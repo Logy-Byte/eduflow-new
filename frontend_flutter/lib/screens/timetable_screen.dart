@@ -5,6 +5,7 @@ import '../core/friendly_error.dart';
 import '../widgets/timetable_slot_form.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
+import '../widgets/eduflow_ui_components.dart';
 
 class TimetableScreen extends StatefulWidget {
   const TimetableScreen({super.key});
@@ -22,6 +23,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
   int _selectedDay = 0; // 0=Mon, 1=Tue, 2=Wed, 3=Thu, 4=Fri, 5=Sat
   bool _isLoading = true;
 
+  final List<String> _daysShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   final List<String> _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   @override
@@ -111,7 +113,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Remove session'),
-        content: Text('Remove ${slot['subject_name'] ?? 'this session'} (period ${slot['period_number']}) from the timetable?'),
+        content: Text('Remove ${slot['subject_name'] ?? 'this session'} from the timetable?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
@@ -133,284 +135,251 @@ class _TimetableScreenState extends State<TimetableScreen> {
   @override
   Widget build(BuildContext context) {
     final canManage = context.watch<AuthProvider>().hasPermission('timetable.manage');
-    final isMobile = MediaQuery.of(context).size.width < 600;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Timetable', style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          if (canManage && _selectedClassId != null)
-            isMobile
-                ? IconButton(
-                    icon: Icon(Icons.add, color: Theme.of(context).colorScheme.primary),
-                    tooltip: 'Add session',
-                    onPressed: _addSlot,
-                  )
-                : TextButton.icon(
-                    icon: Icon(Icons.add, color: Theme.of(context).colorScheme.primary),
-                    label: Text('Add session', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold)),
-                    onPressed: _addSlot,
-                  ),
-          isMobile
-              ? IconButton(
-                  icon: Icon(Icons.analytics_outlined, color: Theme.of(context).colorScheme.primary),
-                  tooltip: 'Faculty Workload & Conflicts',
-                  onPressed: _showWorkloadDialog,
-                )
-              : TextButton.icon(
-                  icon: Icon(Icons.analytics_outlined, color: Theme.of(context).colorScheme.primary),
-                  label: Text('Faculty Workload & Conflicts', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold)),
-                  onPressed: _showWorkloadDialog,
-                ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Padding(
-        padding: EdgeInsets.all(isMobile ? 16 : 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Shifts Bar
-            if (_shifts.isNotEmpty) ...[
-              Row(
-                children: [
-                  const Text('Shift / Timing:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  const SizedBox(width: 12),
-                  ChoiceChip(
-                    label: const Text('All Shifts'),
-                    selected: _selectedShiftId == null,
-                    selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                    onSelected: (_) {
-                      setState(() => _selectedShiftId = null);
-                      _loadSlots();
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: _shifts.map((s) {
-                          final isSel = _selectedShiftId == s['id'];
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text('${s['name']} (${s['start_time']} - ${s['end_time']})'),
-                              selected: isSel,
-                              selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                              onSelected: (_) {
-                                setState(() => _selectedShiftId = s['id']);
-                                _loadSlots();
-                              },
+      backgroundColor: isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      body: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 80),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Day Selector Horizontal Pills (Mon, Tue, Wed, Thu, Fri, Sat)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  child: Row(
+                    children: List.generate(_daysShort.length, (idx) {
+                      final isSelected = _selectedDay == idx;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () {
+                              setState(() => _selectedDay = idx);
+                              _loadSlots();
+                            },
+                            borderRadius: BorderRadius.circular(20),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: isSelected ? const Color(0xFF2E236C) : const Color(0xFFF1F3F9),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                _daysShort[idx],
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                                  color: isSelected ? Colors.white : const Color(0xFF64748B),
+                                ),
+                              ),
                             ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Class Filter Dropdown (compact pill)
+                if (_classes.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppConstants.darkSurface : Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: isDark ? AppConstants.darkBorder : const Color(0xFFEAE8F5)),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<int?>(
+                        value: _selectedClassId,
+                        isExpanded: true,
+                        hint: const Text('Select Class / Batch'),
+                        items: _classes.map((c) {
+                          return DropdownMenuItem<int?>(
+                            value: c['id'],
+                            child: Text('${c['name']} - ${c['section']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                           );
                         }).toList(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-            ],
-
-            // Controls: Class selector & Day tabs
-            if (isMobile) ...[
-              DropdownButtonHideUnderline(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).cardColor,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.grey.shade300),
-                  ),
-                  child: DropdownButton<int?>(
-                    isExpanded: true,
-                    value: _selectedClassId,
-                    hint: const Text('Select Class / Batch'),
-                    items: [
-                      const DropdownMenuItem<int?>(value: null, child: Text('All Classes & Batches', style: TextStyle(fontWeight: FontWeight.bold))),
-                      ..._classes.map((c) {
-                        final shiftTag = c['shift_name'] != null ? ' [${c['shift_name']}]' : '';
-                        return DropdownMenuItem<int?>(
-                          value: c['id'],
-                          child: Text('${c['name']} - ${c['section']}$shiftTag', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        );
-                      }),
-                    ],
-                    onChanged: (id) {
-                      setState(() => _selectedClassId = id);
-                      _loadSlots();
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: List.generate(_days.length, (idx) {
-                    final isSel = _selectedDay == idx;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(_days[idx]),
-                        selected: isSel,
-                        selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                        onSelected: (_) {
-                          setState(() => _selectedDay = idx);
+                        onChanged: (id) {
+                          setState(() => _selectedClassId = id);
                           _loadSlots();
                         },
                       ),
-                    );
-                  }),
-                ),
-              ),
-            ] else ...[
-              Row(
-                children: [
-                  DropdownButton<int?>(
-                    value: _selectedClassId,
-                    hint: const Text('Select Class / Batch'),
-                    items: [
-                      const DropdownMenuItem<int?>(value: null, child: Text('All Classes & Batches', style: TextStyle(fontWeight: FontWeight.bold))),
-                      ..._classes.map((c) {
-                        final shiftTag = c['shift_name'] != null ? ' [${c['shift_name']}]' : '';
-                        return DropdownMenuItem<int?>(
-                          value: c['id'],
-                          child: Text('${c['name']} - ${c['section']}$shiftTag', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        );
-                      }),
-                    ],
-                    onChanged: (id) {
-                      setState(() => _selectedClassId = id);
-                      _loadSlots();
-                    },
-                  ),
-                  const SizedBox(width: 24),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: List.generate(_days.length, (idx) {
-                          final isSel = _selectedDay == idx;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(_days[idx]),
-                              selected: isSel,
-                              selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                              onSelected: (_) {
-                                setState(() => _selectedDay = idx);
-                                _loadSlots();
-                              },
-                            ),
-                          );
-                        }),
-                      ),
                     ),
                   ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 20),
+                const SizedBox(height: 16),
 
-            // Slots list / grid
-            Expanded(
-              child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _slots.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.event_busy_outlined, size: 48, color: Colors.grey.shade400),
-                              const SizedBox(height: 12),
-                              Text('No sessions scheduled for ${_days[_selectedDay]}.', style: TextStyle(color: Colors.grey.shade500)),
-                            ],
-                          ),
-                        )
-                      : ListView.separated(
-                          itemCount: _slots.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 12),
-                          itemBuilder: (context, i) {
-                            final slot = _slots[i];
-                            return Card(
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                side: BorderSide(color: Colors.grey.shade200),
+                // Timeline List
+                Expanded(
+                  child: _isLoading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _slots.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.event_busy_outlined, size: 48, color: Colors.grey.shade400),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'No sessions scheduled for ${_days[_selectedDay]}.',
+                                    style: TextStyle(color: Colors.grey.shade500),
+                                  ),
+                                ],
                               ),
-                              child: ListTile(
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                leading: Container(
-                                  width: 48,
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    'P${slot['period_number']}',
-                                    style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary, fontSize: 15),
-                                  ),
-                                ),
-                                title: Row(
-                                  children: [
-                                    Text(slot['subject_name'] ?? 'Subject', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                    if (slot['shift_name'] != null) ...[
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: Colors.amber.shade50,
-                                          border: Border.all(color: Colors.amber.shade200),
-                                          borderRadius: BorderRadius.circular(6),
+                            )
+                          : ListView.builder(
+                              physics: const BouncingScrollPhysics(),
+                              itemCount: _slots.length,
+                              itemBuilder: (context, i) {
+                                final slot = _slots[i];
+                                final isLast = i == _slots.length - 1;
+                                final startTime = slot['start_time'] ?? '09:00 AM';
+                                final endTime = slot['end_time'] ?? '10:00 AM';
+                                final subjectName = slot['subject_name'] ?? 'Mathematics';
+                                final room = slot['room_number'] != null ? 'Room ${slot['room_number']}' : 'Room 101';
+                                final teacher = slot['teacher_name'] != null ? 'by ${slot['teacher_name']}' : 'by Faculty';
+
+                                return IntrinsicHeight(
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      // Time Column
+                                      SizedBox(
+                                        width: 72,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(top: 8),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                startTime,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 11,
+                                                  color: Color(0xFF64748B),
+                                                ),
+                                              ),
+                                              Text(
+                                                '- $endTime',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  color: Colors.grey.shade400,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
-                                        child: Text(
-                                          slot['shift_name'],
-                                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
+                                      ),
+
+                                      // Vertical Timeline Line & Dot Node
+                                      Column(
+                                        children: [
+                                          Container(
+                                            width: 12,
+                                            height: 12,
+                                            margin: const EdgeInsets.only(top: 10),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF5038ED),
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: Colors.white, width: 2),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: const Color(0xFF5038ED).withValues(alpha: 0.35),
+                                                  blurRadius: 6,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (!isLast)
+                                            Expanded(
+                                              child: Container(
+                                                width: 2,
+                                                color: const Color(0xFFE2E8F0),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(width: 14),
+
+                                      // Timetable Session Card
+                                      Expanded(
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(bottom: 12),
+                                          child: EduFlowCard(
+                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                            child: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(
+                                                        subjectName,
+                                                        style: TextStyle(
+                                                          fontWeight: FontWeight.bold,
+                                                          fontSize: 14,
+                                                          color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 2),
+                                                      Text(
+                                                        room,
+                                                        style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                                                      ),
+                                                      const SizedBox(height: 1),
+                                                      Text(
+                                                        teacher,
+                                                        style: const TextStyle(
+                                                          fontSize: 12,
+                                                          color: Color(0xFF6B51FF),
+                                                          fontWeight: FontWeight.w500,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                if (canManage)
+                                                  IconButton(
+                                                    icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.red),
+                                                    onPressed: () => _removeSlot(slot),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ],
-                                  ],
-                                ),
-                                subtitle: Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
-                                    'Lecturer: ${slot['teacher_name'] ?? 'Unassigned'} • Room: ${slot['room_number'] ?? 'Standard Hall'}',
-                                    style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
                                   ),
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: Colors.grey.shade100,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    '${slot['start_time']} - ${slot['end_time']}',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppConstants.darkSlate),
-                                  ),
-                                ),
-                                    if (canManage)
-                                      IconButton(
-                                        tooltip: 'Remove session',
-                                        icon: const Icon(Icons.delete_outline, size: 20),
-                                        onPressed: () => _removeSlot(slot as Map),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+                                );
+                              },
+                            ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+
+          // Floating "+ Add Session" Pill Button (if canManage)
+          if (canManage)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 16,
+              child: Center(
+                child: EduFlowPillButton(
+                  label: 'Add Session',
+                  icon: Icons.add_rounded,
+                  onPressed: _addSlot,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -424,136 +393,64 @@ class _WorkloadDialog extends StatefulWidget {
 }
 
 class _WorkloadDialogState extends State<_WorkloadDialog> {
-  List<dynamic> _workload = [];
   bool _loading = true;
+  List<dynamic> _teachers = [];
+  List<dynamic> _conflicts = [];
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _fetch();
   }
 
-  void _load() async {
+  Future<void> _fetch() async {
     try {
       final res = await ApiService().get('/timetable/workload');
-      setState(() {
-        _workload = res is List ? res : [];
-        _loading = false;
-      });
+      if (res is Map && mounted) {
+        setState(() {
+          _teachers = res['teachers'] is List ? res['teachers'] : [];
+          _conflicts = res['conflicts'] is List ? res['conflicts'] : [];
+          _loading = false;
+        });
+      }
     } catch (_) {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Row(
-        children: [
-          Icon(Icons.speed, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Text(
-              'Faculty Workload & Conflicts',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 750,
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
-        ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text('Faculty Workload & Conflicts', style: TextStyle(fontWeight: FontWeight.bold)),
+      content: SizedBox(
+        width: 480,
+        height: 380,
         child: _loading
-            ? const SizedBox(
-                height: 140,
-                child: Center(child: CircularProgressIndicator()),
-              )
-            : _workload.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.assignment_turned_in_outlined, size: 48, color: Colors.grey.shade400),
-                        const SizedBox(height: 12),
-                        Text(
-                          'No faculty workload assigned yet.',
-                          style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  )
-                : Scrollbar(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.vertical,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: DataTable(
-                          headingRowColor: WidgetStateProperty.all(Colors.grey.shade100),
-                          columns: const [
-                            DataColumn(label: Text('Lecturer / Faculty', style: TextStyle(fontWeight: FontWeight.bold))),
-                            DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.bold))),
-                            DataColumn(label: Text('Weekly Lectures', style: TextStyle(fontWeight: FontWeight.bold))),
-                            DataColumn(label: Text('Hours / Limit', style: TextStyle(fontWeight: FontWeight.bold))),
-                            DataColumn(label: Text('Utilization', style: TextStyle(fontWeight: FontWeight.bold))),
-                          ],
-                          rows: _workload.map((w) {
-                            final isOver = w['is_overloaded'] == true;
-                            final util = w['utilization_pct'] ?? 0.0;
-                            return DataRow(
-                              cells: [
-                                DataCell(Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(w['full_name'] ?? 'Faculty', style: const TextStyle(fontWeight: FontWeight.bold)),
-                                    Text(w['department'] ?? 'General', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-                                  ],
-                                )),
-                                DataCell(Text(
-                                  w['employment_type'] == 'visiting_lecturer' ? 'Visiting / Hourly' : 'Permanent',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: w['employment_type'] == 'visiting_lecturer' ? Colors.orange.shade800 : Colors.indigo.shade800,
-                                  ),
-                                )),
-                                DataCell(Text('${w['lectures_per_week']} sessions', style: const TextStyle(fontWeight: FontWeight.bold))),
-                                DataCell(Text('${w['weekly_hours_scheduled']} / ${w['max_weekly_hours']} hrs')),
-                                DataCell(Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: isOver ? Colors.red.shade100 : Colors.green.shade100,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        '$util%',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 12,
-                                          color: isOver ? Colors.red.shade800 : Colors.green.shade800,
-                                        ),
-                                      ),
-                                    ),
-                                    if (isOver) ...[
-                                      const SizedBox(width: 4),
-                                      const Icon(Icons.warning_amber_rounded, color: Colors.red, size: 16),
-                                    ],
-                                  ],
-                                )),
-                              ],
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ),
-                  ),
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                children: [
+                  if (_conflicts.isNotEmpty) ...[
+                    const Text('Schedule Conflicts Detected', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                    const SizedBox(height: 8),
+                    ..._conflicts.map((c) => ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.warning, color: Colors.red),
+                          title: Text('${c['teacher_name']} is double-booked'),
+                          subtitle: Text('Day: ${c['day']}, Period: ${c['period']}'),
+                        )),
+                    const Divider(),
+                  ],
+                  const Text('Weekly Hours by Teacher', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  ..._teachers.map((t) => ListTile(
+                        dense: true,
+                        leading: const CircleAvatar(child: Icon(Icons.person, size: 16)),
+                        title: Text(t['name'] ?? ''),
+                        trailing: Text('${t['weekly_periods'] ?? 0} periods/wk', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      )),
+                ],
+              ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
