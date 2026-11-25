@@ -74,13 +74,18 @@ class _TeachersScreenState extends State<TeachersScreen> {
 
     return Scaffold(
       backgroundColor: isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
-      body: Stack(
-        children: [
-          _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 80),
-                  child: _teachers.isEmpty
+      floatingActionButton: canManage
+          ? FloatingActionButton.extended(
+              onPressed: _addFaculty,
+              icon: const Icon(Icons.add),
+              label: const Text('Add faculty'),
+            )
+          : null,
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: _teachers.isEmpty
                       ? Center(
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -165,21 +170,6 @@ class _TeachersScreenState extends State<TeachersScreen> {
                           },
                         ),
                 ),
-          if (canManage)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 16,
-              child: Center(
-                child: EduFlowPillButton(
-                  label: 'Add Faculty',
-                  icon: Icons.add_rounded,
-                  onPressed: _addFaculty,
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

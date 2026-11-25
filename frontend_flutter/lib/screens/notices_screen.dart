@@ -115,14 +115,19 @@ class _NoticesScreenState extends State<NoticesScreen> {
 
     return Scaffold(
       backgroundColor: isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
-      body: Stack(
-        children: [
-          _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 80),
-                  child: Column(
+      floatingActionButton: canPublish
+          ? FloatingActionButton.extended(
+              onPressed: _showPublishNoticeDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('Add notice'),
+            )
+          : null,
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Filter Tabs (All, General, Events, Exam)
@@ -267,28 +272,6 @@ class _NoticesScreenState extends State<NoticesScreen> {
                     ],
                   ),
                 ),
-
-          // Floating / Bottom Action Button
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 16,
-            child: Center(
-              child: EduFlowPillButton(
-                label: canPublish ? 'Publish Notice' : 'View All Notices',
-                icon: canPublish ? Icons.add_rounded : Icons.arrow_forward_rounded,
-                onPressed: () {
-                  if (canPublish) {
-                    _showPublishNoticeDialog();
-                  } else {
-                    setState(() => _selectedFilter = 'All');
-                  }
-                },
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

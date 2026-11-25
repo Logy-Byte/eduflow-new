@@ -272,11 +272,16 @@ class _StudentsScreenState extends State<StudentsScreen> {
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
-      body: Stack(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
-            child: Column(
+      floatingActionButton: canManage
+          ? FloatingActionButton.extended(
+              onPressed: _showAdmitDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('Add student'),
+            )
+          : null,
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_isLoading) ...[
@@ -481,23 +486,6 @@ class _StudentsScreenState extends State<StudentsScreen> {
               ],
             ),
           ),
-
-          // Floating "+ Add Student" Pill Button at Bottom Center
-          if (canManage)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 16,
-              child: Center(
-                child: EduFlowPillButton(
-                  label: 'Add Student',
-                  icon: Icons.add_rounded,
-                  onPressed: _showAdmitDialog,
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 

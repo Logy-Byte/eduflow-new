@@ -188,12 +188,17 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
-      body: Stack(
-        children: [
-          SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 80),
-            child: Column(
+      floatingActionButton: canCreate
+          ? FloatingActionButton.extended(
+              onPressed: () => _saveAssignment(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add assignment'),
+            )
+          : null,
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_isLoading) ...[
@@ -397,23 +402,6 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
               ],
             ),
           ),
-
-          // Floating "+ Create Assignment" Pill Button
-          if (canCreate)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 16,
-              child: Center(
-                child: EduFlowPillButton(
-                  label: 'Create Assignment',
-                  icon: Icons.add_rounded,
-                  onPressed: () => _saveAssignment(),
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 

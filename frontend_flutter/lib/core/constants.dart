@@ -128,6 +128,22 @@ class AppConstants {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         elevation: 6,
       ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: accent,
+        foregroundColor: Colors.white,
+        elevation: 4,
+        focusElevation: 6,
+        hoverElevation: 6,
+        highlightElevation: 8,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        extendedPadding:
+            const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        extendedTextStyle: const TextStyle(
+          fontWeight: FontWeight.w600,
+          fontSize: 14,
+          letterSpacing: 0.2,
+        ),
+      ),
       listTileTheme: ListTileThemeData(
           shape: RoundedRectangleBorder(borderRadius: radius)),
     );

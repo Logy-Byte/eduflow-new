@@ -140,11 +140,16 @@ class _TimetableScreenState extends State<TimetableScreen> {
 
     return Scaffold(
       backgroundColor: isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
-      body: Stack(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 80),
-            child: Column(
+      floatingActionButton: canManage
+          ? FloatingActionButton.extended(
+              onPressed: _addSlot,
+              icon: const Icon(Icons.add),
+              label: const Text('Add session'),
+            )
+          : null,
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Day Selector Horizontal Pills (Mon, Tue, Wed, Thu, Fri, Sat)
@@ -365,23 +370,6 @@ class _TimetableScreenState extends State<TimetableScreen> {
               ],
             ),
           ),
-
-          // Floating "+ Add Session" Pill Button (if canManage)
-          if (canManage)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 16,
-              child: Center(
-                child: EduFlowPillButton(
-                  label: 'Add Session',
-                  icon: Icons.add_rounded,
-                  onPressed: _addSlot,
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }
