@@ -6,6 +6,7 @@ import '../widgets/timetable_slot_form.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/eduflow_toast.dart';
 
 class TimetableScreen extends StatefulWidget {
   const TimetableScreen({super.key});
@@ -99,11 +100,11 @@ class _TimetableScreenState extends State<TimetableScreen> {
         if (_selectedShiftId != null) 'shift_id': _selectedShiftId,
       });
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Session added.')));
+      EduFlowToast.showSuccess(context, 'Session added.');
       _loadSlots();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        EduFlowToast.showError(context, friendlyError(e));
       }
     }
   }
@@ -127,7 +128,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
       _loadSlots();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        EduFlowToast.showError(context, friendlyError(e));
       }
     }
   }

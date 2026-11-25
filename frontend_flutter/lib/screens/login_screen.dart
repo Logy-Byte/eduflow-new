@@ -5,6 +5,7 @@ import '../state/auth_provider.dart';
 import '../widgets/eduflow_logo.dart';
 import '../widgets/eduflow_illustrations.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/eduflow_toast.dart';
 
 class LoginScreen extends StatefulWidget {
   final bool startAtForm;
@@ -70,11 +71,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     final slug = _slugController.text.trim();
 
     if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter your email and password.'),
-          backgroundColor: Colors.red,
-        ),
+      EduFlowToast.showError(
+        context,
+        'Please enter your email and password.',
       );
       return;
     }
@@ -84,11 +83,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     if (success && mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop(true);
     } else if (!success && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(auth.errorMessage ?? 'Login failed. Please check your credentials.'),
-          backgroundColor: Colors.red.shade700,
-        ),
+      EduFlowToast.showError(
+        context,
+        auth.errorMessage ?? 'Login failed. Please check your credentials.',
       );
     }
   }
@@ -101,21 +98,17 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     final desiredSubdomain = _regSubdomainController.text.trim();
 
     if (schoolName.isEmpty || adminName.isEmpty || email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please fill in all required registration fields.'),
-          backgroundColor: Colors.red,
-        ),
+      EduFlowToast.showError(
+        context,
+        'Please fill in all required registration fields.',
       );
       return;
     }
 
     if (password.length < 6) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Password must be at least 6 characters.'),
-          backgroundColor: Colors.red,
-        ),
+      EduFlowToast.showError(
+        context,
+        'Password must be at least 6 characters.',
       );
       return;
     }
@@ -134,11 +127,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     if (success && mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop(true);
     } else if (!success && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(auth.errorMessage ?? 'Institution registration failed.'),
-          backgroundColor: Colors.red.shade700,
-        ),
+      EduFlowToast.showError(
+        context,
+        auth.errorMessage ?? 'Institution registration failed.',
       );
     }
   }

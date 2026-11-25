@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_toast.dart';
 
 /// Asks the user to confirm a delete. Returns true only when they confirm.
 Future<bool> confirmDelete(
@@ -301,8 +302,7 @@ class _SubjectFormState extends State<_SubjectForm> {
           onPressed: () {
             if (!_key.currentState!.validate()) return;
             if (!editing && _grade != null && _sectionIds.isEmpty) {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(const SnackBar(content: Text('Select at least one section')));
+              EduFlowToast.showWarning(context, 'Select at least one section');
               return;
             }
             final ids = [for (final c in _sectionsOf(_grade)) if (_sectionIds.contains(c['id'])) c['id'] as int];

@@ -8,6 +8,7 @@ import '../widgets/fee_structures.dart';
 import '../core/constants.dart';
 import '../widgets/eduflow_illustrations.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/eduflow_toast.dart';
 
 class FeesScreen extends StatefulWidget {
   const FeesScreen({super.key});
@@ -142,8 +143,9 @@ class _FeesScreenState extends State<FeesScreen> {
                       if (ctx.mounted) Navigator.pop(ctx);
                       _loadFees();
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Payment recorded successfully!'), backgroundColor: Colors.green),
+                        EduFlowToast.showSuccess(
+                          context,
+                          'Payment recorded successfully!',
                         );
                       }
                     } catch (e) {
@@ -192,7 +194,7 @@ class _FeesScreenState extends State<FeesScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        EduFlowToast.showError(context, friendlyError(e));
       }
     }
   }
@@ -206,11 +208,11 @@ class _FeesScreenState extends State<FeesScreen> {
       await ApiService().post('/fees/invoices', body);
       _loadFees();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invoice created.')));
+        EduFlowToast.showSuccess(context, 'Invoice created.');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        EduFlowToast.showError(context, friendlyError(e));
       }
     }
   }
@@ -480,8 +482,9 @@ class _FeesScreenState extends State<FeesScreen> {
                         } else if (_invoices.isNotEmpty) {
                           _showCollectPaymentDialog(_invoices.first);
                         } else {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('No pending fees found.')),
+                          EduFlowToast.showInfo(
+                            context,
+                            'No pending fees found.',
                           );
                         }
                       },

@@ -7,6 +7,7 @@ import '../core/friendly_error.dart';
 import '../widgets/student_edit_form.dart';
 import '../widgets/api_error_notice.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/eduflow_toast.dart';
 
 class StudentsScreen extends StatefulWidget {
   const StudentsScreen({super.key});
@@ -218,10 +219,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
                             if (!mounted) return;
                             Navigator.pop(ctx);
                             _loadData();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content:
-                                      Text('Student admitted successfully.')),
+                            EduFlowToast.showSuccess(
+                              context,
+                              'Student admitted successfully.',
                             );
                           } catch (e) {
                             setDialogState(() {
@@ -254,13 +254,11 @@ class _StudentsScreenState extends State<StudentsScreen> {
     try {
       await ApiService().put('/students/${s['id']}', data);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Student updated.')));
+      EduFlowToast.showSuccess(context, 'Student updated.');
       _loadData();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        EduFlowToast.showError(context, friendlyError(e));
       }
     }
   }

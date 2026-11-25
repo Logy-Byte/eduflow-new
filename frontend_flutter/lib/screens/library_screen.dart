@@ -4,6 +4,7 @@ import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/book_form.dart';
 import '../widgets/library_circulation.dart';
+import '../widgets/eduflow_toast.dart';
 import '../core/friendly_error.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -41,7 +42,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    EduFlowToast.show(context, msg);
   }
 
   Future<void> _saveBook({Map<String, dynamic>? existing}) async {
@@ -103,11 +104,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
       if (data == null) return;
       await ApiService().post('/library/issue', {'book_id': book['id'], ...data});
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Book issued.')));
+      _toast('Book issued.');
       _loadBooks();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        _toast(friendlyError(e));
       }
     }
   }
@@ -127,11 +128,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
       }
       await ApiService().post('/library/issues/${issue['id']}/return', {'fine_amount': fine});
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Book returned.')));
+      _toast('Book returned.');
       _loadBooks();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        _toast(friendlyError(e));
       }
     }
   }

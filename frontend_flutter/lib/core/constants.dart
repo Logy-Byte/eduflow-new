@@ -125,7 +125,8 @@ class AppConstants {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: radius),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        elevation: 6,
       ),
       listTileTheme: ListTileThemeData(
           shape: RoundedRectangleBorder(borderRadius: radius)),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_service.dart';
 import '../core/friendly_error.dart';
+import 'eduflow_toast.dart';
 
 /// Lets the signed-in user change their own password.
 /// Returns true when the password was changed.
@@ -11,8 +12,7 @@ Future<bool> showChangePassword(BuildContext context) async {
     builder: (ctx) => const _ChangePasswordDialog(),
   );
   if (changed == true && context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Password changed.')));
+    EduFlowToast.showSuccess(context, 'Password changed.');
   }
   return changed == true;
 }

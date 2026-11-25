@@ -7,6 +7,7 @@ import '../widgets/faculty_form.dart';
 import '../widgets/faculty_edit_form.dart';
 import '../core/friendly_error.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/eduflow_toast.dart';
 
 class TeachersScreen extends StatefulWidget {
   const TeachersScreen({super.key});
@@ -44,11 +45,11 @@ class _TeachersScreenState extends State<TeachersScreen> {
     try {
       await ApiService().post('/teachers', values);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Faculty added')));
+      EduFlowToast.showSuccess(context, 'Faculty added');
       await _loadTeachers();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      EduFlowToast.showError(context, friendlyError(e));
     }
   }
 
@@ -58,11 +59,11 @@ class _TeachersScreenState extends State<TeachersScreen> {
     try {
       await ApiService().put('/teachers/${t['id']}', values);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Faculty updated.')));
+      EduFlowToast.showSuccess(context, 'Faculty updated.');
       await _loadTeachers();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      EduFlowToast.showError(context, friendlyError(e));
     }
   }
 

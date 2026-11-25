@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
+import '../core/friendly_error.dart';
+import '../widgets/eduflow_toast.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -47,7 +49,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _loadMessages();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Send failed: $e')));
+        EduFlowToast.showError(context, 'Send failed: ${friendlyError(e)}');
       }
     }
   }

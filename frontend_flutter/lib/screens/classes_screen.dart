@@ -5,6 +5,7 @@ import '../state/auth_provider.dart';
 import '../widgets/crud_dialogs.dart';
 import '../widgets/room_forms.dart';
 import '../core/friendly_error.dart';
+import '../widgets/eduflow_toast.dart';
 
 class ClassesScreen extends StatefulWidget {
   const ClassesScreen({super.key});
@@ -67,7 +68,7 @@ class _ClassesScreenState extends State<ClassesScreen> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    EduFlowToast.show(context, msg);
   }
 
   Future<void> _saveClass({Map<String, dynamic>? existing}) async {

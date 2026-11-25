@@ -6,6 +6,7 @@ import '../state/auth_provider.dart';
 import '../widgets/notice_form.dart';
 import '../core/friendly_error.dart';
 import '../widgets/notice_share.dart';
+import '../widgets/eduflow_toast.dart';
 import '../core/constants.dart';
 import '../widgets/eduflow_ui_components.dart';
 
@@ -42,7 +43,7 @@ class _NoticesScreenState extends State<NoticesScreen> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    EduFlowToast.show(context, msg);
   }
 
   Future<void> _deleteNotice(Map<String, dynamic> n) async {

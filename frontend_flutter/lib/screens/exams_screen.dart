@@ -6,6 +6,7 @@ import '../widgets/crud_dialogs.dart';
 import '../widgets/exam_form.dart';
 import '../widgets/exam_schedule_grades.dart';
 import '../core/friendly_error.dart';
+import '../widgets/eduflow_toast.dart';
 
 class ExamsScreen extends StatefulWidget {
   const ExamsScreen({super.key});
@@ -48,7 +49,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    EduFlowToast.show(context, msg);
   }
 
   Future<void> _saveExam({Map<String, dynamic>? existing}) async {

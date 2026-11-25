@@ -9,6 +9,7 @@ import '../widgets/setup_forms.dart';
 import '../widgets/board_form.dart';
 import '../widgets/campus_forms.dart';
 import '../widgets/plans_view.dart';
+import '../widgets/eduflow_toast.dart';
 import '../core/friendly_error.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -65,7 +66,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    EduFlowToast.show(context, msg);
   }
 
   Future<void> _saveYear({Map<String, dynamic>? existing}) async {
@@ -279,11 +280,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       await auth.updateBoard(board);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Board saved.')));
+        _toast('Board saved.');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        _toast(friendlyError(e));
       }
     }
   }
@@ -379,8 +380,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       plans: res is List ? res : const [], currentPlanName: org?.planName);
                                 } catch (e) {
                                   if (!mounted) return;
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+                                  _toast(friendlyError(e));
                                 }
                               },
                               child: const Text('View plans', style: TextStyle(fontSize: 12)),

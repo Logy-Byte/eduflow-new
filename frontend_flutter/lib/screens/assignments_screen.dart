@@ -11,6 +11,7 @@ import '../core/constants.dart';
 import '../widgets/api_error_notice.dart';
 import '../widgets/eduflow_illustrations.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/eduflow_toast.dart';
 
 class AssignmentsScreen extends StatefulWidget {
   const AssignmentsScreen({super.key});
@@ -57,7 +58,7 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    EduFlowToast.show(context, msg);
   }
 
   Future<void> _saveAssignment({Map<String, dynamic>? existing}) async {
@@ -118,13 +119,11 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
     try {
       await ApiService().post('/assignments/${a['id']}/submit', body);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Work submitted.')));
+        _toast('Work submitted.');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        _toast(friendlyError(e));
       }
     }
   }
@@ -152,13 +151,11 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
         await ApiService()
             .put('/assignments/submissions/${picked['id']}/grade', body);
         if (!mounted) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Grade saved.')));
+        _toast('Grade saved.');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+        _toast(friendlyError(e));
       }
     }
   }

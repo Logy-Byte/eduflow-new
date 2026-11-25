@@ -8,6 +8,7 @@ import '../core/friendly_error.dart';
 import '../widgets/api_error_notice.dart';
 import '../widgets/eduflow_illustrations.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/eduflow_toast.dart';
 
 class AttendanceScreen extends StatefulWidget {
   const AttendanceScreen({super.key});
@@ -149,17 +150,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         _showMarkingSheet = false;
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Attendance recorded successfully!'),
-              backgroundColor: Colors.green),
+        EduFlowToast.showSuccess(
+          context,
+          'Attendance recorded successfully!',
         );
       }
     } catch (e) {
       setState(() => _isSaving = false);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Error: $e')));
+        EduFlowToast.showError(context, friendlyError(e));
       }
     }
   }
