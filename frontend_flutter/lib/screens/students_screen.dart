@@ -8,6 +8,7 @@ import '../widgets/student_edit_form.dart';
 import '../widgets/api_error_notice.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/eduflow_toast.dart';
+import '../widgets/eduflow_form_sheet.dart';
 
 class StudentsScreen extends StatefulWidget {
   const StudentsScreen({super.key});
@@ -70,123 +71,116 @@ class _StudentsScreenState extends State<StudentsScreen> {
     int? classId = _classes.isNotEmpty ? _classes.first['id'] : null;
     String? dialogError;
     bool isSaving = false;
+    bool hidePassword = true;
 
-    showDialog(
+    showEduFlowModal(
       context: context,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20)),
-              title: const Text('Admit New Student',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
-              content: SizedBox(
-                width: 440,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (dialogError != null) ...[
-                        Container(
-                          width: double.infinity,
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.errorContainer,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(Icons.error_outline,
-                                  size: 20,
-                                  color: Theme.of(context).colorScheme.error),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  dialogError!,
-                                  style: TextStyle(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onErrorContainer,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      TextField(
-                        controller: nameCtrl,
-                        decoration: const InputDecoration(
-                            labelText: 'Student Full Name *'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: emailCtrl,
-                        decoration:
-                            const InputDecoration(labelText: 'Student Email *'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: passCtrl,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'First password *',
-                          helperText: 'At least 8 characters',
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<int>(
-                        value: classId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                            labelText: 'Class & Section *'),
-                        items: _classes.map((c) {
-                          return DropdownMenuItem<int>(
-                            value: c['id'],
-                            child: Text('${c['name']} - ${c['section']}',
-                                overflow: TextOverflow.ellipsis),
-                          );
-                        }).toList(),
-                        onChanged: (val) => setDialogState(() => classId = val),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: rollCtrl,
-                        decoration: const InputDecoration(
-                            labelText: 'Roll Number (e.g. 10A-15)'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: phoneCtrl,
-                        decoration:
-                            const InputDecoration(labelText: 'Contact Phone'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: parentCtrl,
-                        decoration: const InputDecoration(
-                            labelText: 'Parent / Guardian Name'),
-                      ),
-                    ],
+            return EduFlowFormSheet(
+              title: 'Admit New Student',
+              subtitle: 'Enroll student and assign class & initial credentials',
+              icon: Icons.person_add_rounded,
+              error: dialogError,
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Student Full Name *',
+                      hintText: 'e.g. John Doe',
+                      prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Student Email *',
+                      hintText: 'student@example.com',
+                      prefixIcon: Icon(Icons.mail_outline_rounded, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: passCtrl,
+                    obscureText: hidePassword,
+                    decoration: InputDecoration(
+                      labelText: 'First password *',
+                      helperText: 'At least 8 characters',
+                      prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          hidePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 20,
+                        ),
+                        onPressed: () => setDialogState(
+                            () => hidePassword = !hidePassword),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<int>(
+                    value: classId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Class & Section *',
+                      prefixIcon: Icon(Icons.school_outlined, size: 20),
+                    ),
+                    items: _classes.map((c) {
+                      return DropdownMenuItem<int>(
+                        value: c['id'],
+                        child: Text('${c['name']} - ${c['section']}',
+                            overflow: TextOverflow.ellipsis),
+                      );
+                    }).toList(),
+                    onChanged: (val) => setDialogState(() => classId = val),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: rollCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Roll Number (e.g. 10A-15)',
+                      hintText: '10A-15',
+                      prefixIcon: Icon(Icons.badge_outlined, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Contact Phone',
+                      hintText: '+1 234 567 8900',
+                      prefixIcon: Icon(Icons.phone_outlined, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: parentCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Parent / Guardian Name',
+                      hintText: 'Parent or Guardian Full Name',
+                      prefixIcon: Icon(Icons.family_restroom_outlined, size: 20),
+                    ),
+                  ),
+                ],
               ),
               actions: [
                 TextButton(
                   onPressed: isSaving ? null : () => Navigator.pop(ctx),
                   child: const Text('Cancel'),
                 ),
+                const SizedBox(width: 8),
                 FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF5038ED),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
                   onPressed: isSaving
                       ? null
                       : () async {

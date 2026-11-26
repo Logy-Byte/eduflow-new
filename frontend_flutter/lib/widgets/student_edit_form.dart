@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Edit an existing student. Returns the changed values to send with PUT,
 /// or null if cancelled. Status is not editable here.
@@ -7,7 +8,7 @@ Future<Map<String, dynamic>?> showStudentEditForm(
   required Map<String, dynamic> student,
   required List<dynamic> classes,
 }) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _StudentEditForm(student: student, classes: classes),
   );
@@ -55,65 +56,86 @@ class _StudentEditFormState extends State<_StudentEditForm> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Edit student'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: _name,
-                  decoration: const InputDecoration(labelText: 'Full name'),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Enter the full name'
-                      : null,
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<int>(
-                  value: _classId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Class'),
-                  items: widget.classes
-                      .map((c) => DropdownMenuItem<int>(
-                          value: c['id'] as int,
-                          child: Text('${c['name']} - ${c['section']}', overflow: TextOverflow.ellipsis)))
-                      .toList(),
-                  onChanged: (v) => setState(() => _classId = v),
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _roll,
-                    decoration:
-                        const InputDecoration(labelText: 'Roll number')),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _phone,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Phone')),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _parent,
-                    decoration:
-                        const InputDecoration(labelText: 'Parent name')),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _parentPhone,
-                    keyboardType: TextInputType.phone,
-                    decoration:
-                        const InputDecoration(labelText: 'Parent phone')),
-              ],
+    return EduFlowFormSheet(
+      title: 'Edit student',
+      subtitle: 'Update student academic and contact records',
+      icon: Icons.person_rounded,
+      body: Form(
+        key: _key,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Full name',
+                prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
+              ),
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Enter the full name'
+                  : null,
             ),
-          ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<int>(
+              value: _classId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Class',
+                prefixIcon: Icon(Icons.school_outlined, size: 20),
+              ),
+              items: widget.classes
+                  .map((c) => DropdownMenuItem<int>(
+                      value: c['id'] as int,
+                      child: Text('${c['name']} - ${c['section']}',
+                          overflow: TextOverflow.ellipsis)))
+                  .toList(),
+              onChanged: (v) => setState(() => _classId = v),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _roll,
+              decoration: const InputDecoration(
+                labelText: 'Roll number',
+                prefixIcon: Icon(Icons.badge_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Phone',
+                prefixIcon: Icon(Icons.phone_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _parent,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Parent name',
+                prefixIcon: Icon(Icons.family_restroom_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _parentPhone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Parent phone',
+                prefixIcon: Icon(Icons.phone_outlined, size: 20),
+              ),
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

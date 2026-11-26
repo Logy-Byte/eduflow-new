@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Lists the rooms. Returns true when the user taps "Add room".
 Future<bool> showRoomsDialog(BuildContext context,
@@ -41,55 +42,68 @@ Future<Map<String, dynamic>?> showRoomForm(BuildContext context) {
   final capacity = TextEditingController(text: '40');
   final key = GlobalKey<FormState>();
   String type = 'classroom';
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, set) => AlertDialog(
-        title: const Text('Add room'),
-        content: SizedBox(
-          width: 420,
-          child: Form(
-            key: key,
-            child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                TextFormField(
-                  controller: number,
-                  decoration: const InputDecoration(labelText: 'Room number or name *'),
-                  validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a room number' : null,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: building,
-                  decoration: const InputDecoration(labelText: 'Building (optional)'),
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: capacity,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Seats *'),
-                  validator: (v) {
-                    final n = int.tryParse((v ?? '').trim());
-                    return (n == null || n < 1 || n > 5000) ? 'Enter 1 to 5000' : null;
-                  },
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<String>(
-                  value: type,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Type'),
-                  items: const [
-                    DropdownMenuItem(value: 'classroom', child: Text('Classroom')),
-                    DropdownMenuItem(value: 'lab', child: Text('Lab')),
-                    DropdownMenuItem(value: 'hall', child: Text('Hall')),
-                  ],
-                  onChanged: (v) => set(() => type = v ?? 'classroom'),
-                ),
-              ]),
+      builder: (ctx, set) => EduFlowFormSheet(
+        title: 'Add room',
+        subtitle: 'Define classroom, lab, or hall specifications',
+        icon: Icons.meeting_room_outlined,
+        body: Form(
+          key: key,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextFormField(
+              controller: number,
+              decoration: const InputDecoration(
+                labelText: 'Room number or name *',
+                hintText: 'e.g. 101 or Physics Lab',
+                prefixIcon: Icon(Icons.meeting_room_outlined, size: 20),
+              ),
+              validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a room number' : null,
             ),
-          ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: building,
+              decoration: const InputDecoration(
+                labelText: 'Building (optional)',
+                hintText: 'e.g. Science Block',
+                prefixIcon: Icon(Icons.domain_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: capacity,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Seats *',
+                hintText: 'e.g. 40',
+                prefixIcon: Icon(Icons.chair_outlined, size: 20),
+              ),
+              validator: (v) {
+                final n = int.tryParse((v ?? '').trim());
+                return (n == null || n < 1 || n > 5000) ? 'Enter 1 to 5000' : null;
+              },
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              value: type,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Type',
+                prefixIcon: Icon(Icons.category_outlined, size: 20),
+              ),
+              items: const [
+                DropdownMenuItem(value: 'classroom', child: Text('Classroom')),
+                DropdownMenuItem(value: 'lab', child: Text('Lab')),
+                DropdownMenuItem(value: 'hall', child: Text('Hall')),
+              ],
+              onChanged: (v) => set(() => type = v ?? 'classroom'),
+            ),
+          ]),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          const SizedBox(width: 8),
           FilledButton(
             onPressed: () {
               if (!key.currentState!.validate()) return;

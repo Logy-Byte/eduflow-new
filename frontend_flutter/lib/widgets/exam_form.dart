@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 const examTypes = ['term', 'unit', 'final', 'quiz'];
 
@@ -15,7 +16,7 @@ String _fmtExamDate(DateTime d) =>
 
 /// Add or edit an exam. Pass [initial] to edit. Returns the values to send, or null if cancelled.
 Future<Map<String, dynamic>?> showExamForm(BuildContext context, {Map<String, dynamic>? initial}) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => ExamForm(initial: initial),
   );
@@ -61,6 +62,7 @@ class _ExamFormState extends State<ExamForm> {
       decoration: InputDecoration(
         labelText: label,
         hintText: 'YYYY-MM-DD',
+        prefixIcon: const Icon(Icons.calendar_month_outlined, size: 20),
         suffixIcon: IconButton(icon: const Icon(Icons.calendar_today, size: 18), onPressed: () => _pick(c)),
       ),
       validator: validator,
@@ -70,44 +72,57 @@ class _ExamFormState extends State<ExamForm> {
   @override
   Widget build(BuildContext context) {
     final editing = widget.initial != null;
-    return AlertDialog(
-      title: Text(editing ? 'Edit exam' : 'Add exam'),
-      content: Form(
+    return EduFlowFormSheet(
+      title: editing ? 'Edit exam' : 'Add exam',
+      subtitle: 'Schedule exam dates and examination type',
+      icon: Icons.quiz_outlined,
+      body: Form(
         key: _key,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _name,
-                maxLength: 120,
-                decoration: const InputDecoration(labelText: 'Exam name'),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              controller: _name,
+              maxLength: 120,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Exam name',
+                hintText: 'e.g. Midterm Examination',
+                prefixIcon: Icon(Icons.title_rounded, size: 20),
               ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<String>(
-                value: _type,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Type'),
-                items: [for (final t in examTypes) DropdownMenuItem(value: t, child: Text(examTypeLabel(t)))],
-                onChanged: (v) => setState(() => _type = v ?? _type),
+              validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a name' : null,
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              value: _type,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Type',
+                prefixIcon: Icon(Icons.category_outlined, size: 20),
               ),
-              const SizedBox(height: 14),
-              _dateField(_start, 'Start date', (v) => _parseExamDate(v) == null ? 'Use YYYY-MM-DD' : null),
-              const SizedBox(height: 14),
-              _dateField(_end, 'End date', (v) {
-                final e = _parseExamDate(v);
-                if (e == null) return 'Use YYYY-MM-DD';
-                final s = _parseExamDate(_start.text);
-                if (s != null && e.isBefore(s)) return 'End must not be before start';
-                return null;
-              }),
-            ],
-          ),
+              items: [for (final t in examTypes) DropdownMenuItem(value: t, child: Text(examTypeLabel(t)))],
+              onChanged: (v) => setState(() => _type = v ?? _type),
+            ),
+            const SizedBox(height: 14),
+            _dateField(_start, 'Start date', (v) => _parseExamDate(v) == null ? 'Use YYYY-MM-DD' : null),
+            const SizedBox(height: 14),
+            _dateField(_end, 'End date', (v) {
+              final e = _parseExamDate(v);
+              if (e == null) return 'Use YYYY-MM-DD';
+              final s = _parseExamDate(_start.text);
+              if (s != null && e.isBefore(s)) return 'End must not be before start';
+              return null;
+            }),
+          ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

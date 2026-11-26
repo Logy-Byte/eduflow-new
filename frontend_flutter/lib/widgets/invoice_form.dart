@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Create one fee invoice for a student. [students] items need `id` and
 /// `full_name`. Returns the request body, or null if cancelled.
@@ -6,7 +7,7 @@ Future<Map<String, dynamic>?> showInvoiceForm(
   BuildContext context, {
   required List<dynamic> students,
 }) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _InvoiceForm(students: students),
   );
@@ -51,68 +52,81 @@ class _InvoiceFormState extends State<_InvoiceForm> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('New fee invoice'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<int>(
-                  value: _studentId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Student *'),
-                  items: [
-                    for (final s in widget.students)
-                      DropdownMenuItem<int>(
-                          value: s['id'] as int, child: Text('${s['full_name']}')),
-                  ],
-                  onChanged: (v) => setState(() => _studentId = v),
-                  validator: (v) => v == null ? 'Choose a student' : null,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _title,
-                  decoration: const InputDecoration(labelText: 'Fee title *'),
-                  validator: (v) =>
-                      (v ?? '').trim().isEmpty ? 'Enter a title' : null,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _amount,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Amount (INR) *'),
-                  validator: (v) {
-                    final n = double.tryParse((v ?? '').trim());
-                    return (n == null || n <= 0)
-                        ? 'Enter an amount greater than zero'
-                        : null;
-                  },
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _due,
-                  readOnly: true,
-                  onTap: _pickDate,
-                  decoration: const InputDecoration(
-                      labelText: 'Due date *',
-                      suffixIcon: Icon(Icons.calendar_today, size: 18)),
-                  validator: (v) =>
-                      (v ?? '').isEmpty ? 'Choose a due date' : null,
-                ),
+    return EduFlowFormSheet(
+      title: 'New fee invoice',
+      subtitle: 'Generate fee invoice and set due date for student',
+      icon: Icons.receipt_long_rounded,
+      body: Form(
+        key: _key,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<int>(
+              value: _studentId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Student *',
+                prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
+              ),
+              items: [
+                for (final s in widget.students)
+                  DropdownMenuItem<int>(
+                      value: s['id'] as int, child: Text('${s['full_name']}')),
               ],
+              onChanged: (v) => setState(() => _studentId = v),
+              validator: (v) => v == null ? 'Choose a student' : null,
             ),
-          ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _title,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Fee title *',
+                hintText: 'e.g. Term 1 Tuition Fee',
+                prefixIcon: Icon(Icons.title_rounded, size: 20),
+              ),
+              validator: (v) =>
+                  (v ?? '').trim().isEmpty ? 'Enter a title' : null,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _amount,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Amount (INR) *',
+                hintText: 'e.g. 5000',
+                prefixIcon: Icon(Icons.currency_rupee_rounded, size: 20),
+              ),
+              validator: (v) {
+                final n = double.tryParse((v ?? '').trim());
+                return (n == null || n <= 0)
+                    ? 'Enter an amount greater than zero'
+                    : null;
+              },
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _due,
+              readOnly: true,
+              onTap: _pickDate,
+              decoration: const InputDecoration(
+                labelText: 'Due date *',
+                prefixIcon: Icon(Icons.calendar_month_outlined, size: 20),
+                suffixIcon: Icon(Icons.calendar_today, size: 18),
+              ),
+              validator: (v) =>
+                  (v ?? '').isEmpty ? 'Choose a due date' : null,
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

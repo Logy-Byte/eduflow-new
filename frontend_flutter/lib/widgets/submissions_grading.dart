@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Lists the submissions for one assignment. Returns the submission chosen
 /// for grading, or null if closed.
@@ -68,7 +69,7 @@ Future<Map<String, dynamic>?> showGradeSubmissionForm(
   required double maxMarks,
   Map<String, dynamic>? current,
 }) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _GradeForm(maxMarks: maxMarks, current: current),
   );
@@ -101,42 +102,51 @@ class _GradeFormState extends State<_GradeForm> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Grade submission'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _key,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _marks,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                    labelText: 'Marks', helperText: 'Out of ${widget.maxMarks}'),
-                validator: (v) {
-                  final n = double.tryParse((v ?? '').trim());
-                  return (n == null || n < 0 || n > widget.maxMarks)
-                      ? 'Enter 0 to ${widget.maxMarks}'
-                      : null;
-                },
+    return EduFlowFormSheet(
+      title: 'Grade submission',
+      subtitle: 'Score student response out of ${widget.maxMarks} and leave teacher feedback',
+      icon: Icons.grade_outlined,
+      body: Form(
+        key: _key,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              controller: _marks,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Marks',
+                helperText: 'Out of ${widget.maxMarks}',
+                prefixIcon: const Icon(Icons.star_outline_rounded, size: 20),
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _feedback,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Feedback (optional)'),
+              validator: (v) {
+                final n = double.tryParse((v ?? '').trim());
+                return (n == null || n < 0 || n > widget.maxMarks)
+                    ? 'Enter 0 to ${widget.maxMarks}'
+                    : null;
+              },
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _feedback,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Feedback (optional)',
+                hintText: 'Add constructive feedback or suggestions...',
+                prefixIcon: Icon(Icons.comment_outlined, size: 20),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

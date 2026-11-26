@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 final _clock = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
 
@@ -83,7 +84,7 @@ Future<Map<String, dynamic>?> showScheduleForm(
   required List<dynamic> subjects,
   DateTime? today,
 }) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _ScheduleForm(
         classes: classes, subjects: subjects, today: today ?? DateTime.now()),
@@ -124,130 +125,202 @@ class _ScheduleFormState extends State<_ScheduleForm> {
     final subjects = widget.subjects
         .where((s) => s['class_id'] == null || s['class_id'] == _classId)
         .toList();
-    return AlertDialog(
-      title: const Text('Add paper'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<int>(
-                  value: _classId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Class'),
-                  items: widget.classes
-                      .map((c) => DropdownMenuItem<int>(
-                          value: c['id'] as int,
-                          child: Text('${c['name']} - ${c['section']}')))
-                      .toList(),
-                  onChanged: (v) => setState(() {
-                    _classId = v;
-                    _subjectId = null;
-                  }),
-                  validator: (v) => v == null ? 'Choose a class' : null,
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<int>(
-                  value: _subjectId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Subject'),
-                  items: subjects
-                      .map((s) => DropdownMenuItem<int>(
-                          value: s['id'] as int, child: Text('${s['name']}')))
-                      .toList(),
-                  onChanged: (v) => setState(() => _subjectId = v),
-                  validator: (v) => v == null ? 'Choose a subject' : null,
-                ),
-                const SizedBox(height: 14),
-                FormField<DateTime>(
-                  validator: (_) => _date == null ? 'Choose the exam date' : null,
-                  builder: (state) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Exam date'),
-                    subtitle: Text(
-                        state.hasError
-                            ? state.errorText!
-                            : (_date == null ? 'Not chosen' : _ymd(_date!)),
-                        style: TextStyle(
-                            color: state.hasError
-                                ? Theme.of(context).colorScheme.error
-                                : null)),
-                    trailing: const Icon(Icons.calendar_today_outlined),
-                    onTap: () async {
-                      final d = await showDatePicker(
-                        context: context,
-                        initialDate: widget.today,
-                        firstDate: widget.today.subtract(const Duration(days: 365)),
-                        lastDate: widget.today.add(const Duration(days: 730)),
-                      );
-                      if (d != null) {
-                        setState(() => _date = d);
-                        state.didChange(d);
-                      }
-                    },
+    return EduFlowFormSheet(
+      title: 'Add paper',
+      subtitle: 'Schedule exam subject paper, timings, and pass criteria',
+      icon: Icons.description_outlined,
+      body: Form(
+        key: _key,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DropdownButtonFormField<int>(
+              value: _classId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Class',
+                prefixIcon: Icon(Icons.school_outlined, size: 20),
+              ),
+              items: widget.classes
+                  .map((c) => DropdownMenuItem<int>(
+                      value: c['id'] as int,
+                      child: Text('${c['name']} - ${c['section']}')))
+                  .toList(),
+              onChanged: (v) => setState(() {
+                _classId = v;
+                _subjectId = null;
+              }),
+              validator: (v) => v == null ? 'Choose a class' : null,
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<int>(
+              value: _subjectId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Subject',
+                prefixIcon: Icon(Icons.menu_book_outlined, size: 20),
+              ),
+              items: subjects
+                  .map((s) => DropdownMenuItem<int>(
+                      value: s['id'] as int, child: Text('${s['name']}')))
+                  .toList(),
+              onChanged: (v) => setState(() => _subjectId = v),
+              validator: (v) => v == null ? 'Choose a subject' : null,
+            ),
+            const SizedBox(height: 14),
+            FormField<DateTime>(
+              validator: (_) => _date == null ? 'Choose the exam date' : null,
+              builder: (state) => Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF1E293B)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: state.hasError
+                        ? Theme.of(context).colorScheme.error
+                        : (Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFE2E8F0)),
                   ),
                 ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _start,
-                  decoration: const InputDecoration(
-                      labelText: 'Start time', hintText: '09:00'),
-                  validator: (v) => _clock.hasMatch((v ?? '').trim())
-                      ? null
-                      : 'Use 24 hour time like 09:00',
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.calendar_month_outlined,
+                      size: 20,
+                      color: state.hasError
+                          ? Theme.of(context).colorScheme.error
+                          : Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Exam Date',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: state.hasError
+                                  ? Theme.of(context).colorScheme.error
+                                  : Theme.of(context)
+                                      .colorScheme
+                                      .onSurface
+                                      .withOpacity(0.6),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            state.hasError
+                                ? state.errorText!
+                                : (_date == null ? 'Tap calendar to choose' : _ymd(_date!)),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: state.hasError
+                                  ? Theme.of(context).colorScheme.error
+                                  : Theme.of(context).colorScheme.onSurface,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Pick date',
+                      icon: const Icon(Icons.edit_calendar_outlined),
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: context,
+                          initialDate: widget.today,
+                          firstDate: widget.today.subtract(const Duration(days: 365)),
+                          lastDate: widget.today.add(const Duration(days: 730)),
+                        );
+                        if (d != null) {
+                          setState(() => _date = d);
+                          state.didChange(d);
+                        }
+                      },
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _end,
-                  decoration: const InputDecoration(
-                      labelText: 'End time', hintText: '12:00'),
-                  validator: (v) {
-                    final e = (v ?? '').trim();
-                    if (!_clock.hasMatch(e)) return 'Use 24 hour time like 12:00';
-                    final s = _start.text.trim();
-                    if (_clock.hasMatch(s) && e.compareTo(s) <= 0) {
-                      return 'End must be after the start';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _max,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Maximum marks'),
-                  validator: (v) {
-                    final n = double.tryParse((v ?? '').trim());
-                    return (n == null || n <= 0) ? 'Enter more than 0' : null;
-                  },
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _pass,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Passing marks'),
-                  validator: (v) {
-                    final n = double.tryParse((v ?? '').trim());
-                    final m = double.tryParse(_max.text.trim());
-                    if (n == null || n < 0) return 'Enter 0 or more';
-                    if (m != null && n > m) return 'Cannot be above the maximum';
-                    return null;
-                  },
-                ),
-              ],
+              ),
             ),
-          ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _start,
+              decoration: const InputDecoration(
+                labelText: 'Start time',
+                hintText: '09:00',
+                prefixIcon: Icon(Icons.access_time_rounded, size: 20),
+              ),
+              validator: (v) => _clock.hasMatch((v ?? '').trim())
+                  ? null
+                  : 'Use 24 hour time like 09:00',
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _end,
+              decoration: const InputDecoration(
+                labelText: 'End time',
+                hintText: '12:00',
+                prefixIcon: Icon(Icons.timer_off_outlined, size: 20),
+              ),
+              validator: (v) {
+                final e = (v ?? '').trim();
+                if (!_clock.hasMatch(e)) return 'Use 24 hour time like 12:00';
+                final s = _start.text.trim();
+                if (_clock.hasMatch(s) && e.compareTo(s) <= 0) {
+                  return 'End must be after the start';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _max,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Maximum marks',
+                hintText: 'e.g. 100',
+                prefixIcon: Icon(Icons.grade_outlined, size: 20),
+              ),
+              validator: (v) {
+                final n = double.tryParse((v ?? '').trim());
+                return (n == null || n <= 0) ? 'Enter more than 0' : null;
+              },
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _pass,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Passing marks',
+                hintText: 'e.g. 35',
+                prefixIcon: Icon(Icons.check_circle_outline_rounded, size: 20),
+              ),
+              validator: (v) {
+                final n = double.tryParse((v ?? '').trim());
+                final m = double.tryParse(_max.text.trim());
+                if (n == null || n < 0) return 'Enter 0 or more';
+                if (m != null && n > m) return 'Cannot be above the maximum';
+                return null;
+              },
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

@@ -9,6 +9,7 @@ import '../core/constants.dart';
 import '../widgets/eduflow_illustrations.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/eduflow_toast.dart';
+import '../widgets/eduflow_form_sheet.dart';
 
 class FeesScreen extends StatefulWidget {
   const FeesScreen({super.key});
@@ -44,117 +45,137 @@ class _FeesScreenState extends State<FeesScreen> {
   }
 
   void _showCollectPaymentDialog(dynamic inv) {
-    final amountCtrl = TextEditingController(text: '${inv['total_amount'] - inv['paid_amount']}');
+    final due = (inv['total_amount'] as num) - (inv['paid_amount'] as num);
+    final amountCtrl = TextEditingController(text: '$due');
     String paymentMethod = 'upi';
     String? dialogError;
     bool isSaving = false;
 
-    showDialog(
+    showEduFlowModal(
       context: context,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              title: Text('Collect Fee - ${inv['invoice_number']}'),
-              content: SizedBox(
-                width: 380,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (dialogError != null) ...[
-                      Container(
-                        width: double.infinity,
-                        margin: const EdgeInsets.only(bottom: 12),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.errorContainer,
-                          borderRadius: BorderRadius.circular(8),
+            return EduFlowFormSheet(
+              title: 'Collect Fee Payment',
+              subtitle: 'Invoice ${inv['invoice_number']} • ${inv['student_name']}',
+              icon: Icons.payments_rounded,
+              error: dialogError,
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primary.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.primary.withOpacity(0.2),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.person_outline_rounded,
+                          size: 20,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.error_outline, size: 18, color: Theme.of(context).colorScheme.error),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                dialogError!,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${inv['student_name']}',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                              ),
+                              Text(
+                                'Roll: ${inv['roll_number'] ?? 'N/A'} • Remaining Due: ₹$due',
                                 style: TextStyle(
-                                  color: Theme.of(context).colorScheme.onErrorContainer,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
+                                  fontSize: 12,
+                                  color: Theme.of(context).colorScheme.onSurface.withOpacity(0.65),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                    Text('Student: ${inv['student_name']} (Roll: ${inv['roll_number'] ?? 'N/A'})'),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: amountCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Payment Amount (INR) *'),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      value: paymentMethod,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Payment Mode'),
-                      items: const [
-                        DropdownMenuItem(value: 'upi', child: Text('UPI / QR Code')),
-                        DropdownMenuItem(value: 'cash', child: Text('Cash Counter')),
-                        DropdownMenuItem(value: 'card', child: Text('Debit / Credit Card')),
-                        DropdownMenuItem(value: 'netbanking', child: Text('Net Banking')),
                       ],
-                      onChanged: (val) => setDialogState(() => paymentMethod = val ?? 'upi'),
                     ),
-                  ],
-                ),
+                  ),
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Payment Amount (INR) *',
+                      prefixIcon: Icon(Icons.currency_rupee_rounded, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    value: paymentMethod,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Payment Mode',
+                      prefixIcon: Icon(Icons.account_balance_wallet_outlined, size: 20),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'upi', child: Text('UPI / QR Code')),
+                      DropdownMenuItem(value: 'cash', child: Text('Cash Counter')),
+                      DropdownMenuItem(value: 'card', child: Text('Debit / Credit Card')),
+                      DropdownMenuItem(value: 'netbanking', child: Text('Net Banking')),
+                    ],
+                    onChanged: (val) => setDialogState(() => paymentMethod = val ?? 'upi'),
+                  ),
+                ],
               ),
               actions: [
-                TextButton(onPressed: isSaving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+                TextButton(
+                  onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: 8),
                 FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF5038ED),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: isSaving ? null : () async {
-                    final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
-                    final due = (inv['total_amount'] as num) - (inv['paid_amount'] as num);
-                    if (amt > due + 0.000001) {
-                      setDialogState(() => dialogError = 'The amount still due is ₹$due.');
-                      return;
-                    }
-                    if (amt <= 0) {
-                      setDialogState(() => dialogError = 'Enter an amount greater than zero.');
-                      return;
-                    }
-                    setDialogState(() {
-                      isSaving = true;
-                      dialogError = null;
-                    });
-                    try {
-                      await ApiService().post('/fees/payments', {
-                        'invoice_id': inv['id'],
-                        'amount': amt,
-                        'payment_method': paymentMethod,
-                      });
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      _loadFees();
-                      if (mounted) {
-                        EduFlowToast.showSuccess(
-                          context,
-                          'Payment recorded successfully!',
-                        );
-                      }
-                    } catch (e) {
-                      setDialogState(() {
-                        isSaving = false;
-                        dialogError = friendlyError(e);
-                      });
-                    }
-                  },
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                          final currentDue = (inv['total_amount'] as num) - (inv['paid_amount'] as num);
+                          if (amt > currentDue + 0.000001) {
+                            setDialogState(() => dialogError = 'The amount still due is ₹$currentDue.');
+                            return;
+                          }
+                          if (amt <= 0) {
+                            setDialogState(() => dialogError = 'Enter an amount greater than zero.');
+                            return;
+                          }
+                          setDialogState(() {
+                            isSaving = true;
+                            dialogError = null;
+                          });
+                          try {
+                            await ApiService().post('/fees/payments', {
+                              'invoice_id': inv['id'],
+                              'amount': amt,
+                              'payment_method': paymentMethod,
+                            });
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            _loadFees();
+                            if (mounted) {
+                              EduFlowToast.showSuccess(
+                                context,
+                                'Payment recorded successfully!',
+                              );
+                            }
+                          } catch (e) {
+                            setDialogState(() {
+                              isSaving = false;
+                              dialogError = friendlyError(e);
+                            });
+                          }
+                        },
                   child: isSaving
                       ? const SizedBox(
                           width: 18,

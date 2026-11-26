@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// A student's answer for one assignment. Returns {content} or null.
 Future<Map<String, dynamic>?> showSubmitWorkForm(
@@ -7,24 +8,28 @@ Future<Map<String, dynamic>?> showSubmitWorkForm(
 }) {
   final ctrl = TextEditingController();
   final key = GlobalKey<FormState>();
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text('Submit: $title'),
-      content: SizedBox(
-        width: 460,
-        child: Form(
-          key: key,
-          child: TextFormField(
-            controller: ctrl,
-            maxLines: 6,
-            decoration: const InputDecoration(labelText: 'Your answer *'),
-            validator: (v) => (v ?? '').trim().isEmpty ? 'Write your answer first' : null,
+    builder: (ctx) => EduFlowFormSheet(
+      title: 'Submit: $title',
+      subtitle: 'Type your completed assignment response or submission text',
+      icon: Icons.upload_file_rounded,
+      body: Form(
+        key: key,
+        child: TextFormField(
+          controller: ctrl,
+          maxLines: 6,
+          decoration: const InputDecoration(
+            labelText: 'Your answer *',
+            hintText: 'Type your answer or paste submission link/text here...',
+            prefixIcon: Icon(Icons.edit_note_rounded, size: 20),
           ),
+          validator: (v) => (v ?? '').trim().isEmpty ? 'Write your answer first' : null,
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!key.currentState!.validate()) return;

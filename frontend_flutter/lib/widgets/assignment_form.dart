@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Add or edit an assignment. The class and subject are chosen by the user from
 /// [classes] and [subjects]; nothing is picked for them. Returns the values to
@@ -10,7 +11,7 @@ Future<Map<String, dynamic>?> showAssignmentForm(
   required List<dynamic> subjects,
   Map<String, dynamic>? initial,
 }) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) =>
         _AssignmentForm(classes: classes, subjects: subjects, initial: initial),
@@ -83,113 +84,190 @@ class _AssignmentFormState extends State<_AssignmentForm> {
         ],
       );
     }
-    return AlertDialog(
-      title: Text(editing ? 'Edit assignment' : 'New assignment'),
-      content: Form(
+    return EduFlowFormSheet(
+      title: editing ? 'Edit assignment' : 'New assignment',
+      subtitle: 'Set assignment title, subject, instructions, and due date',
+      icon: Icons.assignment_outlined,
+      body: Form(
         key: _key,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _title,
-                decoration: const InputDecoration(labelText: 'Title'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              controller: _title,
+              decoration: const InputDecoration(
+                labelText: 'Title',
+                prefixIcon: Icon(Icons.edit_note_rounded, size: 20),
               ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<int>(
-                value: _classId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Class'),
-                items: [
-                  for (final c in widget.classes)
-                    DropdownMenuItem<int>(
-                        value: c['id'] as int,
-                        child: Text('${c['name']} - ${c['section']}')),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<int>(
+              value: _classId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Class',
+                prefixIcon: Icon(Icons.school_outlined, size: 20),
+              ),
+              items: [
+                for (final c in widget.classes)
+                  DropdownMenuItem<int>(
+                      value: c['id'] as int,
+                      child: Text('${c['name']} - ${c['section']}')),
+              ],
+              validator: (v) => v == null ? 'Choose a class' : null,
+              onChanged: (v) => setState(() {
+                _classId = v;
+                if (_subjectId != null &&
+                    !_subjectChoices.any((s) => s['id'] == _subjectId)) {
+                  _subjectId = null;
+                }
+              }),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<int>(
+              value: _subjectId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Subject',
+                prefixIcon: Icon(Icons.menu_book_outlined, size: 20),
+              ),
+              items: [
+                for (final s in _subjectChoices)
+                  DropdownMenuItem<int>(
+                      value: s['id'] as int, child: Text('${s['name']}')),
+              ],
+              validator: (v) => v == null ? 'Choose a subject' : null,
+              onChanged: (v) => setState(() => _subjectId = v),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _desc,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Instructions (optional)',
+                prefixIcon: Icon(Icons.description_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _marks,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Maximum marks',
+                prefixIcon: Icon(Icons.grade_outlined, size: 20),
+              ),
+              validator: (v) {
+                final n = double.tryParse((v ?? '').trim());
+                return (n == null || n <= 0 || n > 10000)
+                    ? 'Enter marks above 0 and up to 10000'
+                    : null;
+              },
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF1E293B)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _dateMissing
+                      ? Theme.of(context).colorScheme.error
+                      : (Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFE2E8F0)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.calendar_month_outlined,
+                    size: 20,
+                    color: _dateMissing
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Due Date',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: _dateMissing
+                                ? Theme.of(context).colorScheme.error
+                                : Theme.of(context)
+                                    .colorScheme
+                                    .onSurface
+                                    .withOpacity(0.6),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _due == null
+                              ? 'Tap calendar to select due date'
+                              : DateFormat('EEE, dd MMM yyyy').format(_due!),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: _dateMissing
+                                ? Theme.of(context).colorScheme.error
+                                : Theme.of(context).colorScheme.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Pick due date',
+                    icon: const Icon(Icons.edit_calendar_outlined),
+                    onPressed: () async {
+                      final now = DateTime.now();
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _due ?? now,
+                        firstDate: DateTime(now.year - 1),
+                        lastDate: DateTime(now.year + 3),
+                      );
+                      if (picked != null) {
+                        setState(() {
+                          _due = picked;
+                          _dateMissing = false;
+                        });
+                      }
+                    },
+                  ),
                 ],
-                validator: (v) => v == null ? 'Choose a class' : null,
-                onChanged: (v) => setState(() {
-                  _classId = v;
-                  if (_subjectId != null &&
-                      !_subjectChoices.any((s) => s['id'] == _subjectId))
-                    _subjectId = null;
-                }),
               ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<int>(
-                value: _subjectId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Subject'),
-                items: [
-                  for (final s in _subjectChoices)
-                    DropdownMenuItem<int>(
-                        value: s['id'] as int, child: Text('${s['name']}')),
-                ],
-                validator: (v) => v == null ? 'Choose a subject' : null,
-                onChanged: (v) => setState(() => _subjectId = v),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _desc,
-                maxLines: 3,
-                decoration:
-                    const InputDecoration(labelText: 'Instructions (optional)'),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _marks,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Maximum marks'),
-                validator: (v) {
-                  final n = double.tryParse((v ?? '').trim());
-                  return (n == null || n <= 0 || n > 10000)
-                      ? 'Enter marks above 0 and up to 10000'
-                      : null;
-                },
-              ),
-              const SizedBox(height: 14),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Due date'),
-                subtitle: Text(
-                  _due == null
-                      ? 'Not chosen'
-                      : DateFormat('EEE, dd MMM yyyy').format(_due!),
+            ),
+            if (_dateMissing)
+              Padding(
+                padding: const EdgeInsets.only(left: 14, top: 4),
+                child: Text(
+                  'Please select a due date',
                   style: TextStyle(
-                      color: _dateMissing
-                          ? Theme.of(context).colorScheme.error
-                          : null),
-                ),
-                trailing: IconButton(
-                  tooltip: 'Pick due date',
-                  icon: const Icon(Icons.calendar_month),
-                  onPressed: () async {
-                    final now = DateTime.now();
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _due ?? now,
-                      firstDate: DateTime(now.year - 1),
-                      lastDate: DateTime(now.year + 3),
-                    );
-                    if (picked != null) {
-                      setState(() {
-                        _due = picked;
-                        _dateMissing = false;
-                      });
-                    }
-                  },
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             final ok = _key.currentState!.validate();

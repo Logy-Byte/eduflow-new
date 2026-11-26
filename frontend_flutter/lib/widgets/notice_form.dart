@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Publish or edit a notice. Pass [initial] to edit. Returns the values to send,
 /// or null if cancelled.
 Future<Map<String, dynamic>?> showNoticeForm(BuildContext context,
     {Map<String, dynamic>? initial}) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _NoticeForm(initial: initial),
   );
@@ -42,69 +43,86 @@ class _NoticeFormState extends State<_NoticeForm> {
   @override
   Widget build(BuildContext context) {
     final editing = widget.initial != null;
-    return AlertDialog(
-      title: Text(editing ? 'Edit notice' : 'Broadcast Campus Circular'),
-      content: Form(
+    return EduFlowFormSheet(
+      title: editing ? 'Edit notice' : 'Broadcast Campus Circular',
+      subtitle: 'Announce notices and broadcast updates across campus',
+      icon: Icons.campaign_rounded,
+      body: Form(
         key: _key,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _title,
-                decoration: const InputDecoration(labelText: 'Circular Title'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              controller: _title,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Circular Title',
+                hintText: 'e.g. Sports Day Schedule Announced',
+                prefixIcon: Icon(Icons.title_rounded, size: 20),
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _content,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                    labelText: 'Circular Details / Message'),
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Enter the message'
-                    : null,
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _content,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Circular Details / Message',
+                hintText: 'Type notice description here...',
+                prefixIcon: Icon(Icons.description_outlined, size: 20),
               ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                value: _priority,
-                decoration: const InputDecoration(labelText: 'Priority Level'),
-                items: const [
-                  DropdownMenuItem(
-                      value: 'normal', child: Text('Normal Priority')),
-                  DropdownMenuItem(value: 'high', child: Text('High Priority')),
-                  DropdownMenuItem(
-                      value: 'urgent', child: Text('Urgent Notice')),
-                ],
-                onChanged: (v) => setState(() => _priority = v ?? 'normal'),
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Enter the message'
+                  : null,
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              value: _priority,
+              decoration: const InputDecoration(
+                labelText: 'Priority Level',
+                prefixIcon: Icon(Icons.flag_outlined, size: 20),
               ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                value: _audience,
-                decoration: const InputDecoration(labelText: 'Target Audience'),
-                items: const [
-                  DropdownMenuItem(
-                      value: 'all', child: Text('Entire Campus (All)')),
-                  DropdownMenuItem(
-                      value: 'students', child: Text('Students Only')),
-                  DropdownMenuItem(
-                      value: 'teachers', child: Text('Faculty Only')),
-                  DropdownMenuItem(
-                      value: 'parents', child: Text('Parents Only')),
-                ],
-                onChanged: (v) => setState(() => _audience = v ?? 'all'),
+              items: const [
+                DropdownMenuItem(
+                    value: 'normal', child: Text('Normal Priority')),
+                DropdownMenuItem(value: 'high', child: Text('High Priority')),
+                DropdownMenuItem(
+                    value: 'urgent', child: Text('Urgent Notice')),
+              ],
+              onChanged: (v) => setState(() => _priority = v ?? 'normal'),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              value: _audience,
+              decoration: const InputDecoration(
+                labelText: 'Target Audience',
+                prefixIcon: Icon(Icons.groups_outlined, size: 20),
               ),
-            ],
-          ),
+              items: const [
+                DropdownMenuItem(
+                    value: 'all', child: Text('Entire Campus (All)')),
+                DropdownMenuItem(
+                    value: 'students', child: Text('Students Only')),
+                DropdownMenuItem(
+                    value: 'teachers', child: Text('Faculty Only')),
+                DropdownMenuItem(
+                    value: 'parents', child: Text('Parents Only')),
+              ],
+              onChanged: (v) => setState(() => _audience = v ?? 'all'),
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Add a faculty member. The admin types the first password; there is no
 /// default. Returns the values to send, or null if cancelled.
 Future<Map<String, dynamic>?> showFacultyForm(BuildContext context) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => const _FacultyForm(),
   );
@@ -39,82 +40,102 @@ class _FacultyFormState extends State<_FacultyForm> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Add faculty'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: _name,
-                  decoration: const InputDecoration(labelText: 'Full name'),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Enter the full name'
-                      : null,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                  validator: (v) {
-                    final t = (v ?? '').trim();
-                    final ok = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t);
-                    return ok ? null : 'Enter a valid email';
-                  },
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _password,
-                  obscureText: _hide,
-                  decoration: InputDecoration(
-                    labelText: 'First password',
-                    helperText: 'At least 8 characters',
-                    suffixIcon: IconButton(
-                      tooltip: _hide ? 'Show' : 'Hide',
-                      icon: Icon(
-                          _hide ? Icons.visibility : Icons.visibility_off),
-                      onPressed: () => setState(() => _hide = !_hide),
-                    ),
-                  ),
-                  validator: (v) => (v == null || v.length < 8)
-                      ? 'Use at least 8 characters'
-                      : null,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _phone,
-                    keyboardType: TextInputType.phone,
-                    decoration:
-                        const InputDecoration(labelText: 'Phone')),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _code,
-                    decoration: const InputDecoration(
-                        labelText: 'Employee code')),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _qualification,
-                    decoration: const InputDecoration(
-                        labelText: 'Qualification')),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _designation,
-                    decoration: const InputDecoration(
-                        labelText: 'Designation')),
-              ],
+    return EduFlowFormSheet(
+      title: 'Add faculty',
+      subtitle: 'Create a new faculty profile and set initial login password',
+      icon: Icons.badge_rounded,
+      body: Form(
+        key: _key,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Full name',
+                prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
+              ),
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Enter the full name'
+                  : null,
             ),
-          ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                prefixIcon: Icon(Icons.mail_outline_rounded, size: 20),
+              ),
+              validator: (v) {
+                final t = (v ?? '').trim();
+                final ok = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t);
+                return ok ? null : 'Enter a valid email';
+              },
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _password,
+              obscureText: _hide,
+              decoration: InputDecoration(
+                labelText: 'First password',
+                helperText: 'At least 8 characters',
+                prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                suffixIcon: IconButton(
+                  tooltip: _hide ? 'Show' : 'Hide',
+                  icon: Icon(
+                      _hide ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                      size: 20),
+                  onPressed: () => setState(() => _hide = !_hide),
+                ),
+              ),
+              validator: (v) => (v == null || v.length < 8)
+                  ? 'Use at least 8 characters'
+                  : null,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Phone',
+                prefixIcon: Icon(Icons.phone_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _code,
+              decoration: const InputDecoration(
+                labelText: 'Employee code',
+                prefixIcon: Icon(Icons.tag_rounded, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _qualification,
+              decoration: const InputDecoration(
+                labelText: 'Qualification',
+                prefixIcon: Icon(Icons.school_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _designation,
+              decoration: const InputDecoration(
+                labelText: 'Designation',
+                prefixIcon: Icon(Icons.work_outline_rounded, size: 20),
+              ),
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

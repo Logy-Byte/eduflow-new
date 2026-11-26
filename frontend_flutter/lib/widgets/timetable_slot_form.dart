@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 final _time = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
 
@@ -10,7 +11,7 @@ Future<Map<String, dynamic>?> showTimetableSlotForm(
   required List<dynamic> subjects,
   required List<dynamic> teachers,
 }) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _SlotForm(subjects: subjects, teachers: teachers),
   );
@@ -43,87 +44,100 @@ class _SlotFormState extends State<_SlotForm> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Add session'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<int>(
-                  value: _subjectId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Subject'),
-                  items: widget.subjects
-                      .map((s) => DropdownMenuItem<int>(
-                          value: s['id'] as int,
-                          child: Text('${s['name']}')))
-                      .toList(),
-                  onChanged: (v) => setState(() => _subjectId = v),
-                  validator: (v) => v == null ? 'Choose a subject' : null,
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<int>(
-                  value: _teacherId,
-                  isExpanded: true,
-                  decoration:
-                      const InputDecoration(labelText: 'Faculty (optional)'),
-                  items: widget.teachers
-                      .map((t) => DropdownMenuItem<int>(
-                          value: t['user_id'] as int,
-                          child: Text('${t['full_name']}')))
-                      .toList(),
-                  onChanged: (v) => setState(() => _teacherId = v),
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _period,
-                  keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Period number (1 to 8)'),
-                  validator: (v) {
-                    final n = int.tryParse((v ?? '').trim());
-                    return (n == null || n < 1 || n > 8)
-                        ? 'Enter a number from 1 to 8'
-                        : null;
-                  },
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _start,
-                  decoration: const InputDecoration(
-                      labelText: 'Start time', hintText: '09:00'),
-                  validator: (v) => _time.hasMatch((v ?? '').trim())
-                      ? null
-                      : 'Use 24 hour time like 09:00',
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _end,
-                  decoration: const InputDecoration(
-                      labelText: 'End time', hintText: '09:45'),
-                  validator: (v) {
-                    final e = (v ?? '').trim();
-                    if (!_time.hasMatch(e)) return 'Use 24 hour time like 09:45';
-                    final s = _start.text.trim();
-                    if (_time.hasMatch(s) && e.compareTo(s) <= 0) {
-                      return 'End must be after the start';
-                    }
-                    return null;
-                  },
-                ),
-              ],
+    return EduFlowFormSheet(
+      title: 'Add session',
+      subtitle: 'Schedule subject session time and assign teacher',
+      icon: Icons.schedule_rounded,
+      body: Form(
+        key: _key,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<int>(
+              value: _subjectId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Subject',
+                prefixIcon: Icon(Icons.menu_book_outlined, size: 20),
+              ),
+              items: widget.subjects
+                  .map((s) => DropdownMenuItem<int>(
+                      value: s['id'] as int,
+                      child: Text('${s['name']}')))
+                  .toList(),
+              onChanged: (v) => setState(() => _subjectId = v),
+              validator: (v) => v == null ? 'Choose a subject' : null,
             ),
-          ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<int>(
+              value: _teacherId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Faculty (optional)',
+                prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
+              ),
+              items: widget.teachers
+                  .map((t) => DropdownMenuItem<int>(
+                      value: t['user_id'] as int,
+                      child: Text('${t['full_name']}')))
+                  .toList(),
+              onChanged: (v) => setState(() => _teacherId = v),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _period,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Period number (1 to 8)',
+                hintText: 'e.g. 1',
+                prefixIcon: Icon(Icons.format_list_numbered_rounded, size: 20),
+              ),
+              validator: (v) {
+                final n = int.tryParse((v ?? '').trim());
+                return (n == null || n < 1 || n > 8)
+                    ? 'Enter a number from 1 to 8'
+                    : null;
+              },
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _start,
+              decoration: const InputDecoration(
+                labelText: 'Start time',
+                hintText: '09:00',
+                prefixIcon: Icon(Icons.access_time_rounded, size: 20),
+              ),
+              validator: (v) => _time.hasMatch((v ?? '').trim())
+                  ? null
+                  : 'Use 24 hour time like 09:00',
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _end,
+              decoration: const InputDecoration(
+                labelText: 'End time',
+                hintText: '09:45',
+                prefixIcon: Icon(Icons.timer_off_outlined, size: 20),
+              ),
+              validator: (v) {
+                final e = (v ?? '').trim();
+                if (!_time.hasMatch(e)) return 'Use 24 hour time like 09:45';
+                final s = _start.text.trim();
+                if (_time.hasMatch(s) && e.compareTo(s) <= 0) {
+                  return 'End must be after the start';
+                }
+                return null;
+              },
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Edit an existing faculty member. Returns the values to send with PUT,
 /// or null if cancelled. Email and password are not editable here.
@@ -6,7 +7,7 @@ Future<Map<String, dynamic>?> showFacultyEditForm(
   BuildContext context, {
   required Map<String, dynamic> teacher,
 }) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _FacultyEditForm(teacher: teacher),
   );
@@ -59,56 +60,76 @@ class _FacultyEditFormState extends State<_FacultyEditForm> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Edit faculty'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: _name,
-                  decoration: const InputDecoration(labelText: 'Full name'),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Enter the full name'
-                      : null,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _phone,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Phone')),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _designation,
-                    decoration: const InputDecoration(labelText: 'Designation')),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _code,
-                    decoration:
-                        const InputDecoration(labelText: 'Employee code')),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _qualification,
-                    decoration:
-                        const InputDecoration(labelText: 'Qualification')),
-                const SizedBox(height: 14),
-                TextFormField(
-                    controller: _specialization,
-                    decoration:
-                        const InputDecoration(labelText: 'Specialization')),
-              ],
+    return EduFlowFormSheet(
+      title: 'Edit faculty',
+      subtitle: 'Update faculty details and department profile',
+      icon: Icons.edit_rounded,
+      body: Form(
+        key: _key,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Full name',
+                prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
+              ),
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Enter the full name'
+                  : null,
             ),
-          ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Phone',
+                prefixIcon: Icon(Icons.phone_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _designation,
+              decoration: const InputDecoration(
+                labelText: 'Designation',
+                prefixIcon: Icon(Icons.work_outline_rounded, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _code,
+              decoration: const InputDecoration(
+                labelText: 'Employee code',
+                prefixIcon: Icon(Icons.tag_rounded, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _qualification,
+              decoration: const InputDecoration(
+                labelText: 'Qualification',
+                prefixIcon: Icon(Icons.school_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _specialization,
+              decoration: const InputDecoration(
+                labelText: 'Specialization',
+                prefixIcon: Icon(Icons.auto_stories_outlined, size: 20),
+              ),
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

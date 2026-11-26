@@ -352,7 +352,7 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
                     },
                   ),
                 const SizedBox(height: 20),
-
+                
                 // Motivational Banner Card (Matching Figma "Submit Homework On Time")
                 Container(
                   width: double.infinity,

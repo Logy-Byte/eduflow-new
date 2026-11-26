@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'eduflow_toast.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Asks the user to confirm a delete. Returns true only when they confirm.
 Future<bool> confirmDelete(
@@ -8,15 +9,47 @@ Future<bool> confirmDelete(
   required String message,
   String confirmLabel = 'Delete',
 }) async {
+  final theme = Theme.of(context);
+  final isDark = theme.brightness == Brightness.dark;
+
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      title: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: Colors.red.withOpacity(isDark ? 0.2 : 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(Icons.delete_outline_rounded, color: Colors.red.shade700, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18))),
+        ],
+      ),
+      content: Text(
+        message,
+        style: TextStyle(
+          color: theme.colorScheme.onSurface.withOpacity(0.75),
+          height: 1.4,
+        ),
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 6),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.red.shade700,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
           onPressed: () => Navigator.pop(ctx, true),
           child: Text(confirmLabel),
         ),
@@ -28,7 +61,7 @@ Future<bool> confirmDelete(
 
 /// Add or edit a class. Pass [initial] to edit. Returns the values to send, or null if cancelled.
 Future<Map<String, dynamic>?> showClassForm(BuildContext context, {Map<String, dynamic>? initial}) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _ClassForm(initial: initial),
   );
@@ -59,41 +92,59 @@ class _ClassFormState extends State<_ClassForm> {
   @override
   Widget build(BuildContext context) {
     final editing = widget.initial != null;
-    return AlertDialog(
-      title: Text(editing ? 'Edit class' : 'Add class'),
-      content: Form(
+    return EduFlowFormSheet(
+      title: editing ? 'Edit class' : 'Add class',
+      subtitle: 'Configure class grade, section, and maximum student intake',
+      icon: Icons.school_rounded,
+      body: Form(
         key: _key,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _name,
-                decoration: const InputDecoration(labelText: 'Class name'),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a class name' : null,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Class name',
+                hintText: 'e.g. Grade 10 or Class 5',
+                prefixIcon: Icon(Icons.class_outlined, size: 20),
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _section,
-                decoration: const InputDecoration(labelText: 'Section'),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a section' : null,
+              validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a class name' : null,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _section,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Section',
+                hintText: 'e.g. A, B, or C',
+                prefixIcon: Icon(Icons.grid_view_rounded, size: 20),
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _capacity,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Capacity'),
-                validator: (v) {
-                  final n = int.tryParse((v ?? '').trim());
-                  return (n == null || n < 1 || n > 1000) ? 'Enter a number from 1 to 1000' : null;
-                },
+              validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a section' : null,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _capacity,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Capacity',
+                hintText: 'Max students (e.g. 45)',
+                prefixIcon: Icon(Icons.groups_outlined, size: 20),
               ),
-            ],
-          ),
+              validator: (v) {
+                final n = int.tryParse((v ?? '').trim());
+                return (n == null || n < 1 || n > 1000) ? 'Enter a number from 1 to 1000' : null;
+              },
+            ),
+          ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;
@@ -119,7 +170,7 @@ Future<Map<String, dynamic>?> showSubjectForm(
   List<dynamic> classes = const [],
   List<dynamic> teachers = const [],
 }) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _SubjectForm(initial: initial, classes: classes, teachers: teachers),
   );
@@ -180,124 +231,158 @@ class _SubjectFormState extends State<_SubjectForm> {
   @override
   Widget build(BuildContext context) {
     final editing = widget.initial != null;
-    return AlertDialog(
-      title: Text(editing ? 'Edit subject' : 'Add subject'),
-      content: Form(
+    return EduFlowFormSheet(
+      title: editing ? 'Edit subject' : 'Add subject',
+      subtitle: 'Define subject curriculum, credits, and assigned teacher',
+      icon: Icons.menu_book_rounded,
+      body: Form(
         key: _key,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _name,
-                decoration: const InputDecoration(labelText: 'Subject name'),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a subject name' : null,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Subject name',
+                hintText: 'e.g. Mathematics or Physics',
+                prefixIcon: Icon(Icons.book_outlined, size: 20),
               ),
-              const SizedBox(height: 14),
-              TextFormField(controller: _code, decoration: const InputDecoration(labelText: 'Code (optional)')),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _credits,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Credits'),
-                validator: (v) {
-                  final n = double.tryParse((v ?? '').trim());
-                  return (n == null || n < 0 || n > 100) ? 'Enter a number from 0 to 100' : null;
-                },
+              validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a subject name' : null,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _code,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Code (optional)',
+                hintText: 'e.g. MATH-101',
+                prefixIcon: Icon(Icons.tag_rounded, size: 20),
               ),
-              if (editing) ...[
-                const SizedBox(height: 14),
-                DropdownButtonFormField<int?>(
-                  value: _classId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Class (optional)'),
-                  items: [
-                    const DropdownMenuItem<int?>(value: null, child: Text('No class')),
-                    for (final c in widget.classes)
-                      DropdownMenuItem<int?>(value: c['id'] as int, child: Text('${c['name']} - ${c['section']}')),
-                  ],
-                  onChanged: (v) => setState(() => _classId = v),
-                ),
-              ],
-              if (!editing) ...[
-                const SizedBox(height: 14),
-                DropdownButtonFormField<String?>(
-                  value: _grade,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Grade / class (optional)'),
-                  items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('No class')),
-                    for (final g in _grades) DropdownMenuItem<String?>(value: g, child: Text(g)),
-                  ],
-                  onChanged: (v) => setState(() {
-                    _grade = v;
-                    // Start with every section of the grade selected.
-                    _sectionIds = {for (final c in _sectionsOf(v)) c['id'] as int};
-                  }),
-                ),
-                if (_grade != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            for (final c in _sectionsOf(_grade))
-                              FilterChip(
-                                label: Text('Section ${c['section']}'),
-                                selected: _sectionIds.contains(c['id']),
-                                onSelected: (on) => setState(() {
-                                  if (on) {
-                                    _sectionIds.add(c['id'] as int);
-                                  } else {
-                                    _sectionIds.remove(c['id']);
-                                  }
-                                }),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _sectionIds.isEmpty
-                              ? 'Select at least one section.'
-                              : 'Will be added to ${_sectionIds.length} of ${_sectionsOf(_grade).length} '
-                                  'section(s) of $_grade. Tap a section to include or skip it.',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _credits,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Credits',
+                hintText: 'e.g. 1.0 or 3.0',
+                prefixIcon: Icon(Icons.grade_outlined, size: 20),
+              ),
+              validator: (v) {
+                final n = double.tryParse((v ?? '').trim());
+                return (n == null || n < 0 || n > 100) ? 'Enter a number from 0 to 100' : null;
+              },
+            ),
+            if (editing) ...[
               const SizedBox(height: 14),
               DropdownButtonFormField<int?>(
-                value: _teacherId,
+                value: _classId,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Teacher (optional)'),
+                decoration: const InputDecoration(
+                  labelText: 'Class (optional)',
+                  prefixIcon: Icon(Icons.school_outlined, size: 20),
+                ),
                 items: [
-                  const DropdownMenuItem<int?>(value: null, child: Text('No teacher')),
-                  for (final t in widget.teachers)
-                    DropdownMenuItem<int?>(value: t['user_id'] as int, child: Text('${t['full_name']}')),
-                  // Keep the current teacher selectable when the teacher list did not load or does not include them.
-                  if (_teacherId != null && !widget.teachers.any((t) => t['user_id'] == _teacherId))
-                    DropdownMenuItem<int?>(
-                        value: _teacherId, child: Text('${widget.initial?['teacher_name'] ?? 'Current teacher'}')),
+                  const DropdownMenuItem<int?>(value: null, child: Text('No class')),
+                  for (final c in widget.classes)
+                    DropdownMenuItem<int?>(value: c['id'] as int, child: Text('${c['name']} - ${c['section']}')),
                 ],
-                onChanged: (v) => setState(() => _teacherId = v),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _syllabus,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Syllabus (optional)'),
+                onChanged: (v) => setState(() => _classId = v),
               ),
             ],
-          ),
+            if (!editing) ...[
+              const SizedBox(height: 14),
+              DropdownButtonFormField<String?>(
+                value: _grade,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Grade / class (optional)',
+                  prefixIcon: Icon(Icons.school_outlined, size: 20),
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('No class')),
+                  for (final g in _grades) DropdownMenuItem<String?>(value: g, child: Text(g)),
+                ],
+                onChanged: (v) => setState(() {
+                  _grade = v;
+                  // Start with every section of the grade selected.
+                  _sectionIds = {for (final c in _sectionsOf(v)) c['id'] as int};
+                }),
+              ),
+              if (_grade != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final c in _sectionsOf(_grade))
+                            FilterChip(
+                              label: Text('Section ${c['section']}'),
+                              selected: _sectionIds.contains(c['id']),
+                              onSelected: (on) => setState(() {
+                                if (on) {
+                                  _sectionIds.add(c['id'] as int);
+                                } else {
+                                  _sectionIds.remove(c['id']);
+                                }
+                              }),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _sectionIds.isEmpty
+                            ? 'Select at least one section.'
+                            : 'Will be added to ${_sectionIds.length} of ${_sectionsOf(_grade).length} '
+                                'section(s) of $_grade. Tap a section to include or skip it.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+            const SizedBox(height: 14),
+            DropdownButtonFormField<int?>(
+              value: _teacherId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Teacher (optional)',
+                prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
+              ),
+              items: [
+                const DropdownMenuItem<int?>(value: null, child: Text('No teacher')),
+                for (final t in widget.teachers)
+                  DropdownMenuItem<int?>(value: t['user_id'] as int, child: Text('${t['full_name']}')),
+                // Keep the current teacher selectable when the teacher list did not load or does not include them.
+                if (_teacherId != null && !widget.teachers.any((t) => t['user_id'] == _teacherId))
+                  DropdownMenuItem<int?>(
+                      value: _teacherId, child: Text('${widget.initial?['teacher_name'] ?? 'Current teacher'}')),
+              ],
+              onChanged: (v) => setState(() => _teacherId = v),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _syllabus,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Syllabus (optional)',
+                prefixIcon: Icon(Icons.description_outlined, size: 20),
+              ),
+            ),
+          ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

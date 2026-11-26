@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Lists campuses. Returns true when the user taps "Add campus".
 Future<bool> showCampusesDialog(BuildContext context,
@@ -44,37 +45,59 @@ Future<Map<String, dynamic>?> showCampusForm(BuildContext context) {
   final address = TextEditingController();
   final phone = TextEditingController();
   final key = GlobalKey<FormState>();
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Add campus'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: key,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextFormField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'Campus name *'),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a name' : null,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(controller: code, decoration: const InputDecoration(labelText: 'Code (optional)')),
-              const SizedBox(height: 14),
-              TextFormField(controller: address, decoration: const InputDecoration(labelText: 'Address (optional)')),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: phone,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone (optional)'),
-              ),
-            ]),
+    builder: (ctx) => EduFlowFormSheet(
+      title: 'Add campus',
+      subtitle: 'Register new campus location and branch code',
+      icon: Icons.apartment_outlined,
+      body: Form(
+        key: key,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextFormField(
+            controller: name,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Campus name *',
+              hintText: 'e.g. North Campus',
+              prefixIcon: Icon(Icons.business_outlined, size: 20),
+            ),
+            validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a name' : null,
           ),
-        ),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: code,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(
+              labelText: 'Code (optional)',
+              hintText: 'e.g. NC-01',
+              prefixIcon: Icon(Icons.tag_rounded, size: 20),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: address,
+            decoration: const InputDecoration(
+              labelText: 'Address (optional)',
+              hintText: 'Campus street address',
+              prefixIcon: Icon(Icons.location_on_outlined, size: 20),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: phone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Phone (optional)',
+              hintText: '+1 234 567 8900',
+              prefixIcon: Icon(Icons.phone_outlined, size: 20),
+            ),
+          ),
+        ]),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!key.currentState!.validate()) return;

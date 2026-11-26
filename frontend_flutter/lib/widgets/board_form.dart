@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Edit the institution's board / affiliation. Returns the new text (1 to 100
 /// characters), or null if cancelled.
 Future<String?> showBoardForm(BuildContext context, {String? current}) {
   final ctrl = TextEditingController(text: current ?? '');
   final key = GlobalKey<FormState>();
-  return showDialog<String>(
+  return showEduFlowModal<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Board / affiliation'),
-      content: Form(
+    builder: (ctx) => EduFlowFormSheet(
+      title: 'Board / affiliation',
+      subtitle: 'Set institution educational board or university affiliation',
+      icon: Icons.account_balance_outlined,
+      body: Form(
         key: key,
         child: TextFormField(
           controller: ctrl,
-          decoration: const InputDecoration(labelText: 'Board or university'),
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Board or university',
+            hintText: 'e.g. CBSE, ICSE, or State University',
+            prefixIcon: Icon(Icons.school_outlined, size: 20),
+          ),
           validator: (v) {
             final t = (v ?? '').trim();
             if (t.isEmpty) return 'Enter a board or affiliation';
@@ -24,7 +32,10 @@ Future<String?> showBoardForm(BuildContext context, {String? current}) {
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!key.currentState!.validate()) return;

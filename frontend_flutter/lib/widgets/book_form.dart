@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Add or edit a library book. Pass [initial] to edit. Returns the values to send,
 /// or null if cancelled.
 Future<Map<String, dynamic>?> showBookForm(BuildContext context,
     {Map<String, dynamic>? initial}) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowModal<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _BookForm(initial: initial),
   );
@@ -47,60 +48,89 @@ class _BookFormState extends State<_BookForm> {
   @override
   Widget build(BuildContext context) {
     final editing = widget.initial != null;
-    return AlertDialog(
-      title: Text(editing ? 'Edit book' : 'Add book'),
-      content: Form(
+    return EduFlowFormSheet(
+      title: editing ? 'Edit book' : 'Add book',
+      subtitle: 'Catalog book into library archive and inventory',
+      icon: Icons.menu_book_rounded,
+      body: Form(
         key: _key,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _title,
-                decoration: const InputDecoration(labelText: 'Title'),
-                validator: (v) => _required(v, 'Enter a title'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              controller: _title,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Title',
+                hintText: 'e.g. Clean Code',
+                prefixIcon: Icon(Icons.book_outlined, size: 20),
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _author,
-                decoration: const InputDecoration(labelText: 'Author'),
-                validator: (v) => _required(v, 'Enter an author'),
+              validator: (v) => _required(v, 'Enter a title'),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _author,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Author',
+                hintText: 'e.g. Robert C. Martin',
+                prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                  controller: _isbn,
-                  decoration:
-                      const InputDecoration(labelText: 'ISBN (optional)')),
-              const SizedBox(height: 14),
-              TextFormField(
-                  controller: _category,
-                  decoration:
-                      const InputDecoration(labelText: 'Category (optional)')),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _copies,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Total copies'),
-                validator: (v) {
-                  final n = int.tryParse((v ?? '').trim());
-                  return (n == null || n < 0 || n > 100000)
-                      ? 'Enter a whole number from 0 to 100000'
-                      : null;
-                },
+              validator: (v) => _required(v, 'Enter an author'),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _isbn,
+              decoration: const InputDecoration(
+                labelText: 'ISBN (optional)',
+                hintText: 'e.g. 978-0132350884',
+                prefixIcon: Icon(Icons.qr_code_rounded, size: 20),
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                  controller: _rack,
-                  decoration:
-                      const InputDecoration(labelText: 'Rack (optional)')),
-            ],
-          ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _category,
+              decoration: const InputDecoration(
+                labelText: 'Category (optional)',
+                hintText: 'e.g. Computer Science',
+                prefixIcon: Icon(Icons.category_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _copies,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Total copies',
+                hintText: 'e.g. 5',
+                prefixIcon: Icon(Icons.copy_rounded, size: 20),
+              ),
+              validator: (v) {
+                final n = int.tryParse((v ?? '').trim());
+                return (n == null || n < 0 || n > 100000)
+                    ? 'Enter a whole number from 0 to 100000'
+                    : null;
+              },
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _rack,
+              decoration: const InputDecoration(
+                labelText: 'Rack (optional)',
+                hintText: 'e.g. CS-04',
+                prefixIcon: Icon(Icons.inventory_2_outlined, size: 20),
+              ),
+            ),
+          ],
         ),
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
           onPressed: () {
             if (!_key.currentState!.validate()) return;

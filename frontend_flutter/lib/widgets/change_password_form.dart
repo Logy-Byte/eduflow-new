@@ -3,11 +3,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_service.dart';
 import '../core/friendly_error.dart';
 import 'eduflow_toast.dart';
+import 'eduflow_form_sheet.dart';
 
 /// Lets the signed-in user change their own password.
 /// Returns true when the password was changed.
 Future<bool> showChangePassword(BuildContext context) async {
-  final changed = await showDialog<bool>(
+  final changed = await showEduFlowModal<bool>(
     context: context,
     builder: (ctx) => const _ChangePasswordDialog(),
   );
@@ -88,55 +89,87 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
     }
   }
 
+  bool _hideCurrent = true;
+  bool _hideNext = true;
+  bool _hideConfirm = true;
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Change password'),
-      content: SizedBox(
-        width: 380,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: _current,
-                obscureText: true,
-                decoration:
-                    const InputDecoration(labelText: 'Current password'),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _next,
-                obscureText: true,
-                decoration: const InputDecoration(
-                    labelText: 'New password',
-                    helperText: 'At least 8 characters'),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _confirm,
-                obscureText: true,
-                decoration:
-                    const InputDecoration(labelText: 'Confirm new password'),
-              ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(_error!,
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.error)),
+    return EduFlowFormSheet(
+      title: 'Change password',
+      subtitle: 'Update your account login password',
+      icon: Icons.lock_reset_rounded,
+      error: _error,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _current,
+            obscureText: _hideCurrent,
+            decoration: InputDecoration(
+              labelText: 'Current password',
+              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _hideCurrent ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  size: 20,
                 ),
-            ],
+                onPressed: () => setState(() => _hideCurrent = !_hideCurrent),
+              ),
+            ),
           ),
-        ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _next,
+            obscureText: _hideNext,
+            decoration: InputDecoration(
+              labelText: 'New password',
+              helperText: 'At least 8 characters',
+              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _hideNext ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  size: 20,
+                ),
+                onPressed: () => setState(() => _hideNext = !_hideNext),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _confirm,
+            obscureText: _hideConfirm,
+            decoration: InputDecoration(
+              labelText: 'Confirm new password',
+              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _hideConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  size: 20,
+                ),
+                onPressed: () => setState(() => _hideConfirm = !_hideConfirm),
+              ),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context, false),
-            child: const Text('Cancel')),
+          onPressed: _busy ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 8),
         FilledButton(
-            onPressed: _busy ? null : _save,
-            child: const Text('Change password')),
+          onPressed: _busy ? null : _save,
+          child: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : const Text('Change password'),
+        ),
       ],
     );
   }
