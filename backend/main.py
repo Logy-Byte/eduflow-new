@@ -2,11 +2,13 @@ import asyncio
 from contextlib import asynccontextmanager
 import re
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
 
 from app.core.config import settings
-from app.core.db import Base, engine
+from app.core.db import AsyncSessionLocal, Base, engine
+from app.models import Organization
 from app.seed import ensure_default_plans
 
 from app.api.auth import public_router, router as auth_router
@@ -76,6 +78,53 @@ app = FastAPI(
 )
 
 _base = re.escape(settings.base_domain)
+_origin_regex = re.compile(rf"^https?://([a-z0-9-]+\.)?{_base}(:\d+)?$")
+_static_origins = set(settings.CORS_ORIGINS) | set(settings.PANEL_ORIGINS)
+
+
+@app.middleware("http")
+async def custom_domain_cors_middleware(request: Request, call_next):
+    """Allow CORS from verified institution custom domains in addition to static/base-domain origins."""
+    origin = request.headers.get("origin")
+    if not origin or origin in _static_origins or _origin_regex.match(origin):
+        return await call_next(request)
+
+    host = origin.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower()
+    allowed = False
+    if host:
+        try:
+            async with AsyncSessionLocal() as db:
+                row = (
+                    await db.execute(
+                        select(Organization.id).where(
+                            Organization.custom_domain == host,
+                            Organization.dns_verified == True,
+                            Organization.is_active == True,
+                        )
+                    )
+                ).first()
+                allowed = row is not None
+        except Exception:
+            allowed = False
+
+    if not allowed:
+        return await call_next(request)
+
+    if request.method == "OPTIONS":
+        resp = Response(status_code=200)
+    else:
+        resp = await call_next(request)
+
+    resp.headers["Access-Control-Allow-Origin"] = origin
+    resp.headers["Access-Control-Allow-Credentials"] = "true"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = (
+        request.headers.get("access-control-request-headers") or "*"
+    )
+    resp.headers["Vary"] = "Origin"
+    return resp
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.CORS_ORIGINS) + [o for o in settings.PANEL_ORIGINS if o not in settings.CORS_ORIGINS],
