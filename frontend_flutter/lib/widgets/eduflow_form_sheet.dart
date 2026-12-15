@@ -262,12 +262,16 @@ class EduFlowFormSheet extends StatelessWidget {
                 color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
               ),
               Container(
+                width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                 color: isDark
                     ? const Color(0xFF0F172A).withOpacity(0.3)
                     : const Color(0xFFF8FAFC),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 4,
+                  runSpacing: 8,
                   children: actions!,
                 ),
               ),

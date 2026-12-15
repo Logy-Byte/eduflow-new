@@ -199,7 +199,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
-            child: _showForm ? _buildFormCard(auth, isDark) : _buildWelcomeView(auth, isDark),
+            child: (_showForm || auth.sessionNotice != null)
+                ? _buildFormCard(auth, isDark)
+                : _buildWelcomeView(auth, isDark),
           ),
         ),
       ),
@@ -364,6 +366,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       children: [
         if (auth.sessionNotice != null) ...[
           Container(
+            key: const Key('session-notice'),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.errorContainer,

@@ -158,56 +158,73 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 20),
 
-              // 2x2 Metric KPI Cards
-              GridView.count(
-                crossAxisCount: 2,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 14,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                childAspectRatio: 1.25,
-                children: [
-                  _figmaStatCard(
-                    context: context,
-                    icon: Icons.school_rounded,
-                    iconColor: const Color(0xFF6B51FF),
-                    iconBg: const Color(0xFFF0EEFE),
-                    value: '${kpis['total_students'] ?? '—'}',
-                    label: 'Students',
-                    trend: null,
-                  ),
-                  _figmaStatCard(
-                    context: context,
-                    icon: Icons.badge_rounded,
-                    iconColor: const Color(0xFF10B981),
-                    iconBg: const Color(0xFFE8F8F0),
-                    value: '${kpis['total_teachers'] ?? '—'}',
-                    label: 'Faculty & Staff',
-                    trend: null,
-                  ),
-                  _figmaStatCard(
-                    context: context,
-                    icon: Icons.meeting_room_rounded,
-                    iconColor: const Color(0xFFF59E0B),
-                    iconBg: const Color(0xFFFFF7ED),
-                    value: '${kpis['total_classes'] ?? '—'}',
-                    label: "Today's & Sections",
-                    trend: null,
-                  ),
-                  _figmaStatCard(
-                    context: context,
-                    icon: Icons.fact_check_rounded,
-                    iconColor: const Color(0xFF0284C7),
-                    iconBg: const Color(0xFFE0F2FE),
-                    value: kpis['today_attendance_percent'] != null
-                        ? '${kpis['today_attendance_percent']}%'
-                        : '—',
-                    label: "Today's Attendance",
-                    trend: null,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
+              if (auth.user?.userType != 'student' &&
+                  auth.user?.userType != 'parent' &&
+                  kpis['total_students'] != null) ...[
+                // 2x2 Metric KPI Cards
+                GridView.count(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 14,
+                  mainAxisSpacing: 14,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  childAspectRatio: 1.25,
+                  children: [
+                    _figmaStatCard(
+                      context: context,
+                      icon: Icons.school_rounded,
+                      iconColor: const Color(0xFF6B51FF),
+                      iconBg: const Color(0xFFF0EEFE),
+                      value: '${kpis['total_students'] ?? '—'}',
+                      label: 'Total Students',
+                      trend: null,
+                    ),
+                    _figmaStatCard(
+                      context: context,
+                      icon: Icons.badge_rounded,
+                      iconColor: const Color(0xFF10B981),
+                      iconBg: const Color(0xFFE8F8F0),
+                      value: '${kpis['total_teachers'] ?? '—'}',
+                      label: 'Faculty & Staff',
+                      trend: null,
+                    ),
+                    _figmaStatCard(
+                      context: context,
+                      icon: Icons.meeting_room_rounded,
+                      iconColor: const Color(0xFFF59E0B),
+                      iconBg: const Color(0xFFFFF7ED),
+                      value: '${kpis['total_classes'] ?? '—'}',
+                      label: "Today's & Sections",
+                      trend: null,
+                    ),
+                    if (auth.hasPermission('fees.view'))
+                      _figmaStatCard(
+                        context: context,
+                        icon: Icons.account_balance_wallet_rounded,
+                        iconColor: const Color(0xFF0284C7),
+                        iconBg: const Color(0xFFE0F2FE),
+                        value: kpis['total_billed'] != null
+                            ? '${kpis['total_billed']}'
+                            : '—',
+                        label: 'Fee Collection',
+                        trend: null,
+                      )
+                    else
+                      _figmaStatCard(
+                        context: context,
+                        icon: Icons.fact_check_rounded,
+                        iconColor: const Color(0xFF0284C7),
+                        iconBg: const Color(0xFFE0F2FE),
+                        value: kpis['today_attendance_percent'] != null
+                            ? '${kpis['today_attendance_percent']}%'
+                            : '—',
+                        label: "Today's Attendance",
+                        trend: null,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+              ],
 
               // Quick Actions Section
               Text(

@@ -27,7 +27,9 @@ void main() {
       (tester) async {
     Map<String, dynamic>? result;
     await _open(tester, (c) async => result = await showNoticeForm(c));
-    await tester.tap(find.widgetWithText(FilledButton, 'Publish Circular'));
+    final publishBtn = find.widgetWithText(FilledButton, 'Publish Circular');
+    await tester.ensureVisible(publishBtn);
+    await tester.tap(publishBtn);
     await tester.pumpAndSettle();
     expect(find.text('Enter a title'), findsOneWidget);
     expect(find.text('Enter the message'), findsOneWidget);
@@ -43,7 +45,9 @@ void main() {
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Circular Details / Message'),
         'Test message');
-    await tester.tap(find.widgetWithText(FilledButton, 'Publish Circular'));
+    final publishBtn = find.widgetWithText(FilledButton, 'Publish Circular');
+    await tester.ensureVisible(publishBtn);
+    await tester.tap(publishBtn);
     await tester.pumpAndSettle();
     expect(result, {
       'title': 'Test title',

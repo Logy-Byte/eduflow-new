@@ -43,7 +43,7 @@ void main() {
     expect(find.text('Total Students'), findsNothing);
     expect(find.text('Faculty & Staff'), findsNothing);
     expect(find.text('Fee Collection'), findsNothing);
-    expect(find.text('Quick Operations'), findsOneWidget);
+    expect(find.text('Quick Actions'), findsOneWidget);
   });
 
   testWidgets('staff still see the totals', (t) async {

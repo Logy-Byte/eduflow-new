@@ -324,10 +324,31 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
+                                  if (canGradeSubs) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '${a['submissions_count'] ?? 0} Submissions',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Theme.of(context).colorScheme.primary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
-                            if (isCompleted)
+                            if (canGradeSubs)
+                              TextButton(
+                                onPressed: () => _openSubmissions(a),
+                                child: Text('Submissions (${a['submissions_count'] ?? 0})'),
+                              )
+                            else if (canSubmit)
+                              TextButton(
+                                onPressed: () => _submitWork(a),
+                                child: const Text('My work'),
+                              )
+                            else if (isCompleted)
                               EduFlowStatusBadge.completed(label: 'Completed')
                             else
                               EduFlowStatusBadge.pending(

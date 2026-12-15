@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../widgets/notice_form.dart';
+import '../widgets/notice_share.dart';
 import '../core/friendly_error.dart';
 import '../widgets/notice_share.dart';
 import '../widgets/eduflow_toast.dart';
@@ -250,18 +251,39 @@ class _NoticesScreenState extends State<NoticesScreen> {
                                         EduFlowStatusBadge.exam(label: 'Exam')
                                       else
                                         EduFlowStatusBadge.general(label: 'General'),
-                                      if (canPublish)
-                                        PopupMenuButton<String>(
-                                          padding: EdgeInsets.zero,
-                                          icon: const Icon(Icons.more_vert, size: 16),
-                                          onSelected: (v) => v == 'edit'
-                                              ? _showPublishNoticeDialog(existing: n)
-                                              : _deleteNotice(n),
-                                          itemBuilder: (_) => const [
-                                            PopupMenuItem(value: 'edit', child: Text('Edit')),
-                                            PopupMenuItem(value: 'delete', child: Text('Delete')),
-                                          ],
-                                        ),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            tooltip: 'Share to WhatsApp',
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(),
+                                            icon: const Icon(Icons.share_outlined, size: 16),
+                                            onPressed: () async {
+                                              final ok = await shareNoticeToWhatsApp(n);
+                                              if (!ok && context.mounted) {
+                                                ScaffoldMessenger.of(context).showSnackBar(
+                                                  const SnackBar(
+                                                    content: Text('Could not open WhatsApp.'),
+                                                  ),
+                                                );
+                                              }
+                                            },
+                                          ),
+                                          if (canPublish)
+                                            PopupMenuButton<String>(
+                                              padding: EdgeInsets.zero,
+                                              icon: const Icon(Icons.more_vert, size: 16),
+                                              onSelected: (v) => v == 'edit'
+                                                  ? _showPublishNoticeDialog(existing: n)
+                                                  : _deleteNotice(n),
+                                              itemBuilder: (_) => const [
+                                                PopupMenuItem(value: 'edit', child: Text('Edit')),
+                                                PopupMenuItem(value: 'delete', child: Text('Delete')),
+                                              ],
+                                            ),
+                                        ],
+                                      ),
                                     ],
                                   ),
                                 ],
