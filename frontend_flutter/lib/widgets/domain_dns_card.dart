@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
 import '../core/friendly_error.dart';
@@ -271,6 +272,26 @@ class _DomainDnsCardState extends State<DomainDnsCard> {
                                   : Colors.orange.shade800,
                             ),
                           ),
+                        ),
+                      if (dnsVerified &&
+                          customDomain != null &&
+                          customDomain.isNotEmpty)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () async {
+                            final urlStr = _dnsInfo?['custom_domain_url']?.toString() ??
+                                'https://$customDomain';
+                            final uri = Uri.tryParse(urlStr);
+                            if (uri != null) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            }
+                          },
+                          icon: const Icon(Icons.open_in_new, size: 14),
+                          label: const Text('Open Site', style: TextStyle(fontSize: 12)),
                         ),
                     ],
                   ),

@@ -1,4 +1,10 @@
-# Automatic HTTPS with Caddy for EduFlow Wildcard Subdomains
+# Automatic HTTPS with Caddy for EduFlow Wildcard Subdomains & Verified Custom Domains
+{
+    on_demand_tls {
+        ask http://127.0.0.1:8020/api/auth/domain-allowed
+    }
+}
+
 *.eduflow.logybyte.in, eduflow.logybyte.in {
     tls {
         dns cloudflare {env.CLOUDFLARE_API_TOKEN}
@@ -14,6 +20,27 @@
     }
 
     # Flutter Web Client
+    handle {
+        root * /var/www/eduflow/web
+        file_server
+        try_files {path} /index.html
+    }
+}
+
+# Verified Institution Custom Domains (On-Demand TLS)
+https:// {
+    tls {
+        on_demand
+    }
+
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8020 {
+            header_up Host {host}
+            header_up X-Tenant-Host {host}
+            header_up X-Real-IP {remote}
+        }
+    }
+
     handle {
         root * /var/www/eduflow/web
         file_server

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'constants.dart';
@@ -50,6 +51,15 @@ class ApiService {
     if (_slug != null && _slug!.isNotEmpty) {
       headers['X-Tenant-Slug'] = _slug!;
       headers['X-Tenant-Host'] = '$_slug.${AppConstants.baseDomain}';
+    } else if (kIsWeb) {
+      final host = Uri.base.host.toLowerCase();
+      if (host.isNotEmpty &&
+          host != 'localhost' &&
+          host != '127.0.0.1' &&
+          host != AppConstants.baseDomain &&
+          !host.endsWith('.${AppConstants.baseDomain}')) {
+        headers['X-Tenant-Host'] = host;
+      }
     }
     if (_campusId != null && _campusId!.isNotEmpty) {
       headers['X-Campus-ID'] = _campusId!;

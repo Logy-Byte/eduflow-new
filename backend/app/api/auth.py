@@ -38,6 +38,35 @@ public_router = APIRouter(prefix="/auth", tags=["Authentication"])
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+@public_router.get("/domain-allowed")
+async def domain_allowed(
+    domain: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """On-Demand TLS check (e.g. Caddy `ask`): allow SSL issuance only for verified custom domains."""
+    host = (domain or "").strip().lower().split(":")[0].rstrip(".")
+    if not host:
+        raise HTTPException(status_code=403, detail="Domain not allowed")
+    base = settings.base_domain
+    if host == base or host == f"www.{base}" or (
+        host.endswith(f".{base}") and "." not in host[: -len(base) - 1]
+    ):
+        return {"allowed": True, "domain": host}
+
+    org = (
+        await db.execute(
+            select(Organization.id).where(
+                Organization.custom_domain == host,
+                Organization.dns_verified == True,
+                Organization.is_active == True,
+            )
+        )
+    ).first()
+    if not org:
+        raise HTTPException(status_code=403, detail="Domain not verified or inactive")
+    return {"allowed": True, "domain": host}
+
+
 @public_router.get("/check-subdomain")
 async def check_subdomain(
     subdomain: str,
