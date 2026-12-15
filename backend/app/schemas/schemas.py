@@ -7,6 +7,7 @@ from pydantic import BaseModel, EmailStr, Field
 class RegisterSchoolRequest(BaseModel):
     school_name: str = Field(..., min_length=2, max_length=150)
     desired_subdomain: Optional[str] = None
+    custom_domain: Optional[str] = Field(default=None, max_length=255)
     admin_name: str = Field(..., min_length=2, max_length=100)
     admin_email: EmailStr
     admin_password: str = Field(..., min_length=6)
@@ -42,6 +43,10 @@ class OrganizationOut(BaseModel):
     id: int
     name: str
     slug: str
+    custom_domain: Optional[str] = None
+    dns_verified: bool = False
+    dns_verification_token: Optional[str] = None
+    dns_verified_at: Optional[datetime] = None
     institution_type: str
     board_affiliation: Optional[str]
     email: Optional[str]
@@ -56,6 +61,10 @@ class OrganizationOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class DomainUpdateRequest(BaseModel):
+    custom_domain: Optional[str] = Field(default=None, max_length=255)
 
 
 class OrganizationUpdate(BaseModel):

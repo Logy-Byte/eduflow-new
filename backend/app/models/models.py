@@ -35,6 +35,10 @@ class Organization(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(150), nullable=False)
     slug = Column(String(64), unique=True, nullable=False, index=True)
+    custom_domain = Column(String(255), unique=True, nullable=True, index=True)
+    dns_verified = Column(Boolean, default=False)
+    dns_verification_token = Column(String(64), nullable=True)
+    dns_verified_at = Column(DateTime(timezone=True), nullable=True)
     institution_type = Column(String(50), default="k12_school")  # k12_school, college, university, institute
     board_affiliation = Column(String(100), nullable=True)  # CBSE, ICSE, Cambridge, IB, State Board, University
     email = Column(String(150), nullable=True)

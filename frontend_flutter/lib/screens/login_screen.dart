@@ -32,8 +32,13 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   final _regEmailController = TextEditingController();
   final _regPasswordController = TextEditingController();
   final _regSubdomainController = TextEditingController();
+  final _regCustomDomainController = TextEditingController();
   final _regBoardController = TextEditingController();
   bool _obscureRegPassword = true;
+  bool _showCustomDnsField = false;
+  bool _checkingSubdomain = false;
+  bool? _subdomainAvailable;
+  String? _subdomainStatusText;
   String _selectedInstitutionType = 'k12_school';
 
   final List<Map<String, String>> _institutionTypes = [
@@ -61,6 +66,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     _regEmailController.dispose();
     _regPasswordController.dispose();
     _regSubdomainController.dispose();
+    _regCustomDomainController.dispose();
     _regBoardController.dispose();
     super.dispose();
   }
@@ -90,12 +96,47 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     }
   }
 
+  Future<void> _checkSubdomainAvailability() async {
+    final raw = _regSubdomainController.text.trim().toLowerCase();
+    if (raw.isEmpty) {
+      setState(() {
+        _subdomainAvailable = null;
+        _subdomainStatusText = null;
+      });
+      return;
+    }
+    setState(() {
+      _checkingSubdomain = true;
+      _subdomainStatusText = null;
+    });
+    try {
+      final res = await context.read<AuthProvider>().checkSubdomain(raw);
+      if (!mounted) return;
+      final available = res['available'] == true;
+      setState(() {
+        _checkingSubdomain = false;
+        _subdomainAvailable = available;
+        _subdomainStatusText = available
+            ? 'Available: ${res['host'] ?? '$raw.${AppConstants.baseDomain}'}'
+            : (res['reason']?.toString() ?? 'Subdomain unavailable');
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _checkingSubdomain = false;
+        _subdomainAvailable = null;
+        _subdomainStatusText = 'Could not check availability right now.';
+      });
+    }
+  }
+
   void _submitRegister() async {
     final schoolName = _regSchoolNameController.text.trim();
     final adminName = _regAdminNameController.text.trim();
     final email = _regEmailController.text.trim();
     final password = _regPasswordController.text.trim();
-    final desiredSubdomain = _regSubdomainController.text.trim();
+    final desiredSubdomain = _regSubdomainController.text.trim().toLowerCase();
+    final customDomain = _regCustomDomainController.text.trim().toLowerCase();
 
     if (schoolName.isEmpty || adminName.isEmpty || email.isEmpty || password.isEmpty) {
       EduFlowToast.showError(
@@ -113,6 +154,16 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       return;
     }
 
+    if (desiredSubdomain.isNotEmpty &&
+        (!RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$').hasMatch(desiredSubdomain) ||
+            desiredSubdomain.contains('--'))) {
+      EduFlowToast.showError(
+        context,
+        'Subdomain may use lowercase letters, numbers, and single hyphens only.',
+      );
+      return;
+    }
+
     final auth = context.read<AuthProvider>();
     final success = await auth.registerSchool(
       schoolName: schoolName,
@@ -120,6 +171,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       email: email,
       password: password,
       desiredSubdomain: desiredSubdomain.isNotEmpty ? desiredSubdomain : null,
+      customDomain: customDomain.isNotEmpty ? customDomain : null,
       institutionType: _selectedInstitutionType,
       boardAffiliation: _regBoardController.text.trim().isEmpty ? null : _regBoardController.text.trim(),
     );
@@ -469,15 +521,108 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         const SizedBox(height: 12),
         TextField(
           controller: _regSubdomainController,
+          onChanged: (_) {
+            if (_subdomainAvailable != null || _subdomainStatusText != null) {
+              setState(() {
+                _subdomainAvailable = null;
+                _subdomainStatusText = null;
+              });
+            }
+          },
           decoration: InputDecoration(
             labelText: 'Custom Subdomain (Optional)',
             hintText: 'e.g. greenwood',
             prefixIcon: const Icon(Icons.link, size: 20),
             suffixText: '.${AppConstants.baseDomain}',
+            suffixIcon: _checkingSubdomain
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : TextButton(
+                    onPressed: _checkSubdomainAvailability,
+                    child: const Text('Check', style: TextStyle(fontSize: 12)),
+                  ),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           ),
         ),
+        if (_subdomainStatusText != null) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(
+                _subdomainAvailable == true
+                    ? Icons.check_circle_outline
+                    : _subdomainAvailable == false
+                        ? Icons.error_outline
+                        : Icons.info_outline,
+                size: 14,
+                color: _subdomainAvailable == true
+                    ? Colors.green
+                    : _subdomainAvailable == false
+                        ? Colors.red
+                        : Colors.grey,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _subdomainStatusText!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _subdomainAvailable == true
+                        ? Colors.green
+                        : _subdomainAvailable == false
+                            ? Colors.red
+                            : Colors.grey.shade600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () => setState(() => _showCustomDnsField = !_showCustomDnsField),
+            icon: Icon(
+              _showCustomDnsField ? Icons.expand_less : Icons.dns_outlined,
+              size: 16,
+            ),
+            label: Text(
+              _showCustomDnsField
+                  ? 'Hide custom domain (DNS)'
+                  : 'Use your own custom domain (DNS)',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ),
+        if (_showCustomDnsField) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: _regCustomDomainController,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(
+              labelText: 'Custom Domain (Optional)',
+              hintText: 'e.g. portal.myschool.edu',
+              helperText: 'You can verify CNAME & TXT DNS records in Settings after registration.',
+              helperMaxLines: 2,
+              prefixIcon: const Icon(Icons.dns_outlined, size: 20),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            ),
+          ),
+        ],
         const SizedBox(height: 20),
         EduFlowPillButton(
           label: auth.isLoading ? 'Registering...' : 'Register Institution  ›',

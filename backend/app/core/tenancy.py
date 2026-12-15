@@ -46,3 +46,16 @@ def extract_tenant_slug(request: Request) -> Optional[str]:
         if sub and "." not in sub and sub not in RESERVED_SLUGS:
             return sub
     return None
+
+
+def extract_custom_domain(request: Request) -> Optional[str]:
+    """Return the request host if it could be a tenant custom DNS domain."""
+    host = extract_host(request)
+    if not host or host in ("localhost", "127.0.0.1"):
+        return None
+    if host in set(settings.API_HOSTS or []):
+        return None
+    base = settings.base_domain
+    if host == base or host == f"www.{base}" or host.endswith(f".{base}"):
+        return None
+    return host

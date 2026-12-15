@@ -18,7 +18,13 @@ from app.core.security import (
     get_password_hash,
     verify_password,
 )
-from app.core.tenancy import extract_tenant_slug, slugify
+from app.core.tenancy import RESERVED_SLUGS, extract_custom_domain, extract_tenant_slug, slugify
+from app.core.dns import (
+    build_dns_instructions,
+    generate_dns_token,
+    normalize_custom_domain,
+    validate_subdomain,
+)
 from app.models import AcademicYear, Campus, Organization, Plan, Role, User
 from app.schemas.schemas import (
     ChangePasswordRequest,
@@ -32,6 +38,44 @@ public_router = APIRouter(prefix="/auth", tags=["Authentication"])
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+@public_router.get("/check-subdomain")
+async def check_subdomain(
+    subdomain: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Check whether a desired institution subdomain is valid, unreserved, and available."""
+    try:
+        slug = validate_subdomain(subdomain)
+    except ValueError as exc:
+        return {
+            "subdomain": (subdomain or "").strip().lower(),
+            "available": False,
+            "reason": str(exc),
+            "host": None,
+            "tenant_url": None,
+        }
+
+    existing = (
+        await db.execute(select(Organization.id).where(Organization.slug == slug))
+    ).first()
+    if existing:
+        return {
+            "subdomain": slug,
+            "available": False,
+            "reason": "That subdomain is already taken",
+            "host": f"{slug}.{settings.base_domain}",
+            "tenant_url": settings.tenant_url(slug),
+        }
+
+    return {
+        "subdomain": slug,
+        "available": True,
+        "reason": None,
+        "host": f"{slug}.{settings.base_domain}",
+        "tenant_url": settings.tenant_url(slug),
+    }
+
+
 @public_router.post("/register-school")
 async def register_school(
     req: RegisterSchoolRequest,
@@ -39,13 +83,38 @@ async def register_school(
     db: AsyncSession = Depends(get_db)
 ):
     """Creates a new School/Institute tenant with default campus, academic year, and owner."""
-    raw_slug = req.desired_subdomain or slugify(req.school_name)
-    slug = slugify(raw_slug)
+    explicit_sub = (req.desired_subdomain or "").strip()
+    if explicit_sub:
+        try:
+            slug = validate_subdomain(explicit_sub)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        res = await db.execute(select(Organization).where(Organization.slug == slug))
+        if res.scalar_one_or_none():
+            raise HTTPException(status_code=409, detail="That subdomain is already taken")
+    else:
+        slug = slugify(req.school_name)
+        if slug in RESERVED_SLUGS:
+            slug = f"{slug}-school"
+        res = await db.execute(select(Organization).where(Organization.slug == slug))
+        if res.scalar_one_or_none():
+            slug = f"{slug}-{datetime.now().strftime('%M%S')}"
 
-    # Check unique slug
-    res = await db.execute(select(Organization).where(Organization.slug == slug))
-    if res.scalar_one_or_none():
-        slug = f"{slug}-{datetime.now().strftime('%M%S')}"
+    try:
+        custom_domain = normalize_custom_domain(req.custom_domain)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    dns_token = None
+    if custom_domain:
+        existing_domain = (
+            await db.execute(
+                select(Organization.id).where(Organization.custom_domain == custom_domain)
+            )
+        ).first()
+        if existing_domain:
+            raise HTTPException(status_code=409, detail="That custom domain is already registered")
+        dns_token = generate_dns_token()
 
     # Default Plan (Growth Academy or default)
     plan_res = await db.execute(select(Plan).where(Plan.is_active == True).order_by(Plan.id))
@@ -58,6 +127,9 @@ async def register_school(
     org = Organization(
         name=req.school_name,
         slug=slug,
+        custom_domain=custom_domain,
+        dns_verified=False,
+        dns_verification_token=dns_token,
         institution_type=req.institution_type or "k12_school",
         board_affiliation=(req.board_affiliation or "").strip() or None,
         email=req.admin_email,
@@ -158,6 +230,7 @@ async def register_school(
         "slug": org.slug,
         "tenant_url": tenant_url,
         "handoff_token": handoff_token,
+        "dns": build_dns_instructions(org),
     }
 
 
@@ -165,6 +238,7 @@ async def register_school(
 async def login(req: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
     email = req.email.lower().strip()
     slug = extract_tenant_slug(request)
+    custom_domain = None if slug else extract_custom_domain(request)
 
     query = (
         select(User)
@@ -179,6 +253,11 @@ async def login(req: LoginRequest, request: Request, db: AsyncSession = Depends(
 
     if slug:
         query = query.where(Organization.slug == slug)
+    elif custom_domain:
+        query = query.where(
+            Organization.custom_domain == custom_domain,
+            Organization.dns_verified == True,
+        )
 
     res = await db.execute(query)
     users = res.scalars().all()
@@ -239,6 +318,9 @@ async def login(req: LoginRequest, request: Request, db: AsyncSession = Depends(
             "id": org.id,
             "name": org.name,
             "slug": org.slug,
+            "custom_domain": org.custom_domain,
+            "dns_verified": bool(org.dns_verified),
+            "dns_verification_token": org.dns_verification_token,
             "institution_type": org.institution_type,
             "board_affiliation": org.board_affiliation,
             "currency": org.currency,
@@ -254,8 +336,13 @@ async def login(req: LoginRequest, request: Request, db: AsyncSession = Depends(
 async def find_school(q: str, db: AsyncSession = Depends(get_db)):
     """Allows user to find their school by email or school slug."""
     term = q.strip().lower()
-    # Check if term is slug
-    res_slug = await db.execute(select(Organization).where(Organization.slug == term, Organization.is_active == True))
+    # Check if term is slug or verified custom domain
+    res_slug = await db.execute(
+        select(Organization).where(
+            ((Organization.slug == term) | ((Organization.custom_domain == term) & (Organization.dns_verified == True))),
+            Organization.is_active == True,
+        )
+    )
     org_by_slug = res_slug.scalar_one_or_none()
     if org_by_slug:
         return {
@@ -372,6 +459,9 @@ async def me(user: User = Depends(get_current_user)):
             "id": user.organization.id,
             "name": user.organization.name,
             "slug": user.organization.slug,
+            "custom_domain": user.organization.custom_domain,
+            "dns_verified": bool(user.organization.dns_verified),
+            "dns_verification_token": user.organization.dns_verification_token,
             "institution_type": user.organization.institution_type,
             "board_affiliation": user.organization.board_affiliation,
             "subscription_status": user.organization.subscription_status,

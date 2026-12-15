@@ -1,10 +1,18 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, require_permission
+from app.core.config import settings
 from app.core.db import get_db
+from app.core.dns import (
+    build_dns_instructions,
+    generate_dns_token,
+    normalize_custom_domain,
+    verify_domain_dns,
+)
 from app.models import Organization, User
-from app.schemas.schemas import OrganizationOut, OrganizationUpdate
+from app.schemas.schemas import DomainUpdateRequest, OrganizationOut, OrganizationUpdate
 
 router = APIRouter(prefix="/organization", tags=["Organization"])
 
@@ -26,3 +34,91 @@ async def update_organization(
     await db.commit()
     await db.refresh(org)
     return org
+
+
+@router.get("/dns")
+async def get_organization_dns(user: User = Depends(get_current_user)):
+    """Return the institution's subdomain URL, custom domain, and DNS verification records."""
+    return build_dns_instructions(user.organization)
+
+
+@router.put("/dns")
+async def update_organization_dns(
+    data: DomainUpdateRequest,
+    user: User = Depends(require_permission("settings.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Set or clear the institution's custom DNS domain."""
+    org = user.organization
+    try:
+        domain = normalize_custom_domain(data.custom_domain)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    if domain is None:
+        org.custom_domain = None
+        org.dns_verified = False
+        org.dns_verification_token = None
+        org.dns_verified_at = None
+        await db.commit()
+        await db.refresh(org)
+        return build_dns_instructions(org)
+
+    existing = (
+        await db.execute(
+            select(Organization.id).where(
+                Organization.custom_domain == domain,
+                Organization.id != org.id,
+            )
+        )
+    ).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="That custom domain is already used by another institution")
+
+    if org.custom_domain != domain or not org.dns_verification_token:
+        org.custom_domain = domain
+        org.dns_verified = False
+        org.dns_verified_at = None
+        org.dns_verification_token = generate_dns_token()
+        await db.commit()
+        await db.refresh(org)
+
+    return build_dns_instructions(org)
+
+
+@router.post("/dns/verify")
+async def verify_organization_dns(
+    user: User = Depends(require_permission("settings.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Verify CNAME and TXT DNS records for the institution's configured custom domain."""
+    org = user.organization
+    if not org.custom_domain:
+        raise HTTPException(status_code=400, detail="Configure a custom domain before verifying DNS")
+
+    if not org.dns_verification_token:
+        org.dns_verification_token = generate_dns_token()
+        await db.commit()
+        await db.refresh(org)
+
+    expected_cname = f"{org.slug}.{settings.base_domain}"
+    result = await verify_domain_dns(
+        org.custom_domain,
+        expected_cname,
+        org.dns_verification_token,
+    )
+    if result.get("verified"):
+        org.dns_verified = True
+        org.dns_verified_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(org)
+    elif org.dns_verified:
+        org.dns_verified = False
+        org.dns_verified_at = None
+        await db.commit()
+        await db.refresh(org)
+
+    return {
+        **build_dns_instructions(org),
+        "verification": result,
+    }

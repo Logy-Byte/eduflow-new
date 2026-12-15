@@ -11,7 +11,7 @@ from app.core.permissions import ALL_PERMISSIONS
 import hmac
 
 from app.core.security import decode_token, password_fingerprint
-from app.core.tenancy import extract_tenant_slug
+from app.core.tenancy import extract_custom_domain, extract_tenant_slug
 from app.models import ActivityLog, Campus, Organization, Role, StudentProfile, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -19,10 +19,20 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 async def get_request_org(request: Request, db: AsyncSession = Depends(get_db)) -> Optional[Organization]:
     slug = extract_tenant_slug(request)
-    if not slug:
-        return None
-    res = await db.execute(select(Organization).where(Organization.slug == slug, Organization.is_active == True))
-    return res.scalar_one_or_none()
+    if slug:
+        res = await db.execute(select(Organization).where(Organization.slug == slug, Organization.is_active == True))
+        return res.scalar_one_or_none()
+    custom_domain = extract_custom_domain(request)
+    if custom_domain:
+        res = await db.execute(
+            select(Organization).where(
+                Organization.custom_domain == custom_domain,
+                Organization.dns_verified == True,
+                Organization.is_active == True,
+            )
+        )
+        return res.scalar_one_or_none()
+    return None
 
 
 async def get_current_user(
@@ -61,6 +71,9 @@ async def get_current_user(
     # Strict cross-tenant host check
     host_slug = extract_tenant_slug(request)
     if host_slug and host_slug != user.organization.slug:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token does not belong to this institution")
+    custom_host = extract_custom_domain(request)
+    if custom_host and (not user.organization.dns_verified or user.organization.custom_domain != custom_host):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token does not belong to this institution")
 
     return user

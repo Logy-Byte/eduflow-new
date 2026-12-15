@@ -5,6 +5,7 @@ import '../core/constants.dart';
 import '../state/auth_provider.dart';
 import '../widgets/crud_dialogs.dart';
 import '../widgets/appearance_card.dart';
+import '../widgets/domain_dns_card.dart';
 import '../widgets/setup_forms.dart';
 import '../widgets/board_form.dart';
 import '../widgets/campus_forms.dart';
@@ -395,6 +396,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  const DomainDnsCard(),
                   const SizedBox(height: 24),
 
                   ..._setupSections(auth),

@@ -12,6 +12,22 @@ async def init_db_schema():
     print("[EduFlow Migration] Ensuring all tables exist via Base.metadata.create_all...")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Ensure new DNS columns exist on existing databases
+        await conn.exec_driver_sql(
+            "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS custom_domain VARCHAR(255)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS dns_verified BOOLEAN DEFAULT FALSE"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS dns_verification_token VARCHAR(64)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS dns_verified_at TIMESTAMPTZ"
+        )
+        await conn.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_organizations_custom_domain ON organizations (custom_domain) WHERE custom_domain IS NOT NULL"
+        )
     print("[EduFlow Migration] All database tables created/verified successfully.")
     await engine.dispose()
 

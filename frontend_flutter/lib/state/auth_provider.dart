@@ -48,6 +48,9 @@ class OrgProfile {
   final int id;
   final String name;
   final String slug;
+  final String? customDomain;
+  final bool dnsVerified;
+  final String? dnsVerificationToken;
   final String institutionType;
   final String? boardAffiliation;
   final String currency;
@@ -59,6 +62,9 @@ class OrgProfile {
     required this.id,
     required this.name,
     required this.slug,
+    this.customDomain,
+    this.dnsVerified = false,
+    this.dnsVerificationToken,
     required this.institutionType,
     this.boardAffiliation,
     required this.currency,
@@ -72,6 +78,9 @@ class OrgProfile {
       id: json['id'] ?? 0,
       name: json['name'] ?? '',
       slug: json['slug'] ?? '',
+      customDomain: json['custom_domain'],
+      dnsVerified: json['dns_verified'] == true,
+      dnsVerificationToken: json['dns_verification_token'],
       institutionType: json['institution_type'] ?? 'k12_school',
       boardAffiliation: json['board_affiliation'],
       currency: json['currency'] ?? 'INR',
@@ -244,12 +253,21 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  Future<Map<String, dynamic>> checkSubdomain(String subdomain) async {
+    final res = await ApiService().get(
+      '/auth/check-subdomain',
+      queryParams: {'subdomain': subdomain.trim().toLowerCase()},
+    );
+    return res is Map<String, dynamic> ? res : Map<String, dynamic>.from(res as Map);
+  }
+
   Future<bool> registerSchool({
     required String schoolName,
     required String adminName,
     required String email,
     required String password,
     String? desiredSubdomain,
+    String? customDomain,
     String? institutionType,
     String? phone,
     String? boardAffiliation,
@@ -262,6 +280,8 @@ class AuthProvider extends ChangeNotifier {
       final regRes = await ApiService().post('/auth/register-school', {
         'school_name': schoolName,
         'desired_subdomain': desiredSubdomain,
+        if (customDomain != null && customDomain.trim().isNotEmpty)
+          'custom_domain': customDomain.trim(),
         'admin_name': adminName,
         'admin_email': email,
         'admin_password': password,
@@ -280,14 +300,19 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Saves the institution's board / affiliation, then reloads the profile.
-  Future<void> updateBoard(String board) async {
-    await ApiService().put('/organization', {'board_affiliation': board});
+  /// Reloads the current organization profile (e.g. after DNS or board updates).
+  Future<void> refreshOrgProfile() async {
     final res = await ApiService().get('/auth/me');
     if (res != null && res['organization'] != null) {
       _org = OrgProfile.fromJson(res['organization']);
       notifyListeners();
     }
+  }
+
+  /// Saves the institution's board / affiliation, then reloads the profile.
+  Future<void> updateBoard(String board) async {
+    await ApiService().put('/organization', {'board_affiliation': board});
+    await refreshOrgProfile();
   }
 
   Future<void> switchCampus(int campusId) async {
