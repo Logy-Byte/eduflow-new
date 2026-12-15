@@ -5,6 +5,14 @@ name: Build and Deploy EduFlow Frontend (FTP)
 # as the owner chose. It never wipes the remote folder (clean slate off).
 # Separate from deploy.yml and the APK workflow.
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'frontend_flutter/**'
+      - 'deploy/**'
+      - 'docker-compose.yml'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 jobs:
