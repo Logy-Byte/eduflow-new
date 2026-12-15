@@ -54,6 +54,7 @@ class EduFlowApp extends StatelessWidget {
 class AppStartupScreen extends StatefulWidget {
   const AppStartupScreen({super.key});
 
+
   @override
   State<AppStartupScreen> createState() => _AppStartupScreenState();
 }
