@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'core/constants.dart';
 import 'state/auth_provider.dart';
+import 'state/hierarchy_provider.dart';
 import 'widgets/app_shell.dart';
 import 'screens/welcome_screen.dart';
 import 'screens/dashboard_screen.dart';
@@ -17,6 +18,9 @@ import 'screens/library_screen.dart';
 import 'screens/notices_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/staff_operations_screen.dart';
+import 'screens/student_services_screen.dart';
+import 'screens/platform_governance_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +31,7 @@ void main() async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: authProvider),
+        ChangeNotifierProvider(create: (_) => HierarchyProvider()),
       ],
       child: const EduFlowApp(),
     ),
@@ -143,6 +148,12 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const ChatScreen();
       case 12:
         return const SettingsScreen();
+      case 13:
+        return const StaffOperationsScreen();
+      case 14:
+        return const StudentServicesScreen();
+      case 15:
+        return const PlatformGovernanceScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }

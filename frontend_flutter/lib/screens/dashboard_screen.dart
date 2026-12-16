@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
-import '../state/auth_provider.dart';
 import '../core/friendly_error.dart';
+import '../core/hierarchy_adapter.dart';
+import '../core/tier_theme.dart';
+import '../state/auth_provider.dart';
+import '../state/hierarchy_provider.dart';
 import '../widgets/api_error_notice.dart';
 import '../widgets/eduflow_illustrations.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/tier_architecture_widgets.dart';
 
 class DashboardScreen extends StatefulWidget {
   final ValueChanged<int> onNavigate;
@@ -22,6 +26,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _isLoading = true;
   String? _error;
   bool _requiresSignIn = false;
+
+  // Student / Faculty live timetable & LMS cockpit state
+  List<dynamic> _studentAssignments = [];
+  List<dynamic> _liveTimetable = [];
+  Map<String, dynamic>? _studentAttendanceSummary;
 
   @override
   void initState() {
@@ -42,6 +51,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _data = res is Map<String, dynamic> ? res : {};
         _isLoading = false;
       });
+      _loadTierContextSilently();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -52,19 +62,93 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  Future<void> _loadTierContextSilently() async {
+    final auth = context.read<AuthProvider>();
+    final userType = auth.user?.userType;
+
+    if (userType == 'student' || userType == 'parent') {
+      try {
+        final results = await Future.wait<dynamic>([
+          ApiService().get('/assignments').catchError((_) => const []),
+          ApiService().get('/timetable').catchError((_) => const []),
+          ApiService().get('/attendance/summary').catchError((_) => null),
+        ]);
+        if (!mounted) return;
+        setState(() {
+          _studentAssignments = results[0] is List ? results[0] as List : [];
+          _liveTimetable = results[1] is List ? results[1] as List : [];
+          _studentAttendanceSummary = results[2] is Map
+              ? Map<String, dynamic>.from(results[2] as Map)
+              : null;
+        });
+      } catch (_) {}
+      return;
+    }
+
+    if (auth.isAuthenticated) {
+      await HierarchyProvider.maybeOf(context, listen: false)?.refreshAll();
+      if (!mounted) return;
+      final slots =
+          HierarchyProvider.maybeOf(context, listen: false)?.timetableSlots ??
+              const [];
+      if (slots.isNotEmpty) {
+        setState(() => _liveTimetable = slots);
+      }
+    }
+  }
+
+  void _handleTierSelection(TierLevel tier, HierarchyProvider? hierarchy) {
+    if (tier == TierLevel.campusLeadership) {
+      hierarchy?.setActiveWingFilter(null);
+    }
+    widget.onNavigate(tier.destinationIndex);
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final hierarchy = HierarchyProvider.maybeOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final kpis = _data?['kpis'] ?? {};
     final recentNotices = _data?['recent_notices'] as List<dynamic>? ?? [];
     final upcomingExams = _data?['upcoming_exams'] as List<dynamic>? ?? [];
+    final userType = auth.user?.userType;
+    final isStudentOrParent = userType == 'student' || userType == 'parent';
+
+    final wingSummaries = hierarchy?.wingSummaries(
+          institutionType: auth.org?.institutionType,
+        ) ??
+        HierarchyAdapter.buildWingSummaries(
+          classes: const [],
+          students: const [],
+          faculty: const [],
+          institutionType: auth.org?.institutionType,
+        );
+    final crossWingFaculty = hierarchy?.crossWingFaculty(
+          institutionType: auth.org?.institutionType,
+        ) ??
+        const <FacultyCrossWingProfile>[];
+    final crossWingFacultyCount =
+        crossWingFaculty.where((f) => f.isCrossAdministrative).length;
+
+    final activePeriodAlert = HierarchyAdapter.findActiveOrNextPeriod(
+      _liveTimetable.isNotEmpty
+          ? _liveTimetable
+          : (hierarchy?.timetableSlots ?? const []),
+    );
 
     return Scaffold(
-      backgroundColor: isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      backgroundColor:
+          isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       body: RefreshIndicator(
-        onRefresh: _loadDashboard,
+        onRefresh: () async {
+          await _loadDashboard();
+          if (mounted) {
+            await HierarchyProvider.maybeOf(context, listen: false)
+                ?.refreshAll(force: true);
+          }
+        },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
@@ -83,10 +167,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 const SizedBox(height: 16),
               ],
-              // Welcome Hero Banner Card (Figma EduFlow Style)
+
+              // Welcome Hero Banner Card
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
                     colors: [
@@ -133,20 +219,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              auth.user?.roleName ?? 'School Management',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  auth.user?.roleName ?? 'School Management',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (auth.org != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    '${auth.org!.name} · ${auth.currentCampus?.name ?? 'Main Campus'}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                       ),
@@ -156,72 +266,175 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
 
-              if (auth.user?.userType != 'student' &&
-                  auth.user?.userType != 'parent' &&
-                  kpis['total_students'] != null) ...[
-                // 2x2 Metric KPI Cards
-                GridView.count(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 14,
-                  mainAxisSpacing: 14,
+              // Tier 1-8 Architecture Rail + Live Explorer
+              if (!isStudentOrParent) ...[
+                TierArchitectureBanner(
+                  activeTier: TierLevel.organization,
+                  institutionType: auth.org?.institutionType,
+                  organizationName: auth.org?.name,
+                  classCount: hierarchy?.classes.length,
+                  facultyCount: hierarchy?.teachers.length,
+                  studentCount: hierarchy?.students.length,
+                  crossWingCount: crossWingFacultyCount,
+                  onTierSelected: (t) => _handleTierSelection(t, hierarchy),
+                ),
+                const SizedBox(height: 12),
+                _buildInstitutionModelsStrip(auth, isDark),
+                const SizedBox(height: 16),
+              ],
+
+              // Live Period Alert Banner (for both students & faculty when slots exist)
+              if (activePeriodAlert != null) ...[
+                LivePeriodAlertBanner(
+                  alert: activePeriodAlert,
+                  onTap: () => widget.onNavigate(4),
+                ),
+                const SizedBox(height: 16),
+              ],
+
+              // Role-Aware Student / Parent Cockpit (Tier 6)
+              if (isStudentOrParent) ...[
+                _buildStudentCockpit(
+                  context: context,
+                  isDark: isDark,
+                  kpis: kpis,
+                  upcomingExams: upcomingExams,
+                ),
+                const SizedBox(height: 20),
+              ],
+
+              // Admin / Staff KPI Bento Grid (Responsive maxCrossAxisExtent to prevent font-scale clipping)
+              if (!isStudentOrParent && kpis['total_students'] != null) ...[
+                GridView(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 280,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                    mainAxisExtent: 138,
+                  ),
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  childAspectRatio: 1.25,
                   children: [
-                    _figmaStatCard(
-                      context: context,
+                    BentoKpiTile(
                       icon: Icons.school_rounded,
                       iconColor: const Color(0xFF6B51FF),
-                      iconBg: const Color(0xFFF0EEFE),
                       value: '${kpis['total_students'] ?? '—'}',
                       label: 'Total Students',
-                      trend: null,
+                      badge: 'Tier 6',
+                      onTap: () => widget.onNavigate(1),
                     ),
-                    _figmaStatCard(
-                      context: context,
+                    BentoKpiTile(
                       icon: Icons.badge_rounded,
                       iconColor: const Color(0xFF10B981),
-                      iconBg: const Color(0xFFE8F8F0),
                       value: '${kpis['total_teachers'] ?? '—'}',
                       label: 'Faculty & Staff',
-                      trend: null,
+                      badge: crossWingFacultyCount > 0
+                          ? '$crossWingFacultyCount Cross-Wing'
+                          : 'Tier 4',
+                      onTap: () => widget.onNavigate(2),
                     ),
-                    _figmaStatCard(
-                      context: context,
+                    BentoKpiTile(
                       icon: Icons.meeting_room_rounded,
                       iconColor: const Color(0xFFF59E0B),
-                      iconBg: const Color(0xFFFFF7ED),
                       value: '${kpis['total_classes'] ?? '—'}',
                       label: "Today's & Sections",
-                      trend: null,
+                      badge: '3 Wings',
+                      onTap: () => widget.onNavigate(3),
                     ),
                     if (auth.hasPermission('fees.view'))
-                      _figmaStatCard(
-                        context: context,
+                      BentoKpiTile(
                         icon: Icons.account_balance_wallet_rounded,
                         iconColor: const Color(0xFF0284C7),
-                        iconBg: const Color(0xFFE0F2FE),
                         value: kpis['total_billed'] != null
                             ? '${kpis['total_billed']}'
                             : '—',
                         label: 'Fee Collection',
-                        trend: null,
+                        badge: kpis['fee_collection_percent'] != null
+                            ? '${kpis['fee_collection_percent']}%'
+                            : 'Billing',
+                        onTap: () => widget.onNavigate(8),
                       )
                     else
-                      _figmaStatCard(
-                        context: context,
+                      BentoKpiTile(
                         icon: Icons.fact_check_rounded,
                         iconColor: const Color(0xFF0284C7),
-                        iconBg: const Color(0xFFE0F2FE),
                         value: kpis['today_attendance_percent'] != null
                             ? '${kpis['today_attendance_percent']}%'
                             : '—',
                         label: "Today's Attendance",
-                        trend: null,
+                        badge: 'Live',
+                        onTap: () => widget.onNavigate(5),
                       ),
                   ],
+                ),
+                const SizedBox(height: 22),
+              ],
+
+              // Tier 3 Campus Leadership — 3 Academic Wings
+              if (!isStudentOrParent) ...[
+                Text(
+                  'Campus Leadership Wings',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: TierPalette.textPrimary(isDark),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Tier 3 Principal command across Primary, Secondary & College/Higher Ed',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: TierPalette.textSecondary(isDark),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth >= 860) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var i = 0; i < wingSummaries.length; i++) ...[
+                            Expanded(
+                              child: PrincipalWingCard(
+                                summary: wingSummaries[i],
+                                isSelected: hierarchy?.activeWingFilter ==
+                                    wingSummaries[i].wing,
+                                onTap: () {
+                                  hierarchy?.setActiveWingFilter(
+                                      wingSummaries[i].wing);
+                                  widget.onNavigate(3);
+                                },
+                              ),
+                            ),
+                            if (i < wingSummaries.length - 1)
+                              const SizedBox(width: 12),
+                          ],
+                        ],
+                      );
+                    }
+                    return Column(
+                      children: [
+                        for (var i = 0; i < wingSummaries.length; i++) ...[
+                          PrincipalWingCard(
+                            summary: wingSummaries[i],
+                            isSelected: hierarchy?.activeWingFilter ==
+                                wingSummaries[i].wing,
+                            onTap: () {
+                              hierarchy
+                                  ?.setActiveWingFilter(wingSummaries[i].wing);
+                              widget.onNavigate(3);
+                            },
+                          ),
+                          if (i < wingSummaries.length - 1)
+                            const SizedBox(height: 10),
+                        ],
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 24),
               ],
@@ -232,62 +445,84 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                  color: TierPalette.textPrimary(isDark),
                 ),
               ),
               const SizedBox(height: 14),
 
-              // Quick Actions Grid (rounded square icon cards)
-              GridView.count(
-                crossAxisCount: 3,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
+              GridView(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 175,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  mainAxisExtent: 112,
+                ),
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                childAspectRatio: 0.95,
                 children: [
                   _quickActionCard(
-                    label: 'Add Student',
+                    label:
+                        isStudentOrParent ? 'Student Profile' : 'Add Student',
                     icon: Icons.person_add_alt_1_rounded,
                     iconColor: const Color(0xFF6B51FF),
-                    iconBg: const Color(0xFFF0EDFF),
                     onTap: () => widget.onNavigate(1),
                   ),
                   _quickActionCard(
                     label: 'Class Attendance',
                     icon: Icons.fact_check_rounded,
                     iconColor: const Color(0xFF10B981),
-                    iconBg: const Color(0xFFE8F8F0),
                     onTap: () => widget.onNavigate(5),
                   ),
                   _quickActionCard(
                     label: 'Fee Estimates',
                     icon: Icons.receipt_long_rounded,
                     iconColor: const Color(0xFFF59E0B),
-                    iconBg: const Color(0xFFFFF7ED),
                     onTap: () => widget.onNavigate(8),
                   ),
                   _quickActionCard(
                     label: 'Exam',
                     icon: Icons.grade_rounded,
                     iconColor: const Color(0xFF0284C7),
-                    iconBg: const Color(0xFFE0F2FE),
                     onTap: () => widget.onNavigate(7),
                   ),
                   _quickActionCard(
                     label: 'Timetable',
                     icon: Icons.calendar_month_rounded,
                     iconColor: const Color(0xFF8B5CF6),
-                    iconBg: const Color(0xFFF5F3FF),
                     onTap: () => widget.onNavigate(4),
                   ),
                   _quickActionCard(
                     label: 'Notice Board',
                     icon: Icons.campaign_rounded,
                     iconColor: const Color(0xFFEC4899),
-                    iconBg: const Color(0xFFFDF2F8),
                     onTap: () => widget.onNavigate(10),
                   ),
+                  if (!isStudentOrParent &&
+                      (!auth.isAuthenticated ||
+                          auth.hasPermission('teachers.view')))
+                    _quickActionCard(
+                      label: 'Staff Ops',
+                      icon: Icons.engineering_rounded,
+                      iconColor: TierPalette.staffIndigo,
+                      onTap: () => widget.onNavigate(13),
+                    ),
+                  if (!auth.isAuthenticated ||
+                      auth.hasPermission('students.view'))
+                    _quickActionCard(
+                      label: 'Student Services',
+                      icon: Icons.card_membership_rounded,
+                      iconColor: TierPalette.servicesRose,
+                      onTap: () => widget.onNavigate(14),
+                    ),
+                  if (!isStudentOrParent &&
+                      (!auth.isAuthenticated ||
+                          auth.hasPermission('settings.manage')))
+                    _quickActionCard(
+                      label: 'Platform Admin',
+                      icon: Icons.admin_panel_settings_rounded,
+                      iconColor: TierPalette.platformCyan,
+                      onTap: () => widget.onNavigate(15),
+                    ),
                 ],
               ),
               const SizedBox(height: 24),
@@ -302,17 +537,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                        color: TierPalette.textPrimary(isDark),
                       ),
                     ),
                     GestureDetector(
                       onTap: () => widget.onNavigate(10),
-                      child: const Text(
+                      child: Text(
                         'View All  ›',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF5038ED),
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                       ),
                     ),
@@ -322,7 +557,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ListView.separated(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  itemCount: recentNotices.length > 2 ? 2 : recentNotices.length,
+                  itemCount:
+                      recentNotices.length > 2 ? 2 : recentNotices.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, i) {
                     final n = recentNotices[i];
@@ -334,10 +570,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             width: 40,
                             height: 40,
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF0EDFF),
+                              color: TierPalette.softTint(
+                                  const Color(0xFF6B51FF), isDark),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Icon(Icons.campaign_rounded, color: Color(0xFF6B51FF), size: 22),
+                            child: const Icon(Icons.campaign_rounded,
+                                color: Color(0xFF6B51FF), size: 22),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -346,21 +584,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               children: [
                                 Text(
                                   n['title'] ?? '',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   n['content'] ?? '',
-                                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: TierPalette.textSecondary(isDark)),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ],
                             ),
                           ),
-                          EduFlowStatusBadge.event(label: (n['priority'] ?? 'General').toString().toUpperCase()),
+                          EduFlowStatusBadge.event(
+                              label: (n['priority'] ?? 'General')
+                                  .toString()
+                                  .toUpperCase()),
                         ],
                       ),
                     );
@@ -379,17 +624,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                        color: TierPalette.textPrimary(isDark),
                       ),
                     ),
                     GestureDetector(
                       onTap: () => widget.onNavigate(7),
-                      child: const Text(
+                      child: Text(
                         'View All  ›',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF5038ED),
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                       ),
                     ),
@@ -399,7 +644,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ListView.separated(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  itemCount: upcomingExams.length > 2 ? 2 : upcomingExams.length,
+                  itemCount:
+                      upcomingExams.length > 2 ? 2 : upcomingExams.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, i) {
                     final exam = upcomingExams[i];
@@ -411,10 +657,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             width: 40,
                             height: 40,
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE0F2FE),
+                              color: TierPalette.softTint(
+                                  const Color(0xFF0284C7), isDark),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Icon(Icons.school_rounded, color: Color(0xFF0284C7), size: 22),
+                            child: const Icon(Icons.school_rounded,
+                                color: Color(0xFF0284C7), size: 22),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -423,19 +671,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               children: [
                                 Text(
                                   exam['name'] ?? '',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   '${exam['start_date']} - ${exam['end_date']}',
-                                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: TierPalette.textSecondary(isDark)),
                                 ),
                               ],
                             ),
                           ),
-                          EduFlowStatusBadge.exam(label: (exam['exam_type'] ?? 'Term').toString().toUpperCase()),
+                          EduFlowStatusBadge.exam(
+                              label: (exam['exam_type'] ?? 'Term')
+                                  .toString()
+                                  .toUpperCase()),
                         ],
                       ),
                     );
@@ -449,84 +704,133 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _figmaStatCard({
-    required BuildContext context,
-    required IconData icon,
-    required Color iconColor,
-    required Color iconBg,
-    required String value,
-    required String label,
-    String? trend,
-  }) {
-    return EduFlowCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                width: 34,
-                height: 34,
+  Widget _buildInstitutionModelsStrip(AuthProvider auth, bool isDark) {
+    final currentType = (auth.org?.institutionType ?? 'k12_school').toLowerCase();
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Row(
+        children: TierPalette.institutionModels.map((model) {
+          final isCurrent = (model.key == 'college' &&
+                  (currentType == 'college' || currentType == 'university')) ||
+              (model.key == 'coaching_center' &&
+                  (currentType == 'coaching_center' ||
+                      currentType == 'institute')) ||
+              (model.key == currentType);
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: InkWell(
+              onTap: () => widget.onNavigate(12),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                 decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: iconColor, size: 19),
-              ),
-              if (trend != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE8F8F0),
-                    borderRadius: BorderRadius.circular(8),
+                  color: isCurrent
+                      ? TierPalette.softTint(model.accent, isDark)
+                      : TierPalette.surfaceCard(isDark),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isCurrent
+                        ? model.accent
+                        : TierPalette.hairlineBorder(isDark),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.arrow_upward_rounded, size: 10, color: const Color(0xFF10B981)),
-                      Text(
-                        trend,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF10B981),
-                        ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(model.icon, size: 15, color: model.accent),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${model.title} · ${model.networkLabel}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight:
+                            isCurrent ? FontWeight.w700 : FontWeight.w500,
+                        color: TierPalette.textPrimary(isDark),
                       ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F172A),
-                  letterSpacing: -0.5,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: Color(0xFF64748B),
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ],
+            ),
+          );
+        }).toList(),
       ),
+    );
+  }
+
+  Widget _buildStudentCockpit({
+    required BuildContext context,
+    required bool isDark,
+    required dynamic kpis,
+    required List<dynamic> upcomingExams,
+  }) {
+    final attRate = _studentAttendanceSummary?['attendance_rate_percent'] ??
+        kpis['today_attendance_percent'];
+    final todayIndex = (DateTime.now().weekday - 1).clamp(0, 5);
+    final todaySlots = _liveTimetable
+        .whereType<Map>()
+        .where((s) => HierarchyAdapter.asInt(s['day_of_week']) == todayIndex)
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Student Academic Cockpit',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+            color: TierPalette.textPrimary(isDark),
+          ),
+        ),
+        const SizedBox(height: 12),
+        GridView(
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 260,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            mainAxisExtent: 136,
+          ),
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            BentoKpiTile(
+              icon: Icons.fact_check_rounded,
+              iconColor: const Color(0xFF10B981),
+              value: attRate != null ? '$attRate%' : '—',
+              label: 'My Attendance Rate',
+              badge: 'Daily',
+              onTap: () => widget.onNavigate(5),
+            ),
+            BentoKpiTile(
+              icon: Icons.auto_stories_rounded,
+              iconColor: const Color(0xFF5B45E0),
+              value: '${_studentAssignments.length}',
+              label: 'Active Homework',
+              badge: 'LMS',
+              onTap: () => widget.onNavigate(6),
+            ),
+            BentoKpiTile(
+              icon: Icons.workspace_premium_rounded,
+              iconColor: const Color(0xFF0284C7),
+              value: '${upcomingExams.length}',
+              label: 'Exam Progress',
+              badge: 'Report Cards',
+              onTap: () => widget.onNavigate(7),
+            ),
+            BentoKpiTile(
+              icon: Icons.schedule_rounded,
+              iconColor: const Color(0xFFF59E0B),
+              value: '${todaySlots.length}',
+              label: 'Lectures Today',
+              badge: 'Schedule',
+              onTap: () => widget.onNavigate(4),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -534,9 +838,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required String label,
     required IconData icon,
     required Color iconColor,
-    required Color iconBg,
     required VoidCallback onTap,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return EduFlowCard(
       padding: const EdgeInsets.all(8),
       onTap: onTap,
@@ -544,21 +848,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 44,
-            height: 44,
+            width: 42,
+            height: 42,
             decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(14),
+              color: TierPalette.softTint(iconColor, isDark),
+              borderRadius: BorderRadius.circular(13),
             ),
-            child: Icon(icon, color: iconColor, size: 22),
+            child: Icon(icon, color: iconColor, size: 21),
           ),
           const SizedBox(height: 8),
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF334155),
+              color: TierPalette.textPrimary(isDark),
             ),
             textAlign: TextAlign.center,
             maxLines: 2,

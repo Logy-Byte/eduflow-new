@@ -118,6 +118,24 @@ class AppShell extends StatefulWidget {
       permission: 'settings.view',
       section: 'Preferences',
     ),
+    NavDestinationItem(
+      title: 'Staff Ops',
+      icon: Icons.engineering_rounded,
+      permission: 'teachers.view',
+      section: 'Operations',
+    ),
+    NavDestinationItem(
+      title: 'Student Services',
+      icon: Icons.card_membership_rounded,
+      permission: 'students.view',
+      section: 'Services',
+    ),
+    NavDestinationItem(
+      title: 'Platform Governance',
+      icon: Icons.admin_panel_settings_rounded,
+      permission: 'settings.manage',
+      section: 'Platform',
+    ),
   ];
 
   @override

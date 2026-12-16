@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
-import '../state/auth_provider.dart';
 import '../core/constants.dart';
 import '../core/friendly_error.dart';
-import '../widgets/student_edit_form.dart';
+import '../core/hierarchy_adapter.dart';
+import '../core/tier_theme.dart';
+import '../state/auth_provider.dart';
+import '../state/hierarchy_provider.dart';
 import '../widgets/api_error_notice.dart';
-import '../widgets/eduflow_ui_components.dart';
-import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_form_sheet.dart';
+import '../widgets/eduflow_toast.dart';
+import '../widgets/eduflow_ui_components.dart';
+import '../widgets/student_edit_form.dart';
+import '../widgets/tier_architecture_widgets.dart';
 
 class StudentsScreen extends StatefulWidget {
   const StudentsScreen({super.key});
@@ -20,6 +24,7 @@ class StudentsScreen extends StatefulWidget {
 class _StudentsScreenState extends State<StudentsScreen> {
   List<dynamic> _students = [];
   List<dynamic> _classes = [];
+  AcademicWing _selectedWing = AcademicWing.general;
   int? _selectedClassId;
   String _searchQuery = '';
   bool _isLoading = true;
@@ -68,7 +73,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
     final rollCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final parentCtrl = TextEditingController();
-    int? classId = _classes.isNotEmpty ? _classes.first['id'] : null;
+    int? classId = _classes.isNotEmpty
+        ? HierarchyAdapter.asInt(_classes.first['id'])
+        : null;
     String? dialogError;
     bool isSaving = false;
     bool hidePassword = true;
@@ -80,7 +87,8 @@ class _StudentsScreenState extends State<StudentsScreen> {
           builder: (ctx, setDialogState) {
             return EduFlowFormSheet(
               title: 'Admit New Student',
-              subtitle: 'Enroll student and assign class & initial credentials',
+              subtitle:
+                  'Enroll student and assign class & initial credentials',
               icon: Icons.person_add_rounded,
               error: dialogError,
               body: Column(
@@ -113,7 +121,8 @@ class _StudentsScreenState extends State<StudentsScreen> {
                     decoration: InputDecoration(
                       labelText: 'First password *',
                       helperText: 'At least 8 characters',
-                      prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                      prefixIcon:
+                          const Icon(Icons.lock_outline_rounded, size: 20),
                       suffixIcon: IconButton(
                         icon: Icon(
                           hidePassword
@@ -136,7 +145,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                     ),
                     items: _classes.map((c) {
                       return DropdownMenuItem<int>(
-                        value: c['id'],
+                        value: HierarchyAdapter.asInt(c['id']),
                         child: Text('${c['name']} - ${c['section']}',
                             overflow: TextOverflow.ellipsis),
                       );
@@ -169,7 +178,8 @@ class _StudentsScreenState extends State<StudentsScreen> {
                     decoration: const InputDecoration(
                       labelText: 'Parent / Guardian Name',
                       hintText: 'Parent or Guardian Full Name',
-                      prefixIcon: Icon(Icons.family_restroom_outlined, size: 20),
+                      prefixIcon:
+                          Icon(Icons.family_restroom_outlined, size: 20),
                     ),
                   ),
                 ],
@@ -187,8 +197,8 @@ class _StudentsScreenState extends State<StudentsScreen> {
                           if (nameCtrl.text.trim().isEmpty ||
                               emailCtrl.text.trim().isEmpty ||
                               classId == null) {
-                            setDialogState(() =>
-                                dialogError = 'Please fill mandatory fields.');
+                            setDialogState(() => dialogError =
+                                'Please fill mandatory fields.');
                             return;
                           }
                           if (passCtrl.text.length < 8) {
@@ -213,6 +223,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
                             if (!mounted) return;
                             Navigator.pop(ctx);
                             _loadData();
+                            await HierarchyProvider.maybeOf(context,
+                                    listen: false)
+                                ?.refreshAll(force: true);
                             EduFlowToast.showSuccess(
                               context,
                               'Student admitted successfully.',
@@ -257,11 +270,126 @@ class _StudentsScreenState extends State<StudentsScreen> {
     }
   }
 
+  void _openStudent360Sheet(Map<String, dynamic> s, bool canManage) {
+    final auth = context.read<AuthProvider>();
+    final orgName = auth.org?.name ?? 'EduFlow Institution';
+    final orgSlug = auth.org?.slug ?? 'EDU';
+    final admNo = HierarchyAdapter.asStr(
+      s['admission_number'] ?? s['roll_number'],
+      'ADM-${s['id']}',
+    );
+    final serial = HierarchyAdapter.generateCredentialSerial(
+      orgSlug: orgSlug,
+      admissionOrRoll: admNo,
+      kind: 'IDC',
+    );
+    final classLabel =
+        '${s['class_name'] ?? 'Assigned Batch'}${s['shift_name'] != null ? ' · ${s['shift_name']}' : ''}';
+
+    showEduFlowModal(
+      context: context,
+      builder: (ctx) => EduFlowFormSheet(
+        title: s['full_name'] ?? 'Student Profile',
+        subtitle: 'Tier 6 · Student 360° Record & Digital Credential',
+        icon: Icons.badge_rounded,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DigitalIdAndCertificateCard(
+              mode: 'id_card',
+              institutionName: orgName,
+              studentName: s['full_name'] ?? 'Student',
+              classLabel: classLabel,
+              admissionNumber: admNo,
+              serialNumber: serial,
+              bloodGroup: s['blood_group']?.toString(),
+              emergencyContact: s['phone']?.toString(),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Enrollment & Guardian Details',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ),
+            const SizedBox(height: 8),
+            _kvRow('Email', '${s['email'] ?? '—'}'),
+            _kvRow('Roll Number', '${s['roll_number'] ?? '—'}'),
+            _kvRow('Parent / Guardian', '${s['parent_name'] ?? '—'}'),
+            _kvRow('Parent Phone', '${s['parent_phone'] ?? s['phone'] ?? '—'}'),
+            _kvRow('Status', '${s['status'] ?? 'active'}'.toUpperCase()),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          if (canManage) ...[
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _editStudent(s);
+              },
+              icon: const Icon(Icons.edit_outlined, size: 17),
+              label: const Text('Edit Student'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _kvRow(String k, String v) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(k, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600)),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              v,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              textAlign: TextAlign.end,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final canManage = auth.hasPermission('students.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final instType = auth.org?.institutionType;
+
+    final classWingMap = <int, AcademicWing>{};
+    for (final c in _classes) {
+      if (c is! Map) continue;
+      final cid = HierarchyAdapter.asInt(c['id']);
+      if (cid != null) {
+        classWingMap[cid] = HierarchyAdapter.classifyClassWing(
+          Map<String, dynamic>.from(c),
+          institutionType: instType,
+        );
+      }
+    }
+
+    final filteredStudents = _students.where((raw) {
+      if (raw is! Map) return false;
+      if (_selectedWing == AcademicWing.general) return true;
+      final cid = HierarchyAdapter.asInt(raw['class_id']);
+      final w = (cid != null ? classWingMap[cid] : null) ??
+          HierarchyAdapter.classifyClassWing(
+            {'name': raw['class_name'] ?? ''},
+            institutionType: instType,
+          );
+      return w == _selectedWing;
+    }).toList();
 
     return Scaffold(
       backgroundColor:
@@ -276,210 +404,219 @@ class _StudentsScreenState extends State<StudentsScreen> {
       body: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_isLoading) ...[
-                  const LinearProgressIndicator(minHeight: 2),
-                  const SizedBox(height: 12),
-                ],
-                if (_error != null) ...[
-                  ApiErrorNotice(
-                    message: _error!,
-                    onRetry: _loadData,
-                    requiresSignIn: _requiresSignIn,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_isLoading) ...[
+              const LinearProgressIndicator(minHeight: 2),
+              const SizedBox(height: 12),
+            ],
+            if (_error != null) ...[
+              ApiErrorNotice(
+                message: _error!,
+                onRetry: _loadData,
+                requiresSignIn: _requiresSignIn,
+              ),
+              const SizedBox(height: 12),
+            ],
+            Container(
+              decoration: BoxDecoration(
+                color: isDark ? AppConstants.darkSurface : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 10,
+                    offset: const Offset(0, 2),
                   ),
-                  const SizedBox(height: 12),
                 ],
-                // Search Field (Figma Rounded Pill Box)
-                Container(
-                  decoration: BoxDecoration(
-                    color: isDark ? AppConstants.darkSurface : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.04),
-                        blurRadius: 10,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: TextField(
-                    decoration: InputDecoration(
-                      hintText: 'Search students...',
-                      hintStyle:
-                          TextStyle(fontSize: 14, color: Colors.grey.shade400),
-                      prefixIcon: Icon(Icons.search_rounded,
-                          size: 20, color: Colors.grey.shade400),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 14),
-                    ),
-                    onChanged: (val) {
-                      _searchQuery = val;
+              ),
+              child: TextField(
+                decoration: InputDecoration(
+                  hintText: 'Search students...',
+                  hintStyle:
+                      TextStyle(fontSize: 14, color: Colors.grey.shade400),
+                  prefixIcon: Icon(Icons.search_rounded,
+                      size: 20, color: Colors.grey.shade400),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                ),
+                onChanged: (val) {
+                  _searchQuery = val;
+                  _loadData();
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            if (_classes.isNotEmpty) ...[
+              EduFlowFilterTabs<AcademicWing>(
+                items: [
+                  AcademicWing.general,
+                  ...AcademicWing.operationalWings,
+                ],
+                selectedItem: _selectedWing,
+                labelBuilder: (w) => w.shortLabel,
+                onSelected: (w) => setState(() => _selectedWing = w),
+              ),
+              const SizedBox(height: 10),
+            ],
+
+            // Horizontal Class Filter Tabs
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                children: [
+                  _classFilterPill(
+                    label: 'All (${filteredStudents.length})',
+                    isSelected: _selectedClassId == null,
+                    onTap: () {
+                      setState(() => _selectedClassId = null);
                       _loadData();
                     },
                   ),
-                ),
-                const SizedBox(height: 14),
-
-                // Horizontal Class Filter Tabs (All, Class 1, Class 2...)
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  child: Row(
-                    children: [
-                      _classFilterPill(
-                        label: 'All (${_students.length})',
-                        isSelected: _selectedClassId == null,
+                  ..._classes.map((c) {
+                    final isSelected = _selectedClassId == c['id'];
+                    final className = '${c['name']}';
+                    return Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: _classFilterPill(
+                        label: className,
+                        isSelected: isSelected,
                         onTap: () {
-                          setState(() => _selectedClassId = null);
+                          setState(() => _selectedClassId = c['id']);
                           _loadData();
                         },
                       ),
-                      ..._classes.map((c) {
-                        final isSelected = _selectedClassId == c['id'];
-                        final className = '${c['name']}';
-                        return Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: _classFilterPill(
-                            label: className,
-                            isSelected: isSelected,
-                            onTap: () {
-                              setState(() => _selectedClassId = c['id']);
-                              _loadData();
-                            },
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
+                    );
+                  }),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
 
-                // Student Cards List
-                Expanded(
-                  child: _students.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+            // Student Cards List
+            Expanded(
+              child: filteredStudents.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.school_outlined,
+                              size: 48, color: Colors.grey.shade400),
+                          const SizedBox(height: 12),
+                          Text(
+                            _error == null
+                                ? 'No students found.'
+                                : 'Student records unavailable.',
+                            style: TextStyle(color: Colors.grey.shade500),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.separated(
+                      physics: const BouncingScrollPhysics(),
+                      itemCount: filteredStudents.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (context, i) {
+                        final s = Map<String, dynamic>.from(
+                            filteredStudents[i] as Map);
+                        final name = s['full_name'] ?? 'Student';
+                        final className =
+                            s['class_name'] ?? 'Class not assigned';
+                        final roll = s['roll_number']?.toString();
+                        final status =
+                            (s['status'] ?? '').toString().toLowerCase();
+                        final isPending = status == 'pending';
+
+                        final avatarColors = [
+                          const Color(0xFFF0EDFF),
+                          const Color(0xFFE8F8F0),
+                          const Color(0xFFFFF7ED),
+                          const Color(0xFFE0F2FE),
+                          const Color(0xFFFDF2F8),
+                        ];
+                        final iconColors = [
+                          const Color(0xFF6B51FF),
+                          const Color(0xFF10B981),
+                          const Color(0xFFF59E0B),
+                          const Color(0xFF0284C7),
+                          const Color(0xFFEC4899),
+                        ];
+                        final colorIndex = i % avatarColors.length;
+
+                        return EduFlowCard(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
+                          onTap: () => _openStudent360Sheet(s, canManage),
+                          child: Row(
                             children: [
-                              Icon(Icons.school_outlined,
-                                  size: 48, color: Colors.grey.shade400),
-                              const SizedBox(height: 12),
-                              Text(
-                                _error == null
-                                    ? 'No students found.'
-                                    : 'Student records unavailable.',
-                                style: TextStyle(color: Colors.grey.shade500),
+                              CircleAvatar(
+                                radius: 20,
+                                backgroundColor: avatarColors[colorIndex],
+                                child: Text(
+                                  name.isNotEmpty ? name[0] : 'S',
+                                  style: TextStyle(
+                                    color: iconColors[colorIndex],
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
                               ),
-                            ],
-                          ),
-                        )
-                      : ListView.separated(
-                          physics: const BouncingScrollPhysics(),
-                          itemCount: _students.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (context, i) {
-                            final s = _students[i];
-                            final name = s['full_name'] ?? 'Student';
-                            final className =
-                                s['class_name'] ?? 'Class not assigned';
-                            final section = s['section'] ?? '—';
-                            final status =
-                                (s['status'] ?? '').toString().toLowerCase();
-                            final isPending = status == 'pending';
-
-                            // Color avatar background based on index
-                            final avatarColors = [
-                              const Color(0xFFF0EDFF),
-                              const Color(0xFFE8F8F0),
-                              const Color(0xFFFFF7ED),
-                              const Color(0xFFE0F2FE),
-                              const Color(0xFFFDF2F8),
-                            ];
-                            final iconColors = [
-                              const Color(0xFF6B51FF),
-                              const Color(0xFF10B981),
-                              const Color(0xFFF59E0B),
-                              const Color(0xFF0284C7),
-                              const Color(0xFFEC4899),
-                            ];
-                            final colorIndex = i % avatarColors.length;
-
-                            return EduFlowCard(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 12),
-                              onTap: canManage
-                                  ? () => _editStudent(
-                                      Map<String, dynamic>.from(s as Map))
-                                  : null,
-                              child: Row(
-                                children: [
-                                  CircleAvatar(
-                                    radius: 20,
-                                    backgroundColor: avatarColors[colorIndex],
-                                    child: Text(
-                                      name.isNotEmpty ? name[0] : 'S',
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      name,
                                       style: TextStyle(
-                                        color: iconColors[colorIndex],
                                         fontWeight: FontWeight.bold,
-                                        fontSize: 15,
+                                        fontSize: 14,
+                                        color: isDark
+                                            ? Colors.white
+                                            : const Color(0xFF1E1B4B),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          name,
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 14,
-                                            color: isDark
-                                                ? Colors.white
-                                                : const Color(0xFF1E1B4B),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          '$className - $section',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.grey.shade500,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ],
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      roll != null && roll.isNotEmpty
+                                          ? '$className • Roll $roll'
+                                          : className,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade500,
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                     ),
-                                  ),
-                                  if (isPending)
-                                    EduFlowStatusBadge.pending(
-                                        label: 'Pending', showArrow: true)
-                                  else if (status == 'active')
-                                    EduFlowStatusBadge.active(
-                                        label: 'Active', showArrow: true),
-                                  if (status.isNotEmpty &&
-                                      status != 'pending' &&
-                                      status != 'active')
-                                    EduFlowStatusBadge(
-                                        label: status.toUpperCase()),
-                                  if (status.isEmpty)
-                                    const EduFlowStatusBadge(label: 'UNKNOWN'),
-                                ],
+                                  ],
+                                ),
                               ),
-                            );
-                          },
-                        ),
-                ),
-              ],
+                              if (isPending)
+                                EduFlowStatusBadge.pending(
+                                    label: 'Pending', showArrow: true)
+                              else if (status == 'active')
+                                EduFlowStatusBadge.active(
+                                    label: 'Active', showArrow: true),
+                              if (status.isNotEmpty &&
+                                  status != 'pending' &&
+                                  status != 'active')
+                                EduFlowStatusBadge(
+                                    label: status.toUpperCase()),
+                              if (status.isEmpty)
+                                const EduFlowStatusBadge(label: 'UNKNOWN'),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
             ),
-          ),
+          ],
+        ),
+      ),
     );
   }
 

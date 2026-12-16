@@ -2,16 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
+import '../core/friendly_error.dart';
+import '../core/tier_theme.dart';
 import '../state/auth_provider.dart';
-import '../widgets/crud_dialogs.dart';
 import '../widgets/appearance_card.dart';
-import '../widgets/domain_dns_card.dart';
-import '../widgets/setup_forms.dart';
 import '../widgets/board_form.dart';
 import '../widgets/campus_forms.dart';
-import '../widgets/plans_view.dart';
+import '../widgets/crud_dialogs.dart';
+import '../widgets/domain_dns_card.dart';
 import '../widgets/eduflow_toast.dart';
-import '../core/friendly_error.dart';
+import '../widgets/plans_view.dart';
+import '../widgets/setup_forms.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -24,6 +25,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<dynamic> _roles = [];
   List<dynamic> _years = [];
   List<dynamic> _shifts = [];
+  Map<String, dynamic>? _feeSummary;
+  List<dynamic> _workload = [];
   String? _setupError;
   bool _isLoading = true;
 
@@ -42,7 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _roles = res is List ? res : [];
         _isLoading = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() => _isLoading = false);
     }
@@ -53,10 +56,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final years = await ApiService().get('/academic-years');
       final shifts = await ApiService().get('/shifts');
+      final fees = await ApiService().get('/fees/summary').catchError((_) => null);
+      final workload =
+          await ApiService().get('/timetable/workload').catchError((_) => const []);
       if (!mounted) return;
       setState(() {
         _years = years is List ? years : [];
         _shifts = shifts is List ? shifts : [];
+        _feeSummary =
+            fees is Map ? Map<String, dynamic>.from(fees) : null;
+        _workload = workload is List ? workload : [];
         _setupError = null;
       });
     } catch (e) {
@@ -122,7 +131,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await confirmDelete(
       context,
       title: 'Deactivate shift?',
-      message: '${sh['name']} will be hidden from the shift list. Existing records keep their link to it.',
+      message:
+          '${sh['name']} will be hidden from the shift list. Existing records keep their link to it.',
       confirmLabel: 'Deactivate',
     );
     if (!ok) return;
@@ -135,16 +145,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Widget _sectionHeader(String title, bool canAdd, VoidCallback onAdd, String addLabel) {
+  Widget _sectionHeader(
+      String title, bool canAdd, VoidCallback onAdd, String addLabel) {
     return Row(
       children: [
-        Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
-        if (canAdd) TextButton.icon(onPressed: onAdd, icon: const Icon(Icons.add, size: 18), label: Text(addLabel)),
+        Expanded(
+            child: Text(title,
+                style: const TextStyle(
+                    fontSize: 16, fontWeight: FontWeight.bold))),
+        if (canAdd)
+          TextButton.icon(
+              onPressed: onAdd,
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(addLabel)),
       ],
     );
   }
 
-  Widget _rowMenu(bool canEdit, VoidCallback onEdit, VoidCallback onDelete, String deleteLabel) {
+  Widget _rowMenu(
+      bool canEdit, VoidCallback onEdit, VoidCallback onDelete, String deleteLabel) {
     if (!canEdit) return const SizedBox.shrink();
     return PopupMenuButton<String>(
       onSelected: (v) => v == 'edit' ? onEdit() : onDelete(),
@@ -163,11 +182,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _sectionHeader('Academic years', canYears, () => _saveYear(), 'Add year'),
       if (_setupError != null)
         Row(children: [
-          Expanded(child: Text(_setupError!, style: const TextStyle(color: Colors.red))),
+          Expanded(
+              child:
+                  Text(_setupError!, style: const TextStyle(color: Colors.red))),
           TextButton(onPressed: _loadSetup, child: const Text('Try again')),
         ]),
       if (_setupError == null && _years.isEmpty)
-        Text('No academic years yet.', style: TextStyle(color: Colors.grey.shade600)),
+        Text('No academic years yet.',
+            style: TextStyle(color: Colors.grey.shade600)),
       for (final y in _years)
         Card(
           child: ListTile(
@@ -184,9 +206,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (y['is_current'] == true) ...[
                   const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                      color: Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
@@ -202,25 +228,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
             subtitle: Text('${y['start_date']} to ${y['end_date']}'),
-            trailing: _rowMenu(canYears, () => _saveYear(existing: Map<String, dynamic>.from(y)),
-                () => _deleteYear(Map<String, dynamic>.from(y)), 'Delete'),
+            trailing: _rowMenu(
+                canYears,
+                () => _saveYear(existing: Map<String, dynamic>.from(y)),
+                () => _deleteYear(Map<String, dynamic>.from(y)),
+                'Delete'),
           ),
         ),
       const SizedBox(height: 24),
       _sectionHeader('Shifts', canShifts, () => _saveShift(), 'Add shift'),
       if (_setupError == null && _shifts.isEmpty)
-        Text('No active shifts yet.', style: TextStyle(color: Colors.grey.shade600)),
+        Text('No active shifts yet.',
+            style: TextStyle(color: Colors.grey.shade600)),
       for (final sh in _shifts)
         Card(
           child: ListTile(
             title: Text('${sh['name']}'),
-            subtitle: Text('${shiftTypeLabel('${sh['shift_type']}')}  ${sh['start_time']} - ${sh['end_time']}'),
-            trailing: _rowMenu(canShifts, () => _saveShift(existing: Map<String, dynamic>.from(sh)),
-                () => _deactivateShift(Map<String, dynamic>.from(sh)), 'Deactivate'),
+            subtitle: Text(
+                '${shiftTypeLabel('${sh['shift_type']}')}  ${sh['start_time']} - ${sh['end_time']}'),
+            trailing: _rowMenu(
+                canShifts,
+                () => _saveShift(existing: Map<String, dynamic>.from(sh)),
+                () => _deactivateShift(Map<String, dynamic>.from(sh)),
+                'Deactivate'),
           ),
         ),
       const SizedBox(height: 24),
-      _sectionHeader('Campuses', canCampuses, () => _addCampus(auth), 'Add campus'),
+      _sectionHeader(
+          'Campuses', canCampuses, () => _addCampus(auth), 'Add campus'),
       if (auth.campuses.isEmpty)
         Text('No campuses yet.', style: TextStyle(color: Colors.grey.shade600)),
       for (final c in auth.campuses)
@@ -239,9 +274,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (c.isMain) ...[
                   const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                      color: Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
@@ -256,7 +295,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ],
             ),
-            subtitle: (c.code ?? '').isNotEmpty ? Text('Code: ${c.code}') : null,
+            subtitle:
+                (c.code ?? '').isNotEmpty ? Text('Code: ${c.code}') : null,
           ),
         ),
       const SizedBox(height: 24),
@@ -276,7 +316,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _editBoard(AuthProvider auth) async {
-    final board = await showBoardForm(context, current: auth.org?.boardAffiliation);
+    final board =
+        await showBoardForm(context, current: auth.org?.boardAffiliation);
     if (board == null) return;
     try {
       await auth.updateBoard(board);
@@ -295,10 +336,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final auth = context.watch<AuthProvider>();
     final org = auth.org;
     final isMobile = MediaQuery.of(context).size.width < 600;
+    final categoryTitle =
+        TierPalette.institutionCategoryTitle(org?.institutionType);
+    final categorySubtitle =
+        TierPalette.institutionCategorySubtitle(org?.institutionType);
+    final categoryIcon =
+        TierPalette.institutionCategoryIcon(org?.institutionType);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Institution Settings', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Institution Settings',
+            style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -307,6 +355,76 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Tier 2 Organization Command Console Summary
+                  Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(isMobile ? 16 : 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: TierPalette.orgTeal
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Icon(categoryIcon,
+                                    color: TierPalette.orgTeal, size: 22),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Tier 2 · $categoryTitle',
+                                      style: const TextStyle(
+                                          fontSize: 15.5,
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                    Text(
+                                      categorySubtitle,
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey.shade600),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              _orgMetricChip(
+                                'Campuses',
+                                '${auth.campuses.length}',
+                                TierPalette.orgTeal,
+                              ),
+                              _orgMetricChip(
+                                'Faculty Tracked',
+                                '${_workload.length}',
+                                AppConstants.primaryIndigo,
+                              ),
+                              if (_feeSummary != null)
+                                _orgMetricChip(
+                                  'Fee Collection',
+                                  '${_feeSummary!['collection_rate_percent'] ?? 0}%',
+                                  const Color(0xFF10B981),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   const AppearanceCard(),
                   const SizedBox(height: 16),
                   // School Profile Card
@@ -316,7 +434,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Institution Profile', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                          const Text('Institution Profile',
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
                           _infoRow(
                             label: 'School Name',
@@ -325,41 +445,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           const Divider(height: 14),
                           _infoRow(
                             label: 'Subdomain Slug',
-                            value: '${org?.slug ?? ''}.${AppConstants.baseDomain}',
+                            value:
+                                '${org?.slug ?? ''}.${AppConstants.baseDomain}',
                           ),
                           const Divider(height: 14),
                           _infoRow(
                             label: 'Affiliation Board',
-                            value: (org?.boardAffiliation ?? '').isEmpty ? 'Not set' : org!.boardAffiliation!,
+                            value: (org?.boardAffiliation ?? '').isEmpty
+                                ? 'Not set'
+                                : org!.boardAffiliation!,
                             action: auth.hasPermission('settings.manage')
                                 ? TextButton(
                                     style: TextButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 2),
                                       minimumSize: Size.zero,
-                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
                                     ),
                                     onPressed: () => _editBoard(auth),
-                                    child: const Text('Edit', style: TextStyle(fontSize: 12)),
+                                    child: const Text('Edit',
+                                        style: TextStyle(fontSize: 12)),
                                   )
                                 : null,
                           ),
                           const Divider(height: 14),
                           _infoRow(
                             label: 'Institution Type',
-                            value: (org?.institutionType ?? 'k12_school').toUpperCase(),
+                            value: (org?.institutionType ?? 'k12_school')
+                                .toUpperCase(),
                           ),
                           const Divider(height: 14),
                           _infoRow(
                             label: 'Active Subscription',
                             value: org?.planName ?? 'Starter',
                             badge: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .primary
+                                    .withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
-                                (org?.subscriptionStatus ?? 'trial').toUpperCase(),
+                                (org?.subscriptionStatus ?? 'trial')
+                                    .toUpperCase(),
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
@@ -369,7 +501,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             action: TextButton(
                               style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 2),
                                 minimumSize: Size.zero,
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
@@ -378,19 +511,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   final res = await ApiService().get('/plans');
                                   if (!mounted) return;
                                   await showPlansDialog(context,
-                                      plans: res is List ? res : const [], currentPlanName: org?.planName);
+                                      plans: res is List ? res : const [],
+                                      currentPlanName: org?.planName);
                                 } catch (e) {
                                   if (!mounted) return;
                                   _toast(friendlyError(e));
                                 }
                               },
-                              child: const Text('View plans', style: TextStyle(fontSize: 12)),
+                              child: const Text('View plans',
+                                  style: TextStyle(fontSize: 12)),
                             ),
                           ),
                           const Divider(height: 14),
                           _infoRow(
                             label: 'Currency & Timezone',
-                            value: '${org?.currency ?? 'INR'} (${org?.timezone ?? 'Asia/Kolkata'})',
+                            value:
+                                '${org?.currency ?? 'INR'} (${org?.timezone ?? 'Asia/Kolkata'})',
                           ),
                         ],
                       ),
@@ -403,11 +539,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ..._setupSections(auth),
 
                   // RBAC Matrix
-                  const Text('Role-Based Access Control (RBAC)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const Text('Role-Based Access Control (RBAC)',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
                   Text(
                     'Roles and the permissions each one has. View only.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                    style:
+                        TextStyle(fontSize: 12, color: Colors.grey.shade500),
                   ),
                   const SizedBox(height: 12),
 
@@ -423,11 +562,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       return Card(
                         child: ExpansionTile(
                           leading: CircleAvatar(
-                            backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                            child: Icon(Icons.security, color: Theme.of(context).colorScheme.primary, size: 20),
+                            backgroundColor: Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withValues(alpha: 0.12),
+                            child: Icon(Icons.security,
+                                color: Theme.of(context).colorScheme.primary,
+                                size: 20),
                           ),
-                          title: Text(r['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text('${r['description']} • ${perms.length} Permissions'),
+                          title: Text(r['name'] ?? '',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text(
+                              '${r['description']} • ${perms.length} Permissions'),
                           children: [
                             Padding(
                               padding: const EdgeInsets.all(16),
@@ -436,8 +583,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 runSpacing: 6,
                                 children: perms.map((p) {
                                   return Chip(
-                                    label: Text(p.toString(), style: const TextStyle(fontSize: 10)),
-                                    backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                                    label: Text(p.toString(),
+                                        style: const TextStyle(fontSize: 10)),
+                                    backgroundColor: Theme.of(context)
+                                        .colorScheme
+                                        .primary
+                                        .withValues(alpha: 0.12),
                                   );
                                 }).toList(),
                               ),
@@ -450,6 +601,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
+    );
+  }
+
+  Widget _orgMetricChip(String label, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$label: ',
+            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+          ),
+          Text(
+            value,
+            style: TierPalette.tabular(
+              TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w800, color: color),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -482,11 +660,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       ConstrainedBox(
                         constraints: BoxConstraints(
-                          maxWidth: constraints.maxWidth > 160 ? constraints.maxWidth - 120 : constraints.maxWidth * 0.6,
+                          maxWidth: constraints.maxWidth > 160
+                              ? constraints.maxWidth - 120
+                              : constraints.maxWidth * 0.6,
                         ),
                         child: Text(
                           value,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 13),
                           textAlign: TextAlign.end,
                           overflow: TextOverflow.ellipsis,
                         ),

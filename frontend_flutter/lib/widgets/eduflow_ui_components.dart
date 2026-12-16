@@ -99,6 +99,7 @@ class EduFlowFilterTabs<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       physics: const BouncingScrollPhysics(),
@@ -116,7 +117,13 @@ class EduFlowFilterTabs<T> extends StatelessWidget {
                   duration: const Duration(milliseconds: 200),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   decoration: BoxDecoration(
-                    color: isSelected ? const Color(0xFF2E236C) : const Color(0xFFF1F3F9),
+                    color: isSelected
+                        ? (isDark
+                            ? Theme.of(context).colorScheme.primary
+                            : const Color(0xFF2E236C))
+                        : (isDark
+                            ? const Color(0xFF263349)
+                            : const Color(0xFFF1F3F9)),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
@@ -124,7 +131,11 @@ class EduFlowFilterTabs<T> extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                      color: isSelected ? Colors.white : const Color(0xFF64748B),
+                      color: isSelected
+                          ? Colors.white
+                          : (isDark
+                              ? const Color(0xFFCBD5E1)
+                              : const Color(0xFF64748B)),
                     ),
                   ),
                 ),
