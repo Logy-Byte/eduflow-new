@@ -33,6 +33,7 @@ from app.api.plans import router as plans_router
 from app.api.users import router as users_router
 from app.api.platform_admin import router as platform_admin_router
 from app.api.invites import router as invites_router
+from app.api.cpanel import router as cpanel_router
 
 DEFAULT_SECRET = "eduflow-super-secret-jwt-key-2026-secure-random-32chars"
 
@@ -139,7 +140,7 @@ for r in (
     classes_router, students_router, teachers_router, subjects_router,
     tt_router, att_router, assignments_router, exams_router, fees_router,
     library_router, notices_router, chat_router, dashboard_router,
-    plans_router, users_router, platform_admin_router, invites_router,
+    plans_router, users_router, platform_admin_router, invites_router, cpanel_router,
 ):
     app.include_router(r, prefix="/api")
 

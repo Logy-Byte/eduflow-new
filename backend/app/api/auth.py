@@ -253,6 +253,18 @@ async def register_school(
     except Exception as e:
         print(f"[EduFlow Register] Failed to queue welcome email: {e}", flush=True)
 
+    # Optionally provision subdomain in cPanel when CPANELFLOW_AUTO_SUBDOMAIN=true
+    try:
+        from app.core.cpanel.cpanel_service import cpanel_service
+        if cpanel_service.auto_subdomain_enabled():
+            background_tasks.add_task(
+                cpanel_service.create_subdomain,
+                org.slug,
+                root_domain=settings.base_domain,
+            )
+    except Exception as e:
+        print(f"[EduFlow Register] Failed to queue cPanel subdomain: {e}", flush=True)
+
     return {
         "status": "success",
         "message": f"School '{req.school_name}' registered successfully with 14-day trial.",
