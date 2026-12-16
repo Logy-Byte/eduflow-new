@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
 import '../core/friendly_error.dart';
+import '../core/hierarchy_adapter.dart';
 import '../core/tier_theme.dart';
 import '../state/auth_provider.dart';
 import '../widgets/appearance_card.dart';
@@ -56,15 +57,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final years = await ApiService().get('/academic-years');
       final shifts = await ApiService().get('/shifts');
-      final fees = await ApiService().get('/fees/summary').catchError((_) => null);
-      final workload =
-          await ApiService().get('/timetable/workload').catchError((_) => const []);
+      final fees =
+          await ApiService().get('/fees/summary').catchError((_) => null);
+      final workload = await ApiService()
+          .get('/timetable/workload')
+          .catchError((_) => const []);
       if (!mounted) return;
       setState(() {
         _years = years is List ? years : [];
         _shifts = shifts is List ? shifts : [];
-        _feeSummary =
-            fees is Map ? Map<String, dynamic>.from(fees) : null;
+        _feeSummary = fees is Map ? Map<String, dynamic>.from(fees) : null;
         _workload = workload is List ? workload : [];
         _setupError = null;
       });
@@ -174,7 +176,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  List<Widget> _setupSections(AuthProvider auth) {
+  List<Widget> _setupSections(AuthProvider auth, bool isDark) {
     final canYears = auth.hasPermission('settings.manage');
     final canShifts = auth.hasPermission('classes.manage');
     final canCampuses = auth.hasPermission('campuses.manage');
@@ -189,7 +191,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ]),
       if (_setupError == null && _years.isEmpty)
         Text('No academic years yet.',
-            style: TextStyle(color: Colors.grey.shade600)),
+            style: TextStyle(color: TierPalette.textSecondary(isDark))),
       for (final y in _years)
         Card(
           child: ListTile(
@@ -239,7 +241,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _sectionHeader('Shifts', canShifts, () => _saveShift(), 'Add shift'),
       if (_setupError == null && _shifts.isEmpty)
         Text('No active shifts yet.',
-            style: TextStyle(color: Colors.grey.shade600)),
+            style: TextStyle(color: TierPalette.textSecondary(isDark))),
       for (final sh in _shifts)
         Card(
           child: ListTile(
@@ -257,7 +259,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _sectionHeader(
           'Campuses', canCampuses, () => _addCampus(auth), 'Add campus'),
       if (auth.campuses.isEmpty)
-        Text('No campuses yet.', style: TextStyle(color: Colors.grey.shade600)),
+        Text('No campuses yet.',
+            style: TextStyle(color: TierPalette.textSecondary(isDark))),
       for (final c in auth.campuses)
         Card(
           child: ListTile(
@@ -336,12 +339,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final auth = context.watch<AuthProvider>();
     final org = auth.org;
     final isMobile = MediaQuery.of(context).size.width < 600;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final categoryTitle =
         TierPalette.institutionCategoryTitle(org?.institutionType);
     final categorySubtitle =
         TierPalette.institutionCategorySubtitle(org?.institutionType);
     final categoryIcon =
         TierPalette.institutionCategoryIcon(org?.institutionType);
+
+    final totalScheduledHrs = _workload.fold<double>(
+      0.0,
+      (sum, w) =>
+          sum +
+          (w is Map
+              ? HierarchyAdapter.asDouble(w['weekly_hours_scheduled'])
+              : 0.0),
+    );
+    final currentType = (org?.institutionType ?? 'k12_school').toLowerCase();
 
     return Scaffold(
       appBar: AppBar(
@@ -355,7 +369,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Tier 2 Organization Command Console Summary
+                  // Tier 2 Organization Admins Console & All 3 Institution Models
                   Card(
                     child: Padding(
                       padding: EdgeInsets.all(isMobile ? 16 : 20),
@@ -368,8 +382,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 width: 40,
                                 height: 40,
                                 decoration: BoxDecoration(
-                                  color: TierPalette.orgTeal
-                                      .withValues(alpha: 0.14),
+                                  color: TierPalette.softTint(
+                                      TierPalette.orgTeal, isDark),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Icon(categoryIcon,
@@ -381,7 +395,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Tier 2 · $categoryTitle',
+                                      'Tier 2 · Organization Admins Console ($categoryTitle)',
                                       style: const TextStyle(
                                           fontSize: 15.5,
                                           fontWeight: FontWeight.bold),
@@ -390,7 +404,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       categorySubtitle,
                                       style: TextStyle(
                                           fontSize: 12,
-                                          color: Colors.grey.shade600),
+                                          color: TierPalette.textSecondary(
+                                              isDark)),
                                     ),
                                   ],
                                 ),
@@ -403,23 +418,108 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             runSpacing: 8,
                             children: [
                               _orgMetricChip(
-                                'Campuses',
+                                'Branches / Campuses',
                                 '${auth.campuses.length}',
                                 TierPalette.orgTeal,
+                                isDark,
                               ),
                               _orgMetricChip(
-                                'Faculty Tracked',
-                                '${_workload.length}',
+                                'HR & Payroll Rollup',
+                                '${_workload.length} staff (${totalScheduledHrs.toStringAsFixed(0)}h/wk)',
                                 AppConstants.primaryIndigo,
+                                isDark,
                               ),
                               if (_feeSummary != null)
                                 _orgMetricChip(
-                                  'Fee Collection',
-                                  '${_feeSummary!['collection_rate_percent'] ?? 0}%',
+                                  'Cross-Branch Billing',
+                                  '${_feeSummary!['currency'] ?? 'INR'} ${_feeSummary!['total_collected'] ?? 0} (${_feeSummary!['collection_rate_percent'] ?? 0}%)',
                                   const Color(0xFF10B981),
+                                  isDark,
                                 ),
                             ],
                           ),
+                          if (auth.campuses.length > 1) ...[
+                            const SizedBox(height: 14),
+                            DropdownButtonFormField<int>(
+                              value: auth.activeCampusId,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Active Campus / Branch Switcher',
+                                prefixIcon: Icon(Icons.apartment_rounded),
+                              ),
+                              items: auth.campuses
+                                  .map((c) => DropdownMenuItem<int>(
+                                        value: c.id,
+                                        child: Text(c.name),
+                                      ))
+                                  .toList(),
+                              onChanged: (id) {
+                                if (id != null) auth.switchCampus(id);
+                              },
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          Text(
+                            'Supported Institutional Models',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: TierPalette.textSecondary(isDark),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final m in TierPalette.institutionModels) ...[
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: TierPalette.subtleSurface(isDark),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: ((m.key == 'college' &&
+                                              (currentType == 'college' ||
+                                                  currentType ==
+                                                      'university')) ||
+                                          (m.key == 'coaching_center' &&
+                                              (currentType ==
+                                                      'coaching_center' ||
+                                                  currentType ==
+                                                      'institute')) ||
+                                          m.key == currentType)
+                                      ? m.accent
+                                      : TierPalette.hairlineBorder(isDark),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(m.icon, size: 18, color: m.accent),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${m.title} · ${m.networkLabel}',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 12.5),
+                                        ),
+                                        Text(
+                                          m.description,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: TierPalette.textSecondary(
+                                                isDark),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -536,7 +636,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const DomainDnsCard(),
                   const SizedBox(height: 24),
 
-                  ..._setupSections(auth),
+                  ..._setupSections(auth, isDark),
 
                   // RBAC Matrix
                   const Text('Role-Based Access Control (RBAC)',
@@ -545,8 +645,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 4),
                   Text(
                     'Roles and the permissions each one has. View only.',
-                    style:
-                        TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                    style: TextStyle(
+                        fontSize: 12, color: TierPalette.textSecondary(isDark)),
                   ),
                   const SizedBox(height: 12),
 
@@ -604,11 +704,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _orgMetricChip(String label, String value, Color color) {
+  Widget _orgMetricChip(String label, String value, Color color, bool isDark) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
+        color: TierPalette.softTint(color, isDark),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
@@ -617,7 +717,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           Text(
             '$label: ',
-            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+            style: TextStyle(
+                fontSize: 11.5, color: TierPalette.textSecondary(isDark)),
           ),
           Text(
             value,
@@ -637,6 +738,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     Widget? badge,
     Widget? action,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: LayoutBuilder(
@@ -646,7 +748,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               Text(
                 label,
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                style: TextStyle(
+                    color: TierPalette.textSecondary(isDark), fontSize: 13),
               ),
               const SizedBox(width: 8),
               Expanded(

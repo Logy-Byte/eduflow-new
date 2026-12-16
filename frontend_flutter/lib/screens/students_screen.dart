@@ -340,17 +340,21 @@ class _StudentsScreenState extends State<StudentsScreen> {
   }
 
   Widget _kvRow(String k, String v) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(k, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600)),
+          Text(k,
+              style: TextStyle(
+                  fontSize: 12.5, color: TierPalette.textSecondary(isDark))),
           const SizedBox(width: 12),
           Flexible(
             child: Text(
               v,
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              style:
+                  const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
               textAlign: TextAlign.end,
               overflow: TextOverflow.ellipsis,
             ),
@@ -420,23 +424,26 @@ class _StudentsScreenState extends State<StudentsScreen> {
             ],
             Container(
               decoration: BoxDecoration(
-                color: isDark ? AppConstants.darkSurface : Colors.white,
+                color: TierPalette.surfaceCard(isDark),
                 borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+                border: Border.all(color: TierPalette.hairlineBorder(isDark)),
+                boxShadow: isDark
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.03),
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
               ),
               child: TextField(
                 decoration: InputDecoration(
                   hintText: 'Search students...',
-                  hintStyle:
-                      TextStyle(fontSize: 14, color: Colors.grey.shade400),
+                  hintStyle: TextStyle(
+                      fontSize: 14, color: TierPalette.textSecondary(isDark)),
                   prefixIcon: Icon(Icons.search_rounded,
-                      size: 20, color: Colors.grey.shade400),
+                      size: 20, color: TierPalette.textSecondary(isDark)),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
@@ -464,7 +471,6 @@ class _StudentsScreenState extends State<StudentsScreen> {
               const SizedBox(height: 10),
             ],
 
-            // Horizontal Class Filter Tabs
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
@@ -473,6 +479,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                   _classFilterPill(
                     label: 'All (${filteredStudents.length})',
                     isSelected: _selectedClassId == null,
+                    isDark: isDark,
                     onTap: () {
                       setState(() => _selectedClassId = null);
                       _loadData();
@@ -486,6 +493,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                       child: _classFilterPill(
                         label: className,
                         isSelected: isSelected,
+                        isDark: isDark,
                         onTap: () {
                           setState(() => _selectedClassId = c['id']);
                           _loadData();
@@ -498,7 +506,6 @@ class _StudentsScreenState extends State<StudentsScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Student Cards List
             Expanded(
               child: filteredStudents.isEmpty
                   ? Center(
@@ -506,13 +513,15 @@ class _StudentsScreenState extends State<StudentsScreen> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(Icons.school_outlined,
-                              size: 48, color: Colors.grey.shade400),
+                              size: 48,
+                              color: TierPalette.textSecondary(isDark)),
                           const SizedBox(height: 12),
                           Text(
                             _error == null
                                 ? 'No students found.'
                                 : 'Student records unavailable.',
-                            style: TextStyle(color: Colors.grey.shade500),
+                            style: TextStyle(
+                                color: TierPalette.textSecondary(isDark)),
                           ),
                         ],
                       ),
@@ -532,21 +541,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
                             (s['status'] ?? '').toString().toLowerCase();
                         final isPending = status == 'pending';
 
-                        final avatarColors = [
-                          const Color(0xFFF0EDFF),
-                          const Color(0xFFE8F8F0),
-                          const Color(0xFFFFF7ED),
-                          const Color(0xFFE0F2FE),
-                          const Color(0xFFFDF2F8),
+                        const iconColors = [
+                          Color(0xFF6B51FF),
+                          Color(0xFF10B981),
+                          Color(0xFFF59E0B),
+                          Color(0xFF0284C7),
+                          Color(0xFFEC4899),
                         ];
-                        final iconColors = [
-                          const Color(0xFF6B51FF),
-                          const Color(0xFF10B981),
-                          const Color(0xFFF59E0B),
-                          const Color(0xFF0284C7),
-                          const Color(0xFFEC4899),
-                        ];
-                        final colorIndex = i % avatarColors.length;
+                        final accentColor = iconColors[i % iconColors.length];
 
                         return EduFlowCard(
                           padding: const EdgeInsets.symmetric(
@@ -556,11 +558,12 @@ class _StudentsScreenState extends State<StudentsScreen> {
                             children: [
                               CircleAvatar(
                                 radius: 20,
-                                backgroundColor: avatarColors[colorIndex],
+                                backgroundColor:
+                                    TierPalette.softTint(accentColor, isDark),
                                 child: Text(
                                   name.isNotEmpty ? name[0] : 'S',
                                   style: TextStyle(
-                                    color: iconColors[colorIndex],
+                                    color: accentColor,
                                     fontWeight: FontWeight.bold,
                                     fontSize: 15,
                                   ),
@@ -576,9 +579,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 14,
-                                        color: isDark
-                                            ? Colors.white
-                                            : const Color(0xFF1E1B4B),
+                                        color: TierPalette.textPrimary(isDark),
                                       ),
                                     ),
                                     const SizedBox(height: 2),
@@ -588,7 +589,8 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                           : className,
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: Colors.grey.shade500,
+                                        color:
+                                            TierPalette.textSecondary(isDark),
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
@@ -623,6 +625,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
   Widget _classFilterPill({
     required String label,
     required bool isSelected,
+    required bool isDark,
     required VoidCallback onTap,
   }) {
     return Material(
@@ -634,8 +637,11 @@ class _StudentsScreenState extends State<StudentsScreen> {
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(
-            color:
-                isSelected ? const Color(0xFF2E236C) : const Color(0xFFF1F3F9),
+            color: isSelected
+                ? (isDark
+                    ? Theme.of(context).colorScheme.primary
+                    : const Color(0xFF2E236C))
+                : TierPalette.pillSurface(isDark),
             borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
@@ -643,7 +649,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
             style: TextStyle(
               fontSize: 13,
               fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-              color: isSelected ? Colors.white : const Color(0xFF64748B),
+              color: isSelected
+                  ? Colors.white
+                  : TierPalette.textSecondary(isDark),
             ),
           ),
         ),
