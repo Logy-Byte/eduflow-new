@@ -25,10 +25,12 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
   bool _isSuperAdmin = false;
   String _search = '';
   String _statusFilter = 'All';
+  String _categoryFilter = 'All';
   List<dynamic> _orgs = [];
   List<dynamic> _plans = [];
   List<dynamic> _permGroups = [];
   Map<String, dynamic>? _dnsInfo;
+  Map<String, dynamic>? _selectedOrg;
   String? _error;
 
   @override
@@ -85,6 +87,16 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
             ? catRes['groups'] as List
             : [];
         _dnsInfo = dnsRes is Map ? Map<String, dynamic>.from(dnsRes) : null;
+        if (_orgs.isNotEmpty) {
+          final currentId = HierarchyAdapter.asInt(_selectedOrg?['id']);
+          final match = _orgs.whereType<Map>().where(
+              (o) => HierarchyAdapter.asInt(o['id']) == currentId);
+          _selectedOrg = Map<String, dynamic>.from(
+            match.isNotEmpty ? match.first : _orgs.first as Map,
+          );
+        } else {
+          _selectedOrg = null;
+        }
         _isLoading = false;
       });
     } catch (e) {
@@ -144,20 +156,26 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
               DropdownButtonFormField<String>(
                 value: instType,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Institution Category'),
+                decoration:
+                    const InputDecoration(labelText: 'Institution Category'),
                 items: const [
-                  DropdownMenuItem(value: 'k12_school', child: Text('K-12 School')),
-                  DropdownMenuItem(value: 'college', child: Text('College')),
-                  DropdownMenuItem(value: 'university', child: Text('University')),
                   DropdownMenuItem(
-                      value: 'institute', child: Text('Coaching / Institute')),
+                      value: 'k12_school', child: Text('K-12 School / Chain')),
+                  DropdownMenuItem(value: 'college', child: Text('College')),
+                  DropdownMenuItem(
+                      value: 'university', child: Text('University')),
+                  DropdownMenuItem(
+                      value: 'institute',
+                      child: Text('Coaching / Training Center')),
                 ],
-                onChanged: (v) => setModalState(() => instType = v ?? 'k12_school'),
+                onChanged: (v) =>
+                    setModalState(() => instType = v ?? 'k12_school'),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: ownerNameCtrl,
-                decoration: const InputDecoration(labelText: 'Owner / Trustee Name *'),
+                decoration:
+                    const InputDecoration(labelText: 'Owner / Trustee Name *'),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -178,7 +196,8 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
                   Expanded(
                     child: TextField(
                       controller: boardCtrl,
-                      decoration: const InputDecoration(labelText: 'Board / Affil.'),
+                      decoration:
+                          const InputDecoration(labelText: 'Board / Affil.'),
                     ),
                   ),
                 ],
@@ -188,7 +207,8 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
                 DropdownButtonFormField<int>(
                   value: selectedPlanId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Subscription Plan'),
+                  decoration:
+                      const InputDecoration(labelText: 'Subscription Plan'),
                   items: _plans
                       .map((p) => DropdownMenuItem<int>(
                             value: HierarchyAdapter.asInt(p['id']),
@@ -204,7 +224,8 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
                     child: TextField(
                       controller: trialCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Trial Days'),
+                      decoration:
+                          const InputDecoration(labelText: 'Trial Days'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -212,7 +233,8 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
                     child: TextField(
                       controller: hoursCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Invite Valid (hrs)'),
+                      decoration: const InputDecoration(
+                          labelText: 'Invite Valid (hrs)'),
                     ),
                   ),
                 ],
@@ -327,10 +349,19 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
     }
   }
 
+  String _categoryBucket(dynamic rawType) {
+    final t = (rawType ?? 'k12_school').toString().toLowerCase().trim();
+    if (t == 'college') return 'Colleges';
+    if (t == 'university') return 'Universities';
+    if (t == 'institute' || t == 'coaching_center') return 'Coaching Centers';
+    return 'Schools';
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDesktop = MediaQuery.of(context).size.width >= 1024;
 
     return Scaffold(
       backgroundColor:
@@ -359,21 +390,25 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
               onRefresh: _loadAll,
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(18),
+                padding: EdgeInsets.fromLTRB(
+                    isDesktop ? 24 : 18, 18, isDesktop ? 24 : 18, 84),
                 child: _isSuperAdmin
-                    ? _buildSuperAdminConsole()
-                    : _buildTenantScopeView(auth),
+                    ? _buildSuperAdminConsole(auth, isDark, isDesktop)
+                    : _buildTenantScopeView(auth, isDark),
               ),
             ),
     );
   }
 
-  Widget _buildSuperAdminConsole() {
+  Widget _buildSuperAdminConsole(
+      AuthProvider auth, bool isDark, bool isDesktop) {
     final filtered = _orgs.where((raw) {
       if (raw is! Map) return false;
       final active = raw['is_active'] == true;
       if (_statusFilter == 'Active' && !active) return false;
       if (_statusFilter == 'Suspended' && active) return false;
+      final bucket = _categoryBucket(raw['institution_type']);
+      if (_categoryFilter != 'All' && bucket != _categoryFilter) return false;
       if (_search.isNotEmpty) {
         final q = _search.toLowerCase();
         final hay =
@@ -388,10 +423,20 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
         _orgs.where((o) => o is Map && o['is_active'] == true).length;
     final suspendedCount = _orgs.length - activeCount;
     var totalUsers = 0;
+    final catCounts = <String, int>{
+      'Schools': 0,
+      'Colleges': 0,
+      'Universities': 0,
+      'Coaching Centers': 0,
+    };
     for (final o in _orgs) {
-      if (o is Map && o['user_counts'] is Map) {
-        for (final v in (o['user_counts'] as Map).values) {
-          totalUsers += HierarchyAdapter.asInt(v) ?? 0;
+      if (o is Map) {
+        final b = _categoryBucket(o['institution_type']);
+        catCounts[b] = (catCounts[b] ?? 0) + 1;
+        if (o['user_counts'] is Map) {
+          for (final v in (o['user_counts'] as Map).values) {
+            totalUsers += HierarchyAdapter.asInt(v) ?? 0;
+          }
         }
       }
     }
@@ -400,60 +445,69 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _headerBanner(
-          title: 'Tier 1 · Multi-Tenant Super Admin Console',
+          title: 'Tier 1 · Platform Level Governance',
           subtitle:
-              'Global provisioning, tenant lifecycle controls, plans & security governance',
-          badge: 'PLATFORM OVERSEER',
+              'Multiple Super Admins • Global Platform Owners & System Overseers for multi-tenant provisioning, subscriptions & security',
+          badge: 'MULTIPLE SUPER ADMINS',
           color: TierPalette.platformCyan,
+          trailing: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _bannerPill(
+                Icons.verified_user_rounded,
+                'Overseer: ${auth.user?.fullName ?? 'Platform Admin'}',
+              ),
+              _bannerPill(
+                Icons.shield_rounded,
+                'Cross-Tenant Isolation Enforced',
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 16),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final cols = constraints.maxWidth >= 860 ? 4 : 2;
-            return GridView.count(
-              crossAxisCount: cols,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: cols == 4 ? 1.4 : 1.25,
-              children: [
-                BentoKpiTile(
-                  icon: Icons.domain_rounded,
-                  iconColor: TierPalette.platformCyan,
-                  iconBg: const Color(0xFFE0F2FE),
-                  value: '${_orgs.length}',
-                  label: 'Total Institutions',
-                  badge: 'Tenants',
-                ),
-                BentoKpiTile(
-                  icon: Icons.verified_rounded,
-                  iconColor: const Color(0xFF10B981),
-                  iconBg: const Color(0xFFE8F8F0),
-                  value: '$activeCount',
-                  label: 'Active Tenants',
-                  badge: 'Live',
-                ),
-                BentoKpiTile(
-                  icon: Icons.pause_circle_outline_rounded,
-                  iconColor: const Color(0xFFF59E0B),
-                  iconBg: const Color(0xFFFFF7ED),
-                  value: '$suspendedCount',
-                  label: 'Suspended',
-                  badge: 'Lifecycle',
-                ),
-                BentoKpiTile(
-                  icon: Icons.people_outline_rounded,
-                  iconColor: AppConstants.primaryIndigo,
-                  iconBg: const Color(0xFFF0EEFE),
-                  value: '$totalUsers',
-                  label: 'Global Accounts',
-                  badge: '${_plans.length} Plans',
-                ),
-              ],
-            );
-          },
+        GridView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 260,
+            mainAxisExtent: 120,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+          ),
+          children: [
+            BentoKpiTile(
+              icon: Icons.domain_rounded,
+              iconColor: TierPalette.platformCyan,
+              value: '${_orgs.length}',
+              label: 'Total Institutions',
+              badge: 'Tenants',
+            ),
+            BentoKpiTile(
+              icon: Icons.verified_rounded,
+              iconColor: const Color(0xFF10B981),
+              value: '$activeCount',
+              label: 'Active Tenants',
+              badge: 'Live',
+            ),
+            BentoKpiTile(
+              icon: Icons.pause_circle_outline_rounded,
+              iconColor: const Color(0xFFF59E0B),
+              value: '$suspendedCount',
+              label: 'Suspended',
+              badge: 'Lifecycle',
+            ),
+            BentoKpiTile(
+              icon: Icons.people_outline_rounded,
+              iconColor: AppConstants.primaryIndigo,
+              value: '$totalUsers',
+              label: 'Global Accounts',
+              badge: '${_plans.length} Plans',
+            ),
+          ],
         ),
+        const SizedBox(height: 14),
+        _buildCategoryDistributionCard(catCounts, isDark),
         const SizedBox(height: 16),
         TextField(
           decoration: const InputDecoration(
@@ -463,166 +517,494 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
           onChanged: (v) => setState(() => _search = v.trim()),
         ),
         const SizedBox(height: 12),
-        EduFlowFilterTabs<String>(
-          items: const ['All', 'Active', 'Suspended'],
-          selectedItem: _statusFilter,
-          labelBuilder: (s) => s,
-          onSelected: (v) => setState(() => _statusFilter = v),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            EduFlowFilterTabs<String>(
+              items: const ['All', 'Active', 'Suspended'],
+              selectedItem: _statusFilter,
+              labelBuilder: (s) => s,
+              onSelected: (v) => setState(() => _statusFilter = v),
+            ),
+            EduFlowFilterTabs<String>(
+              items: const [
+                'All',
+                'Schools',
+                'Colleges',
+                'Universities',
+                'Coaching Centers',
+              ],
+              selectedItem: _categoryFilter,
+              labelBuilder: (s) => s,
+              onSelected: (v) => setState(() => _categoryFilter = v),
+            ),
+          ],
         ),
         const SizedBox(height: 14),
-        if (filtered.isEmpty)
-          const EduFlowCard(
-            child: Center(
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: Text('No tenant organizations match the filter.'),
+        if (isDesktop)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 6,
+                child: _buildTenantList(filtered, isDark, selectable: true),
               ),
-            ),
+              const SizedBox(width: 16),
+              Expanded(
+                flex: 5,
+                child: _buildTenantInspectorPane(isDark),
+              ),
+            ],
           )
         else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: filtered.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (context, i) {
-              final org = Map<String, dynamic>.from(filtered[i] as Map);
-              final active = org['is_active'] == true;
-              final counts = org['user_counts'] is Map
-                  ? (org['user_counts'] as Map)
-                      .entries
-                      .map((e) => '${e.value} ${e.key}')
-                      .join(' · ')
-                  : '0 users';
-              return EduFlowCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${org['name'] ?? 'Institution'}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 15),
-                              ),
-                              Text(
-                                '${org['slug']}.${AppConstants.baseDomain} · ${TierPalette.institutionCategoryTitle(org['institution_type']?.toString())}',
-                                style: TextStyle(
-                                    fontSize: 12, color: Colors.grey.shade600),
-                              ),
-                            ],
-                          ),
-                        ),
-                        active
-                            ? EduFlowStatusBadge.active(
-                                label: 'ACTIVE', showArrow: false)
-                            : EduFlowStatusBadge.pending(
-                                label: 'SUSPENDED', showArrow: false),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Plan: ${org['plan'] ?? 'Trial'} (${org['subscription_status'] ?? 'trial'}) · $counts',
-                      style:
-                          TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: () => _toggleTenantActive(org),
-                          icon: Icon(
-                            active
-                                ? Icons.block_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 16,
-                          ),
-                          label: Text(active ? 'Suspend' : 'Reactivate'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () => _resendInvite(org),
-                          icon: const Icon(Icons.mail_outline_rounded, size: 16),
-                          label: const Text('Resend Invite'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+          _buildTenantList(filtered, isDark, selectable: false),
         const SizedBox(height: 20),
-        _plansAndCatalogSection(),
+        _plansAndCatalogSection(isDark),
       ],
     );
   }
 
-  Widget _buildTenantScopeView(AuthProvider auth) {
+  Widget _buildCategoryDistributionCard(
+      Map<String, int> catCounts, bool isDark) {
+    final total = _orgs.isEmpty ? 1 : _orgs.length;
+    final palette = <String, Color>{
+      'Schools': TierPalette.orgTeal,
+      'Colleges': AppConstants.primaryIndigo,
+      'Universities': const Color(0xFF7C3AED),
+      'Coaching Centers': TierPalette.facultyAmber,
+    };
+
+    return EduFlowCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Global Tenant Portfolio Mix',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                  color: TierPalette.textPrimary(isDark),
+                ),
+              ),
+              Text(
+                '${_orgs.length} provisioned',
+                style: TierPalette.tabular(
+                  TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: TierPalette.textSecondary(isDark),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Row(
+              children: catCounts.entries.map((entry) {
+                final count = entry.value;
+                if (count == 0 && _orgs.isNotEmpty) {
+                  return const SizedBox.shrink();
+                }
+                final flex = _orgs.isEmpty ? 1 : count;
+                return Expanded(
+                  flex: flex > 0 ? flex : 1,
+                  child: Container(
+                    height: 10,
+                    color: palette[entry.key] ?? TierPalette.platformCyan,
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 14,
+            runSpacing: 6,
+            children: catCounts.entries.map((entry) {
+              final c = palette[entry.key] ?? TierPalette.platformCyan;
+              final pct = ((entry.value / total) * 100).round();
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${entry.key}: ${entry.value} ($pct%)',
+                    style: TierPalette.tabular(
+                      TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: TierPalette.textSecondary(isDark),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTenantList(
+    List<dynamic> filtered,
+    bool isDark, {
+    required bool selectable,
+  }) {
+    if (filtered.isEmpty) {
+      return const EduFlowCard(
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(20),
+            child: Text('No tenant organizations match the filter.'),
+          ),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: filtered.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (context, i) {
+        final org = Map<String, dynamic>.from(filtered[i] as Map);
+        final active = org['is_active'] == true;
+        final isSelected = selectable &&
+            HierarchyAdapter.asInt(_selectedOrg?['id']) ==
+                HierarchyAdapter.asInt(org['id']);
+        final counts = org['user_counts'] is Map
+            ? (org['user_counts'] as Map)
+                .entries
+                .map((e) => '${e.value} ${e.key}')
+                .join(' · ')
+            : '0 users';
+
+        return GestureDetector(
+          onTap: selectable
+              ? () => setState(() => _selectedOrg = org)
+              : null,
+          child: Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: TierPalette.surfaceCard(isDark),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: isSelected
+                    ? TierPalette.platformCyan
+                    : TierPalette.hairlineBorder(isDark),
+                width: isSelected ? 1.8 : 1.0,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${org['name'] ?? 'Institution'}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                              color: TierPalette.textPrimary(isDark),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${org['slug']}.${AppConstants.baseDomain} · ${TierPalette.institutionCategoryTitle(org['institution_type']?.toString())}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: TierPalette.textSecondary(isDark),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    active
+                        ? EduFlowStatusBadge.active(
+                            label: 'ACTIVE', showArrow: false)
+                        : EduFlowStatusBadge.pending(
+                            label: 'SUSPENDED', showArrow: false),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Plan: ${org['plan'] ?? 'Trial'} (${org['subscription_status'] ?? 'trial'}) · $counts',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: TierPalette.textSecondary(isDark),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _toggleTenantActive(org),
+                      icon: Icon(
+                        active
+                            ? Icons.block_rounded
+                            : Icons.play_arrow_rounded,
+                        size: 16,
+                      ),
+                      label: Text(active ? 'Suspend' : 'Reactivate'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _resendInvite(org),
+                      icon: const Icon(Icons.mail_outline_rounded, size: 16),
+                      label: const Text('Resend Invite'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTenantInspectorPane(bool isDark) {
+    final org = _selectedOrg;
+    if (org == null) {
+      return const EduFlowCard(
+        child: Text('Select any tenant institution on the left to inspect its security boundary and headcount metrics.'),
+      );
+    }
+
+    final active = org['is_active'] == true;
+    final counts = org['user_counts'] is Map
+        ? Map<String, dynamic>.from(org['user_counts'] as Map)
+        : <String, dynamic>{};
+
+    return EduFlowCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: TierPalette.softTint(TierPalette.platformCyan, isDark),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.security_rounded,
+                    color: TierPalette.platformCyan, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${org['name'] ?? 'Tenant'}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        color: TierPalette.textPrimary(isDark),
+                      ),
+                    ),
+                    Text(
+                      'Tenant Telemetry & Governance Inspector',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: TierPalette.textSecondary(isDark),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: TierPalette.hairlineBorder(isDark)),
+          const SizedBox(height: 10),
+          _scopeRow('Tenant ID', '#${org['id'] ?? '-'}', isDark),
+          _scopeRow('Subdomain', '${org['slug']}.${AppConstants.baseDomain}',
+              isDark),
+          _scopeRow(
+            'Category',
+            TierPalette.institutionCategoryTitle(
+                org['institution_type']?.toString()),
+            isDark,
+          ),
+          _scopeRow(
+            'Subscription Plan',
+            '${org['plan'] ?? 'Trial'} · ${(org['subscription_status'] ?? 'trial').toString().toUpperCase()}',
+            isDark,
+          ),
+          _scopeRow(
+            'Lifecycle State',
+            active ? 'ACTIVE (Access Enabled)' : 'SUSPENDED (Locked)',
+            isDark,
+          ),
+          if (org['email'] != null && org['email'].toString().isNotEmpty)
+            _scopeRow('Primary Contact', '${org['email']}', isDark),
+          if (counts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Role Account Distribution',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: TierPalette.textPrimary(isDark),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: counts.entries
+                  .map(
+                    (e) => Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: TierPalette.subtleSurface(isDark),
+                        borderRadius: BorderRadius.circular(10),
+                        border:
+                            Border.all(color: TierPalette.hairlineBorder(isDark)),
+                      ),
+                      child: Text(
+                        '${e.key}: ${e.value}',
+                        style: TierPalette.tabular(
+                          TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: TierPalette.textPrimary(isDark),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: () => _toggleTenantActive(org),
+                icon: Icon(
+                  active ? Icons.block_rounded : Icons.play_arrow_rounded,
+                  size: 16,
+                ),
+                label: Text(active ? 'Suspend Tenant' : 'Reactivate Tenant'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _resendInvite(org),
+                icon: const Icon(Icons.mail_outline_rounded, size: 16),
+                label: const Text('Dispatch Setup Invite'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTenantScopeView(AuthProvider auth, bool isDark) {
     final org = auth.org;
+    final dnsVerified = _dnsInfo?['dns_verified'] == true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _headerBanner(
-          title: 'Tenant Scope Active · Platform Governance',
+          title: 'Tenant Scope Active · Tier 1 Governance',
           subtitle: _error ??
-              'Platform-wide multi-tenant provisioning requires Super Admin privileges. Below is your active institution security & plan status.',
-          badge: 'TENANT SCOPE',
+              'Global cross-tenant provisioning belongs to Multiple Super Admins. Below is your active institution security boundary, DNS verification, plan tier & RBAC matrix.',
+          badge: 'TENANT SECURITY SCOPE',
           color: TierPalette.orgTeal,
+          trailing: _bannerPill(
+            dnsVerified ? Icons.verified_rounded : Icons.dns_rounded,
+            dnsVerified ? 'Custom DNS Verified' : 'Subdomain Tenant Routing',
+          ),
         ),
         const SizedBox(height: 16),
         EduFlowCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Active Institution Boundary',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15.5,
+                  color: TierPalette.textPrimary(isDark),
+                ),
               ),
               const SizedBox(height: 10),
-              _scopeRow('Organization', org?.name ?? 'Demo Preview Workspace'),
+              _scopeRow('Organization',
+                  org?.name ?? 'Demo Preview Workspace', isDark),
               _scopeRow(
                 'Category',
                 TierPalette.institutionCategoryTitle(org?.institutionType),
+                isDark,
               ),
               _scopeRow(
                 'Tenant Host',
                 org != null
                     ? '${org.slug}.${AppConstants.baseDomain}'
                     : AppConstants.baseDomain,
+                isDark,
               ),
               _scopeRow(
                 'Custom DNS',
                 _dnsInfo?['custom_domain']?.toString() ??
                     org?.customDomain ??
                     'Not configured',
+                isDark,
               ),
               _scopeRow(
                 'Plan & Status',
                 '${org?.planName ?? 'Academy'} (${(org?.subscriptionStatus ?? 'trial').toUpperCase()})',
+                isDark,
               ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        _plansAndCatalogSection(),
+        _plansAndCatalogSection(isDark),
       ],
     );
   }
 
-  Widget _plansAndCatalogSection() {
+  Widget _plansAndCatalogSection(bool isDark) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (_plans.isNotEmpty) ...[
-          const Text(
+          Text(
             'Subscription Plan Catalog',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15.5,
+              color: TierPalette.textPrimary(isDark),
+            ),
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -636,17 +1018,23 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${p['name']}',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 14)),
+                      Text(
+                        '${p['name']}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: TierPalette.textPrimary(isDark),
+                        ),
+                      ),
                       const SizedBox(height: 4),
                       Text(
                         '${p['currency'] ?? 'INR'} ${p['monthly_price'] ?? 0} / mo',
                         style: TierPalette.tabular(
                           const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13,
-                              color: AppConstants.primaryIndigo),
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            color: AppConstants.primaryIndigo,
+                          ),
                         ),
                       ),
                     ],
@@ -658,25 +1046,128 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
           const SizedBox(height: 18),
         ],
         if (_permGroups.isNotEmpty) ...[
-          const Text(
-            'Global RBAC Permission Groups',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+          Text(
+            'Platform RBAC Permission Matrix (${_permGroups.length} Modules)',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15.5,
+              color: TierPalette.textPrimary(isDark),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Expand any module to audit granular capability keys enforced across roles.',
+            style: TextStyle(
+              fontSize: 12,
+              color: TierPalette.textSecondary(isDark),
+            ),
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _permGroups.map((g) {
-              final perms =
-                  g['permissions'] is List ? (g['permissions'] as List).length : 0;
-              return Chip(
-                label: Text('${g['label']} ($perms)',
-                    style: const TextStyle(fontSize: 11.5)),
-              );
-            }).toList(),
-          ),
+          ..._permGroups.map((g) {
+            final perms = g['permissions'] is List
+                ? g['permissions'] as List
+                : const [];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: EduFlowCard(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                child: ExpansionTile(
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 6),
+                  childrenPadding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  leading: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: TierPalette.softTint(
+                          AppConstants.primaryIndigo, isDark),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.key_rounded,
+                        size: 16, color: AppConstants.primaryIndigo),
+                  ),
+                  title: Text(
+                    '${g['label'] ?? g['module'] ?? 'Module'}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                      color: TierPalette.textPrimary(isDark),
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${perms.length} granular permissions',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: TierPalette.textSecondary(isDark),
+                    ),
+                  ),
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: perms.map((p) {
+                          final label = p is Map
+                              ? '${p['label'] ?? p['key']}'
+                              : '$p';
+                          final keyStr = p is Map ? '${p['key'] ?? ''}' : '';
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: TierPalette.subtleSurface(isDark),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: TierPalette.hairlineBorder(isDark),
+                              ),
+                            ),
+                            child: Text(
+                              keyStr.isNotEmpty ? '$label ($keyStr)' : label,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: TierPalette.textPrimary(isDark),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
         ],
       ],
+    );
+  }
+
+  Widget _bannerPill(IconData icon, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: Colors.white),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -685,6 +1176,7 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
     required String subtitle,
     required String badge,
     required Color color,
+    Widget? trailing,
   }) {
     return Container(
       width: double.infinity,
@@ -732,23 +1224,33 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
               height: 1.35,
             ),
           ),
+          if (trailing != null) ...[
+            const SizedBox(height: 12),
+            trailing,
+          ],
         ],
       ),
     );
   }
 
-  Widget _scopeRow(String k, String v) {
+  Widget _scopeRow(String k, String v, bool isDark) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(k, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600)),
+          Text(k,
+              style: TextStyle(
+                  fontSize: 12.5, color: TierPalette.textSecondary(isDark))),
           const SizedBox(width: 12),
           Flexible(
             child: Text(
               v,
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: TierPalette.textPrimary(isDark),
+              ),
               textAlign: TextAlign.end,
               overflow: TextOverflow.ellipsis,
             ),

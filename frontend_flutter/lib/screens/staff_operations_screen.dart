@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
+import '../core/friendly_error.dart';
 import '../core/hierarchy_adapter.dart';
 import '../core/tier_theme.dart';
 import '../state/auth_provider.dart';
@@ -24,23 +25,31 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
   List<dynamic> _teachers = [];
   List<dynamic> _shifts = [];
   List<dynamic> _subjects = [];
+  List<dynamic> _assignments = [];
   List<dynamic> _classes = [];
   List<dynamic> _timetableSlots = [];
   List<dynamic> _workload = [];
   List<dynamic> _exams = [];
 
   // Fallback local storage when mounted without HierarchyProvider in isolated tests
+  String? _localBiometricSyncedAt;
   final List<Map<String, dynamic>> _localPunches = [];
   final List<Map<String, dynamic>> _localLeaves = [];
   final List<Map<String, dynamic>> _localSubs = [];
   final Map<String, double> _localSyllabus = {};
+  final Map<String, String> _localObjectives = {};
+  final Map<String, List<String>> _localResources = {};
   final List<Map<String, dynamic>> _localDuties = [];
   final List<Map<String, dynamic>> _localClaims = [];
+  final List<Map<String, dynamic>> _localAppraisals = [];
+  final List<Map<String, dynamic>> _localSurveys = [];
 
-  // Substitution Engine controls
+  // Master-Detail & Engine selection controls
+  int? _selectedPayrollUserId;
   int? _absentTeacherUserId;
   int _subDay = 0;
   int? _selectedSlotId;
+  String _notificationChannel = 'chat_and_notice';
 
   static const List<String> _modules = [
     'Attendance & Leave',
@@ -56,7 +65,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     'Wed',
     'Thu',
     'Fri',
-    'Sat'
+    'Sat',
   ];
 
   @override
@@ -85,6 +94,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
       _safeGetList('/timetable'),
       _safeGetList('/timetable/workload'),
       _safeGetList('/exams'),
+      _safeGetList('/assignments'),
     ]);
     if (!mounted) return;
     setState(() {
@@ -95,9 +105,12 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
       _timetableSlots = results[4];
       _workload = results[5];
       _exams = results[6];
-      if (_teachers.isNotEmpty && _absentTeacherUserId == null) {
-        _absentTeacherUserId = HierarchyAdapter.asInt(
+      _assignments = results[7];
+      if (_teachers.isNotEmpty) {
+        final firstUid = HierarchyAdapter.asInt(
             _teachers.first['user_id'] ?? _teachers.first['id']);
+        _absentTeacherUserId ??= firstUid;
+        _selectedPayrollUserId ??= firstUid;
       }
       _isLoading = false;
     });
@@ -108,6 +121,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     final auth = context.watch<AuthProvider>();
     final hierarchy = HierarchyProvider.maybeOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDesktop = MediaQuery.of(context).size.width >= 1024;
 
     final facultyProfiles = HierarchyAdapter.buildCrossWingFaculty(
       teachers: _teachers,
@@ -117,6 +131,12 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
       workload: _workload,
       institutionType: auth.org?.institutionType,
     );
+
+    if (facultyProfiles.isNotEmpty &&
+        (_selectedPayrollUserId == null ||
+            !facultyProfiles.any((f) => f.userId == _selectedPayrollUserId))) {
+      _selectedPayrollUserId = facultyProfiles.first.userId;
+    }
 
     return Scaffold(
       backgroundColor:
@@ -148,11 +168,14 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
           Expanded(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: EdgeInsets.fromLTRB(
+                  isDesktop ? 24 : 16, 8, isDesktop ? 24 : 16, 28),
               child: _buildActiveModule(
                 auth: auth,
                 hierarchy: hierarchy,
                 facultyProfiles: facultyProfiles,
+                isDark: isDark,
+                isDesktop: isDesktop,
               ),
             ),
           ),
@@ -165,29 +188,36 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     required AuthProvider auth,
     required HierarchyProvider? hierarchy,
     required List<FacultyCrossWingProfile> facultyProfiles,
+    required bool isDark,
+    required bool isDesktop,
   }) {
     switch (_selectedModule) {
       case 0:
-        return _buildAttendanceLeaveModule(auth, hierarchy);
+        return _buildAttendanceLeaveModule(auth, hierarchy, isDark);
       case 1:
-        return _buildPayrollModule(auth, hierarchy, facultyProfiles);
+        return _buildPayrollModule(
+            auth, hierarchy, facultyProfiles, isDark, isDesktop);
       case 2:
-        return _buildLessonPlansModule(hierarchy);
+        return _buildLessonPlansModule(auth, hierarchy, isDark);
       case 3:
-        return _buildSubstitutionModule(hierarchy, facultyProfiles);
+        return _buildSubstitutionModule(
+            auth, hierarchy, facultyProfiles, isDark, isDesktop);
       case 4:
       default:
-        return _buildDutiesAppraisalsModule(hierarchy, facultyProfiles);
+        return _buildDutiesAppraisalsModule(
+            hierarchy, facultyProfiles, isDark, isDesktop);
     }
   }
 
-  // ---- Module 1: Staff Attendance & Leave ----
+  // ---- Module 1: Staff Attendance & Leave (Biometric/App Check-in, Leave, Shifts) ----
   Widget _buildAttendanceLeaveModule(
     AuthProvider auth,
     HierarchyProvider? hierarchy,
+    bool isDark,
   ) {
     final punches = hierarchy?.attendancePunches ?? _localPunches;
     final leaves = hierarchy?.leaveRequests ?? _localLeaves;
+    final bioSync = hierarchy?.biometricSyncedAt ?? _localBiometricSyncedAt;
     final staffName = auth.user?.fullName ?? 'Faculty Member';
 
     return Column(
@@ -200,10 +230,11 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
               Row(
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
-                      color: TierPalette.staffIndigo.withValues(alpha: 0.14),
+                      color: TierPalette.softTint(
+                          TierPalette.staffIndigo, isDark),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Icon(Icons.fingerprint_rounded,
@@ -214,15 +245,20 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Live Staff Check-In / Check-Out',
+                        Text(
+                          'Biometric & App Check-In Terminal',
                           style: TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 15),
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: TierPalette.textPrimary(isDark),
+                          ),
                         ),
                         Text(
-                          'Active Shift: ${_shifts.isNotEmpty ? _shifts.first['name'] : 'Morning Regular'}',
+                          'Active Shift: ${_shifts.isNotEmpty ? _shifts.first['name'] : 'Morning Regular'} · ${bioSync != null ? 'Biometric synced at ${_formatIsoTime(bioSync)}' : 'Biometric terminal ready'}',
                           style: TextStyle(
-                              fontSize: 12, color: Colors.grey.shade600),
+                            fontSize: 12,
+                            color: TierPalette.textSecondary(isDark),
+                          ),
                         ),
                       ],
                     ),
@@ -243,6 +279,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                           shiftName: _shifts.isNotEmpty
                               ? '${_shifts.first['name']}'
                               : null,
+                          source: 'App Check-In',
                         );
                       } else {
                         setState(() {
@@ -250,6 +287,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                             'staff_name': staffName,
                             'type': 'CHECK-IN',
                             'shift_name': 'Regular Shift',
+                            'source': 'App Check-In',
                             'timestamp': DateTime.now().toIso8601String(),
                           });
                         });
@@ -268,6 +306,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                         await hierarchy.recordStaffPunch(
                           staffName: staffName,
                           type: 'CHECK-OUT',
+                          source: 'App Check-Out',
                         );
                       } else {
                         setState(() {
@@ -275,6 +314,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                             'staff_name': staffName,
                             'type': 'CHECK-OUT',
                             'shift_name': 'Regular Shift',
+                            'source': 'App Check-Out',
                             'timestamp': DateTime.now().toIso8601String(),
                           });
                         });
@@ -288,6 +328,36 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                     label: const Text('Check Out'),
                   ),
                   OutlinedButton.icon(
+                    onPressed: () async {
+                      if (hierarchy != null) {
+                        await hierarchy.recordBiometricSync();
+                        await hierarchy.recordStaffPunch(
+                          staffName: staffName,
+                          type: 'BIOMETRIC SYNC',
+                          source: 'Biometric Device',
+                        );
+                      } else {
+                        setState(() {
+                          _localBiometricSyncedAt =
+                              DateTime.now().toIso8601String();
+                          _localPunches.insert(0, {
+                            'staff_name': staffName,
+                            'type': 'BIOMETRIC SYNC',
+                            'shift_name': 'Regular Shift',
+                            'source': 'Biometric Device',
+                            'timestamp': DateTime.now().toIso8601String(),
+                          });
+                        });
+                      }
+                      if (mounted) {
+                        EduFlowToast.showSuccess(
+                            context, 'Biometric logs synchronized.');
+                      }
+                    },
+                    icon: const Icon(Icons.sync_rounded, size: 17),
+                    label: const Text('Sync Biometric'),
+                  ),
+                  OutlinedButton.icon(
                     onPressed: () => _openLeaveRequestSheet(auth, hierarchy),
                     icon: const Icon(Icons.event_note_rounded, size: 17),
                     label: const Text('Apply Leave'),
@@ -296,21 +366,32 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
               ),
               if (punches.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                const Divider(height: 1),
+                Divider(height: 1, color: TierPalette.hairlineBorder(isDark)),
                 const SizedBox(height: 10),
-                ...punches.take(4).map((p) => Padding(
+                ...punches.take(5).map((p) => Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('${p['staff_name']} · ${p['type']}',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w600, fontSize: 12.5)),
+                          Expanded(
+                            child: Text(
+                              '${p['staff_name']} · ${p['type']} (${p['source'] ?? 'App Check-In'})',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12.5,
+                                color: TierPalette.textPrimary(isDark),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
                           Text(
-                            '${p['timestamp']}'.split('T').last.substring(0, 5),
+                            _formatIsoTime('${p['timestamp']}'),
                             style: TierPalette.tabular(
                               TextStyle(
-                                  fontSize: 12, color: Colors.grey.shade600),
+                                fontSize: 12,
+                                color: TierPalette.textSecondary(isDark),
+                              ),
                             ),
                           ),
                         ],
@@ -321,12 +402,19 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        const Text('Shifts & Duty Roster',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+        Text(
+          'Shifts & Duty Roster',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15,
+            color: TierPalette.textPrimary(isDark),
+          ),
+        ),
         const SizedBox(height: 8),
         if (_shifts.isEmpty)
           const EduFlowCard(
-            child: Text('No shifts configured yet. Configure shifts in Settings.'),
+            child:
+                Text('No shifts configured yet. Configure shifts in Settings.'),
           )
         else
           ..._shifts.map((sh) => Padding(
@@ -342,13 +430,20 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('${sh['name']}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 14)),
+                            Text(
+                              '${sh['name']}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                                color: TierPalette.textPrimary(isDark),
+                              ),
+                            ),
                             Text(
                               '${sh['start_time']} – ${sh['end_time']} · ${(sh['shift_type'] ?? 'regular').toString().toUpperCase()}',
                               style: TextStyle(
-                                  fontSize: 12, color: Colors.grey.shade600),
+                                fontSize: 12,
+                                color: TierPalette.textSecondary(isDark),
+                              ),
                             ),
                           ],
                         ),
@@ -358,8 +453,14 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                 ),
               )),
         const SizedBox(height: 14),
-        const Text('Leave Request & Approval Queue',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+        Text(
+          'Leave Request & Approval Queue',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15,
+            color: TierPalette.textPrimary(isDark),
+          ),
+        ),
         const SizedBox(height: 8),
         if (leaves.isEmpty)
           const EduFlowCard(
@@ -381,8 +482,11 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                         Expanded(
                           child: Text(
                             '${lv['faculty_name']} · ${lv['leave_type']}',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 14),
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: TierPalette.textPrimary(isDark),
+                            ),
                           ),
                         ),
                         status == 'approved'
@@ -393,15 +497,19 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text('${lv['date_range']} — ${lv['reason']}',
-                        style: TextStyle(
-                            fontSize: 12, color: Colors.grey.shade600)),
+                    Text(
+                      '${lv['date_range']} — ${lv['reason']}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: TierPalette.textSecondary(isDark),
+                      ),
+                    ),
                     if (status == 'pending' &&
                         auth.hasPermission('teachers.manage')) ...[
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          TextButton(
+                          TextButton.icon(
                             onPressed: () async {
                               if (hierarchy != null) {
                                 await hierarchy.updateLeaveStatus(
@@ -410,9 +518,10 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                                 setState(() => lv['status'] = 'approved');
                               }
                             },
-                            child: const Text('Approve'),
+                            icon: const Icon(Icons.check_rounded, size: 16),
+                            label: const Text('Approve'),
                           ),
-                          TextButton(
+                          TextButton.icon(
                             onPressed: () async {
                               if (hierarchy != null) {
                                 await hierarchy.updateLeaveStatus(
@@ -421,7 +530,8 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                                 setState(() => lv['status'] = 'rejected');
                               }
                             },
-                            child: const Text('Reject'),
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            label: const Text('Reject'),
                           ),
                         ],
                       ),
@@ -500,7 +610,9 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                       'faculty_name': name,
                       'leave_type': leaveType,
                       'date_range': rangeCtrl.text.trim(),
-                      'reason': reasonCtrl.text.trim(),
+                      'reason': reasonCtrl.text.trim().isEmpty
+                          ? 'Personal request'
+                          : reasonCtrl.text.trim(),
                       'status': 'pending',
                     });
                   });
@@ -518,25 +630,37 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     );
   }
 
-  // ---- Module 2: Payroll & Salary ----
+  // ---- Module 2: Payroll & Salary (Desktop Master-Detail, Itemized Taxes, Reimbursements) ----
   Widget _buildPayrollModule(
     AuthProvider auth,
     HierarchyProvider? hierarchy,
     List<FacultyCrossWingProfile> faculty,
+    bool isDark,
+    bool isDesktop,
   ) {
     final currency = auth.org?.currency ?? 'INR';
     final claims = hierarchy?.reimbursements ?? _localClaims;
 
-    return Column(
+    FacultyCrossWingProfile? selectedProfile;
+    if (faculty.isNotEmpty) {
+      final matches = faculty.where((f) => f.userId == _selectedPayrollUserId);
+      selectedProfile = matches.isNotEmpty ? matches.first : faculty.first;
+    }
+
+    final rosterSection = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
                 'Monthly Payroll & Pay Slips',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15.5,
+                  color: TierPalette.textPrimary(isDark),
+                ),
               ),
             ),
             OutlinedButton.icon(
@@ -554,121 +678,314 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
         else
           ...faculty.map((p) {
             final pay = HierarchyAdapter.computePayrollPreview(p);
+            final isSelected =
+                isDesktop && selectedProfile?.userId == p.userId;
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: EduFlowCard(
-                onTap: () => _showPaySlipModal(pay, currency),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: const Color(0xFFE0E7FF),
-                      child: Text(
-                        p.fullName.isNotEmpty ? p.fullName[0] : 'F',
-                        style: const TextStyle(
-                            color: TierPalette.staffIndigo,
-                            fontWeight: FontWeight.bold),
-                      ),
+              child: GestureDetector(
+                onTap: () {
+                  if (isDesktop) {
+                    setState(() => _selectedPayrollUserId = p.userId);
+                  } else {
+                    _showPaySlipModal(pay, currency, isDark);
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    color: TierPalette.surfaceCard(isDark),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: isSelected
+                          ? TierPalette.staffIndigo
+                          : TierPalette.hairlineBorder(isDark),
+                      width: isSelected ? 1.8 : 1.0,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(p.fullName,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 14)),
-                          Text(pay.payBasisLabel,
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        backgroundColor: TierPalette.softTint(
+                            TierPalette.staffIndigo, isDark),
+                        child: Text(
+                          p.fullName.isNotEmpty ? p.fullName[0] : 'F',
+                          style: const TextStyle(
+                            color: TierPalette.staffIndigo,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p.fullName,
                               style: TextStyle(
-                                  fontSize: 11.5, color: Colors.grey.shade600)),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                                color: TierPalette.textPrimary(isDark),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '${pay.payBasisLabel} · Deductions: $currency ${pay.taxDeduction.toStringAsFixed(0)}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: TierPalette.textSecondary(isDark),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '$currency ${pay.netPay.toStringAsFixed(0)}',
+                            style: TierPalette.tabular(
+                              const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                color: Color(0xFF10B981),
+                              ),
+                            ),
+                          ),
+                          Text(
+                            isDesktop ? 'Selected slip' : 'Tap for slip',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: isSelected
+                                  ? TierPalette.staffIndigo
+                                  : AppConstants.primaryIndigo,
+                              fontWeight: isSelected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
                         ],
                       ),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        const SizedBox(height: 14),
+        Text(
+          'Reimbursements & Expense Claims',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15,
+            color: TierPalette.textPrimary(isDark),
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (claims.isEmpty)
+          const EduFlowCard(
+            child: Text('No expense claims submitted yet.'),
+          )
+        else
+          ...claims.map((c) {
+            final status = (c['status'] ?? 'submitted').toString();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: EduFlowCard(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '$currency ${pay.netPay.toStringAsFixed(0)}',
-                          style: TierPalette.tabular(
-                            const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
-                              color: Color(0xFF10B981),
+                        Expanded(
+                          child: Text(
+                            '${c['staff_name']} · ${c['category']}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                              color: TierPalette.textPrimary(isDark),
                             ),
                           ),
                         ),
-                        const Text('Tap for slip',
-                            style: TextStyle(
-                                fontSize: 10.5,
-                                color: AppConstants.primaryIndigo)),
+                        Text(
+                          '$currency ${c['amount']}',
+                          style: TierPalette.tabular(
+                            TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                              color: TierPalette.textPrimary(isDark),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${(c['note'] ?? '').toString().isEmpty ? 'Reimbursement request' : c['note']}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: TierPalette.textSecondary(isDark),
+                            ),
+                          ),
+                        ),
+                        status == 'approved'
+                            ? EduFlowStatusBadge.active(
+                                label: 'APPROVED', showArrow: false)
+                            : EduFlowStatusBadge.pending(
+                                label: status.toUpperCase(), showArrow: false),
+                      ],
+                    ),
+                    if (status == 'submitted' &&
+                        auth.hasPermission('teachers.manage')) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          TextButton.icon(
+                            onPressed: () async {
+                              if (hierarchy != null) {
+                                await hierarchy.updateReimbursementStatus(
+                                    c['id'] as int, 'approved');
+                              } else {
+                                setState(() => c['status'] = 'approved');
+                              }
+                            },
+                            icon: const Icon(Icons.check_rounded, size: 15),
+                            label: const Text('Approve'),
+                          ),
+                          TextButton.icon(
+                            onPressed: () async {
+                              if (hierarchy != null) {
+                                await hierarchy.updateReimbursementStatus(
+                                    c['id'] as int, 'rejected');
+                              } else {
+                                setState(() => c['status'] = 'rejected');
+                              }
+                            },
+                            icon: const Icon(Icons.close_rounded, size: 15),
+                            label: const Text('Reject'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
             );
           }),
-        if (claims.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          const Text('Reimbursements & Claims',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-          const SizedBox(height: 8),
-          ...claims.map((c) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: EduFlowCard(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${c['staff_name']} · ${c['category']} (${c['note']})',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 13),
-                        ),
+      ],
+    );
+
+    if (!isDesktop || selectedProfile == null) {
+      return rosterSection;
+    }
+
+    final selectedPay = HierarchyAdapter.computePayrollPreview(selectedProfile);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(flex: 6, child: rosterSection),
+        const SizedBox(width: 16),
+        Expanded(
+          flex: 5,
+          child: EduFlowCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: TierPalette.softTint(
+                            const Color(0xFF10B981), isDark),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      Text(
-                        '$currency ${c['amount']}',
-                        style: TierPalette.tabular(
-                          const TextStyle(
-                              fontWeight: FontWeight.w800, fontSize: 13),
-                        ),
+                      child: const Icon(Icons.payments_rounded,
+                          color: Color(0xFF10B981), size: 20),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Itemized Monthly Pay Slip',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15.5,
+                              color: TierPalette.textPrimary(isDark),
+                            ),
+                          ),
+                          Text(
+                            '${selectedPay.profile.fullName} · ${selectedPay.profile.employeeCode}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: TierPalette.textSecondary(isDark),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              )),
-        ],
+                const SizedBox(height: 12),
+                _buildPaySlipBreakdown(selectedPay, currency, isDark),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  void _showPaySlipModal(PayrollPreview pay, String currency) {
-    showEduFlowModal(
+  Widget _buildPaySlipBreakdown(
+      PayrollPreview pay, String currency, bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _slipRow('Pay Basis', pay.payBasisLabel, isDark),
+        Divider(color: TierPalette.hairlineBorder(isDark)),
+        _slipRow('Basic Salary (50%)',
+            '$currency ${pay.basicPay.toStringAsFixed(0)}', isDark),
+        _slipRow('HRA (25%)', '$currency ${pay.hra.toStringAsFixed(0)}', isDark),
+        _slipRow('Academic Allowance (25%)',
+            '$currency ${pay.allowances.toStringAsFixed(0)}', isDark),
+        _slipRow('Gross Monthly Earnings',
+            '$currency ${pay.grossMonthly.toStringAsFixed(0)}', isDark,
+            bold: true),
+        Divider(color: TierPalette.hairlineBorder(isDark)),
+        _slipRow('TDS (Income Tax)',
+            '- $currency ${pay.tdsDeduction.toStringAsFixed(0)}', isDark),
+        _slipRow('Provident Fund (PF)',
+            '- $currency ${pay.pfDeduction.toStringAsFixed(0)}', isDark),
+        _slipRow('Professional Tax',
+            '- $currency ${pay.professionalTax.toStringAsFixed(0)}', isDark),
+        _slipRow('Total Tax & Deductions',
+            '- $currency ${pay.taxDeduction.toStringAsFixed(0)}', isDark),
+        Divider(color: TierPalette.hairlineBorder(isDark)),
+        _slipRow('Net Payable', '$currency ${pay.netPay.toStringAsFixed(0)}',
+            isDark,
+            bold: true, accentColor: const Color(0xFF10B981)),
+      ],
+    );
+  }
+
+  void _showPaySlipModal(PayrollPreview pay, String currency, bool isDark) {
+    showEduFlowModal<void>(
       context: context,
       builder: (ctx) => EduFlowFormSheet(
         title: 'Monthly Pay Slip',
         subtitle: '${pay.profile.fullName} · ${pay.profile.employeeCode}',
         icon: Icons.payments_rounded,
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _slipRow('Pay Basis', pay.payBasisLabel),
-            const Divider(),
-            _slipRow(
-                'Basic Salary (50%)', '$currency ${pay.basicPay.toStringAsFixed(0)}'),
-            _slipRow('HRA (25%)', '$currency ${pay.hra.toStringAsFixed(0)}'),
-            _slipRow('Academic Allowance (25%)',
-                '$currency ${pay.allowances.toStringAsFixed(0)}'),
-            _slipRow('Gross Monthly',
-                '$currency ${pay.grossMonthly.toStringAsFixed(0)}'),
-            _slipRow('Tax / TDS Deduction',
-                '- $currency ${pay.taxDeduction.toStringAsFixed(0)}'),
-            const Divider(),
-            _slipRow(
-                'Net Payable', '$currency ${pay.netPay.toStringAsFixed(0)}',
-                bold: true),
-          ],
-        ),
+        body: _buildPaySlipBreakdown(pay, currency, isDark),
         actions: [
           FilledButton(
               onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
@@ -677,22 +994,33 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     );
   }
 
-  Widget _slipRow(String k, String v, {bool bold = false}) {
+  Widget _slipRow(String k, String v, bool isDark,
+      {bool bold = false, Color? accentColor}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(k,
+          Expanded(
+            child: Text(
+              k,
               style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: bold ? FontWeight.bold : FontWeight.w500)),
+                fontSize: 13,
+                fontWeight: bold ? FontWeight.bold : FontWeight.w500,
+                color: bold
+                    ? TierPalette.textPrimary(isDark)
+                    : TierPalette.textSecondary(isDark),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
           Text(
             v,
             style: TierPalette.tabular(
               TextStyle(
-                fontSize: bold ? 15 : 13,
+                fontSize: bold ? 14.5 : 13,
                 fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+                color: accentColor ?? TierPalette.textPrimary(isDark),
               ),
             ),
           ),
@@ -716,7 +1044,8 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
           children: [
             TextField(
                 controller: catCtrl,
-                decoration: const InputDecoration(labelText: 'Expense Category')),
+                decoration:
+                    const InputDecoration(labelText: 'Expense Category')),
             const SizedBox(height: 12),
             TextField(
               controller: amtCtrl,
@@ -752,6 +1081,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                     'category': catCtrl.text.trim(),
                     'amount': amt,
                     'note': noteCtrl.text.trim(),
+                    'status': 'submitted',
                   });
                 });
               }
@@ -767,24 +1097,56 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     );
   }
 
-  // ---- Module 3: Lesson Planning & Syllabus ----
-  Widget _buildLessonPlansModule(HierarchyProvider? hierarchy) {
+  // ---- Module 3: Lesson Planning, Resource Repository & Syllabus Tracking ----
+  Widget _buildLessonPlansModule(
+    AuthProvider auth,
+    HierarchyProvider? hierarchy,
+    bool isDark,
+  ) {
     final progressMap = hierarchy?.syllabusProgress ?? _localSyllabus;
+    final objectivesMap = hierarchy?.lessonObjectives ?? _localObjectives;
+    final resourcesMap = hierarchy?.subjectResources ?? _localResources;
+    final canManageSubjects = auth.hasPermission('subjects.manage');
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Syllabus Progress & Lesson Planning',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+        Text(
+          'Lesson Plans, Resource Repository & Syllabus Tracking',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 15.5,
+            color: TierPalette.textPrimary(isDark),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Track unit objectives, attach teaching resources, view linked LMS coursework & update syllabus coverage.',
+          style: TextStyle(
+            fontSize: 12,
+            color: TierPalette.textSecondary(isDark),
+          ),
+        ),
         const SizedBox(height: 10),
         if (_subjects.isEmpty)
           const EduFlowCard(
-            child: Text('No subjects found. Create subjects in Classes & Subjects.'),
+            child:
+                Text('No subjects found. Create subjects in Classes & Subjects.'),
           )
         else
           ..._subjects.map((raw) {
             final sub = Map<String, dynamic>.from(raw as Map);
             final key = '${sub['id']}';
             final pct = progressMap[key] ?? 0.35;
+            final objective = objectivesMap[key];
+            final resources = resourcesMap[key] ?? const <String>[];
+            final linkedAssignments = _assignments
+                .whereType<Map>()
+                .where((a) =>
+                    HierarchyAdapter.asInt(a['subject_id']) ==
+                    HierarchyAdapter.asInt(sub['id']))
+                .length;
+
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: EduFlowCard(
@@ -797,14 +1159,20 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('${sub['name']}',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 14.5)),
                               Text(
-                                '${sub['class_name'] ?? 'General'} · Faculty: ${sub['teacher_name'] ?? 'Unassigned'}',
+                                '${sub['name']}',
                                 style: TextStyle(
-                                    fontSize: 12, color: Colors.grey.shade600),
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14.5,
+                                  color: TierPalette.textPrimary(isDark),
+                                ),
+                              ),
+                              Text(
+                                '${sub['class_name'] ?? 'General'} · Faculty: ${sub['teacher_name'] ?? 'Unassigned'} · $linkedAssignments LMS task(s)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: TierPalette.textSecondary(isDark),
+                                ),
                               ),
                             ],
                           ),
@@ -821,13 +1189,29 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                         ),
                       ],
                     ),
-                    if ((sub['syllabus_description'] ?? '').toString().isNotEmpty)
+                    if ((sub['syllabus_description'] ?? '')
+                        .toString()
+                        .isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
-                          '${sub['syllabus_description']}',
+                          'Syllabus: ${sub['syllabus_description']}',
                           style: TextStyle(
-                              fontSize: 12, color: Colors.grey.shade600),
+                            fontSize: 12,
+                            color: TierPalette.textSecondary(isDark),
+                          ),
+                        ),
+                      ),
+                    if (objective != null && objective.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Current Objective: $objective',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: TierPalette.textPrimary(isDark),
+                          ),
                         ),
                       ),
                     Slider(
@@ -841,6 +1225,38 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                         }
                       },
                     ),
+                    if (resources.isNotEmpty) ...[
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: resources
+                            .map((r) => Chip(
+                                  avatar: const Icon(Icons.link_rounded,
+                                      size: 14),
+                                  label: Text(r,
+                                      style: const TextStyle(fontSize: 11)),
+                                ))
+                            .toList(),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () => _openObjectiveSheet(
+                              sub, objective, hierarchy, canManageSubjects),
+                          icon: const Icon(Icons.edit_note_rounded, size: 16),
+                          label: const Text('Lesson Plan & Objective'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _openResourceSheet(key, hierarchy),
+                          icon: const Icon(Icons.attach_file_rounded, size: 16),
+                          label: const Text('Add Resource'),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -850,10 +1266,147 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     );
   }
 
+  Future<void> _openObjectiveSheet(
+    Map<String, dynamic> sub,
+    String? existingObjective,
+    HierarchyProvider? hierarchy,
+    bool canManageSubjects,
+  ) async {
+    final key = '${sub['id']}';
+    final objCtrl = TextEditingController(text: existingObjective ?? '');
+    final syllabusCtrl = TextEditingController(
+      text: (sub['syllabus_description'] ?? '').toString(),
+    );
+    bool syncServer = canManageSubjects;
+    bool saving = false;
+
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Lesson Plan · ${sub['name']}',
+          icon: Icons.menu_book_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: objCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Weekly Learning Objective',
+                  hintText: 'e.g. Derive quadratic roots & graph parabolas',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: syllabusCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Syllabus Description / Units',
+                ),
+              ),
+              if (canManageSubjects)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Save syllabus description to server',
+                      style: TextStyle(fontSize: 13)),
+                  value: syncServer,
+                  onChanged: (v) => setModal(() => syncServer = v),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setModal(() => saving = true);
+                      final obj = objCtrl.text.trim();
+                      if (hierarchy != null) {
+                        await hierarchy.setLessonObjective(key, obj);
+                      } else {
+                        setState(() => _localObjectives[key] = obj);
+                      }
+                      if (syncServer && canManageSubjects) {
+                        try {
+                          await ApiService().put('/subjects/${sub['id']}', {
+                            'syllabus_description': syllabusCtrl.text.trim(),
+                          });
+                        } catch (e) {
+                          if (mounted) {
+                            EduFlowToast.showWarning(ctx, friendlyError(e));
+                          }
+                        }
+                      }
+                      if (!mounted) return;
+                      Navigator.pop(ctx);
+                      EduFlowToast.showSuccess(
+                          context, 'Lesson plan & objective updated.');
+                      _loadData();
+                    },
+              child: Text(saving ? 'Saving...' : 'Save Plan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openResourceSheet(
+      String subjectKey, HierarchyProvider? hierarchy) async {
+    final resCtrl = TextEditingController();
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => EduFlowFormSheet(
+        title: 'Add Teaching Resource',
+        icon: Icons.library_add_rounded,
+        body: TextField(
+          controller: resCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Resource Title or URL',
+            hintText: 'e.g. Lab Worksheet PDF / Video Lecture Link',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              final text = resCtrl.text.trim();
+              if (text.isEmpty) return;
+              if (hierarchy != null) {
+                await hierarchy.addSubjectResource(subjectKey, text);
+              } else {
+                setState(() {
+                  final list =
+                      List<String>.from(_localResources[subjectKey] ?? const []);
+                  list.insert(0, text);
+                  _localResources[subjectKey] = list;
+                });
+              }
+              if (mounted) {
+                Navigator.pop(ctx);
+                EduFlowToast.showSuccess(
+                    context, 'Added to subject repository.');
+              }
+            },
+            child: const Text('Attach Resource'),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ---- Module 4: Automated Absent-Teacher Substitution Engine ----
   Widget _buildSubstitutionModule(
+    AuthProvider auth,
     HierarchyProvider? hierarchy,
     List<FacultyCrossWingProfile> faculty,
+    bool isDark,
+    bool isDesktop,
   ) {
     final subLogs = hierarchy?.substitutionLogs ?? _localSubs;
     final teacherSlots = _timetableSlots
@@ -872,7 +1425,8 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
           found.isNotEmpty ? found.first : teacherSlots.first);
     }
 
-    final absentProfile = faculty.where((f) => f.userId == _absentTeacherUserId);
+    final absentProfile =
+        faculty.where((f) => f.userId == _absentTeacherUserId);
     final absentName =
         absentProfile.isNotEmpty ? absentProfile.first.fullName : 'Lecturer';
 
@@ -882,91 +1436,126 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             allTimetableSlots: _timetableSlots,
             absentTeacherUserId: _absentTeacherUserId!,
             dayOfWeek: _subDay,
-            startTime: HierarchyAdapter.asStr(selectedSlot['start_time'], '09:00'),
+            startTime:
+                HierarchyAdapter.asStr(selectedSlot['start_time'], '09:00'),
             endTime: HierarchyAdapter.asStr(selectedSlot['end_time'], '09:45'),
             subjectName: selectedSlot['subject_name']?.toString(),
-            departmentName:
-                absentProfile.isNotEmpty ? absentProfile.first.departmentName : null,
+            departmentName: absentProfile.isNotEmpty
+                ? absentProfile.first.departmentName
+                : null,
           )
         : <SubstituteCandidate>[];
 
-    return Column(
+    final controlsPane = EduFlowCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Automated Conflict-Free Substitute Matcher',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+              color: TierPalette.textPrimary(isDark),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Checks timetable availability across Primary, Secondary & Higher Ed wings before assigning cover.',
+            style: TextStyle(
+              fontSize: 12,
+              color: TierPalette.textSecondary(isDark),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_teachers.isNotEmpty)
+            DropdownButtonFormField<int>(
+              value: _teachers.any((t) =>
+                      HierarchyAdapter.asInt(t['user_id'] ?? t['id']) ==
+                      _absentTeacherUserId)
+                  ? _absentTeacherUserId
+                  : null,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Absent Lecturer'),
+              items: _teachers
+                  .map((t) => DropdownMenuItem<int>(
+                        value: HierarchyAdapter.asInt(t['user_id'] ?? t['id']),
+                        child: Text('${t['full_name']}'),
+                      ))
+                  .toList(),
+              onChanged: (v) => setState(() {
+                _absentTeacherUserId = v;
+                _selectedSlotId = null;
+              }),
+            ),
+          const SizedBox(height: 12),
+          EduFlowFilterTabs<int>(
+            items: List.generate(_dayNames.length, (i) => i),
+            selectedItem: _subDay,
+            labelBuilder: (i) => _dayNames[i],
+            onSelected: (d) => setState(() {
+              _subDay = d;
+              _selectedSlotId = null;
+            }),
+          ),
+          const SizedBox(height: 12),
+          if (teacherSlots.isEmpty)
+            Text(
+              '$absentName has no scheduled periods on ${_dayNames[_subDay]}.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: TierPalette.textSecondary(isDark),
+              ),
+            )
+          else
+            DropdownButtonFormField<int>(
+              value: HierarchyAdapter.asInt(selectedSlot?['id']),
+              isExpanded: true,
+              decoration:
+                  const InputDecoration(labelText: 'Period Requiring Cover'),
+              items: teacherSlots
+                  .map((s) => DropdownMenuItem<int>(
+                        value: HierarchyAdapter.asInt(s['id']),
+                        child: Text(
+                          'P${s['period_number']} (${s['start_time']}–${s['end_time']}) · ${s['subject_name'] ?? 'Class'}',
+                        ),
+                      ))
+                  .toList(),
+              onChanged: (v) => setState(() => _selectedSlotId = v),
+            ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: _notificationChannel,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Notification Engine'),
+            items: const [
+              DropdownMenuItem(
+                value: 'chat_and_notice',
+                child: Text('Faculty Chat + Notice Broadcast'),
+              ),
+              DropdownMenuItem(
+                value: 'chat',
+                child: Text('Faculty Chat (#teachers) Only'),
+              ),
+            ],
+            onChanged: (v) => setState(
+                () => _notificationChannel = v ?? 'chat_and_notice'),
+          ),
+        ],
+      ),
+    );
+
+    final resultsPane = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        EduFlowCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Automated Conflict-Free Substitute Matcher',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Checks timetable availability across Primary, Secondary & Higher Ed wings before assigning cover.',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-              ),
-              const SizedBox(height: 12),
-              if (_teachers.isNotEmpty)
-                DropdownButtonFormField<int>(
-                  value: _teachers.any((t) =>
-                          HierarchyAdapter.asInt(t['user_id'] ?? t['id']) ==
-                          _absentTeacherUserId)
-                      ? _absentTeacherUserId
-                      : null,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Absent Lecturer'),
-                  items: _teachers
-                      .map((t) => DropdownMenuItem<int>(
-                            value:
-                                HierarchyAdapter.asInt(t['user_id'] ?? t['id']),
-                            child: Text('${t['full_name']}'),
-                          ))
-                      .toList(),
-                  onChanged: (v) => setState(() {
-                    _absentTeacherUserId = v;
-                    _selectedSlotId = null;
-                  }),
-                ),
-              const SizedBox(height: 12),
-              EduFlowFilterTabs<int>(
-                items: List.generate(_dayNames.length, (i) => i),
-                selectedItem: _subDay,
-                labelBuilder: (i) => _dayNames[i],
-                onSelected: (d) => setState(() {
-                  _subDay = d;
-                  _selectedSlotId = null;
-                }),
-              ),
-              const SizedBox(height: 12),
-              if (teacherSlots.isEmpty)
-                Text(
-                  '$absentName has no scheduled periods on ${_dayNames[_subDay]}.',
-                  style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
-                )
-              else
-                DropdownButtonFormField<int>(
-                  value: HierarchyAdapter.asInt(selectedSlot?['id']),
-                  isExpanded: true,
-                  decoration:
-                      const InputDecoration(labelText: 'Period Requiring Cover'),
-                  items: teacherSlots
-                      .map((s) => DropdownMenuItem<int>(
-                            value: HierarchyAdapter.asInt(s['id']),
-                            child: Text(
-                              'P${s['period_number']} (${s['start_time']}–${s['end_time']}) · ${s['subject_name'] ?? 'Class'}',
-                            ),
-                          ))
-                      .toList(),
-                  onChanged: (v) => setState(() => _selectedSlotId = v),
-                ),
-            ],
-          ),
-        ),
         if (candidates.isNotEmpty && selectedSlot != null) ...[
-          const SizedBox(height: 14),
-          const Text('Ranked Available Substitutes',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          Text(
+            'Ranked Available Substitutes',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+              color: TierPalette.textPrimary(isDark),
+            ),
+          ),
           const SizedBox(height: 8),
           ...candidates.take(6).map((c) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -981,10 +1570,14 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                             Row(
                               children: [
                                 Expanded(
-                                  child: Text(c.profile.fullName,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 14)),
+                                  child: Text(
+                                    c.profile.fullName,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                      color: TierPalette.textPrimary(isDark),
+                                    ),
+                                  ),
                                 ),
                                 c.isFree
                                     ? EduFlowStatusBadge.active(
@@ -994,9 +1587,13 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                               ],
                             ),
                             const SizedBox(height: 4),
-                            Text(c.matchReason,
-                                style: TextStyle(
-                                    fontSize: 12, color: Colors.grey.shade600)),
+                            Text(
+                              c.matchReason,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: TierPalette.textSecondary(isDark),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1008,38 +1605,62 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                                     '${selectedSlot!['subject_name'] ?? 'Period'}';
                                 final window =
                                     '${selectedSlot['start_time']}–${selectedSlot['end_time']}';
+                                final classLabel =
+                                    '${selectedSlot['class_name'] ?? 'Class #${selectedSlot['class_id']}'}';
+                                final channelLabel =
+                                    _notificationChannel == 'chat_and_notice'
+                                        ? 'Chat + Notice'
+                                        : 'Faculty Chat';
+                                final msg =
+                                    'Cover Assigned: ${c.profile.fullName} will cover $subName ($classLabel, $window on ${_dayNames[_subDay]}) for $absentName.';
+
                                 if (hierarchy != null) {
                                   await hierarchy.logSubstitution(
                                     absentTeacher: absentName,
                                     substituteTeacher: c.profile.fullName,
-                                    className:
-                                        'Class #${selectedSlot['class_id']}',
+                                    className: classLabel,
                                     subjectName: subName,
                                     dayLabel: _dayNames[_subDay],
                                     timeWindow: window,
+                                    notificationChannel: channelLabel,
                                   );
                                 } else {
                                   setState(() {
                                     _localSubs.insert(0, {
                                       'absent_teacher': absentName,
                                       'substitute_teacher': c.profile.fullName,
+                                      'class_name': classLabel,
                                       'subject_name': subName,
                                       'day': _dayNames[_subDay],
                                       'time': window,
+                                      'channel': channelLabel,
                                     });
                                   });
                                 }
+
                                 try {
                                   await ApiService().post('/chat/messages', {
                                     'channel': 'teachers',
-                                    'message':
-                                        'Cover Assigned: ${c.profile.fullName} will cover $subName ($window on ${_dayNames[_subDay]}) for $absentName.',
+                                    'message': msg,
                                   });
                                 } catch (_) {}
+
+                                if (_notificationChannel == 'chat_and_notice' &&
+                                    auth.hasPermission('notices.manage')) {
+                                  try {
+                                    await ApiService().post('/notices', {
+                                      'title': 'Faculty Cover Alert: $subName',
+                                      'content': msg,
+                                      'target_audience': 'teachers',
+                                      'priority': 'high',
+                                    });
+                                  } catch (_) {}
+                                }
+
                                 if (mounted) {
                                   EduFlowToast.showSuccess(
                                     context,
-                                    'Assigned ${c.profile.fullName} as cover.',
+                                    'Assigned ${c.profile.fullName} & dispatched alert ($channelLabel).',
                                   );
                                 }
                               }
@@ -1053,40 +1674,93 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
         ],
         if (subLogs.isNotEmpty) ...[
           const SizedBox(height: 14),
-          const Text('Recent Substitution Log',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          Text(
+            'Recent Substitution Log',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+              color: TierPalette.textPrimary(isDark),
+            ),
+          ),
           const SizedBox(height: 8),
           ...subLogs.take(5).map((log) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: EduFlowCard(
                   padding: const EdgeInsets.all(12),
-                  child: Text(
-                    '${log['substitute_teacher']} covered ${log['subject_name']} (${log['day']} ${log['time']}) for ${log['absent_teacher']}',
-                    style: const TextStyle(
-                        fontSize: 12.5, fontWeight: FontWeight.w600),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${log['substitute_teacher']} covered ${log['subject_name']} (${log['day']} ${log['time']}) for ${log['absent_teacher']}',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: TierPalette.textPrimary(isDark),
+                          ),
+                        ),
+                      ),
+                      if (log['channel'] != null) ...[
+                        const SizedBox(width: 8),
+                        EduFlowStatusBadge.event(label: '${log['channel']}'),
+                      ],
+                    ],
                   ),
                 ),
               )),
         ],
       ],
     );
+
+    if (isDesktop) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(flex: 5, child: controlsPane),
+          const SizedBox(width: 16),
+          Expanded(flex: 6, child: resultsPane),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        controlsPane,
+        if (candidates.isNotEmpty || subLogs.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          resultsPane,
+        ],
+      ],
+    );
   }
 
-  // ---- Module 5: Tasks, Duties & Appraisals ----
+  // ---- Module 5: Tasks, Duties, Appraisals & Feedback Surveys ----
   Widget _buildDutiesAppraisalsModule(
     HierarchyProvider? hierarchy,
     List<FacultyCrossWingProfile> faculty,
+    bool isDark,
+    bool isDesktop,
   ) {
     final duties = hierarchy?.dutyAllocations ?? _localDuties;
+    final appraisals = hierarchy?.appraisals ?? _localAppraisals;
+    final surveys = hierarchy?.feedbackSurveys ?? _localSurveys;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Expanded(
-              child: Text('Exam Invigilation & Event Duties',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+            Expanded(
+              child: Text(
+                'Exam Invigilation & Event Duties (${_exams.length} Exam Cycles)',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15.5,
+                  color: TierPalette.textPrimary(isDark),
+                ),
+              ),
             ),
             FilledButton.icon(
               onPressed: () => _openDutySheet(hierarchy, faculty),
@@ -1098,7 +1772,8 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
         const SizedBox(height: 10),
         if (duties.isEmpty)
           const EduFlowCard(
-            child: Text('No duties assigned yet. Tap Assign Duty to allocate invigilators.'),
+            child: Text(
+                'No duties assigned yet. Tap Assign Duty to allocate invigilators.'),
           )
         else
           ...duties.map((d) => Padding(
@@ -1114,13 +1789,21 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('${d['duty_title']}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 14)),
                             Text(
-                                '${d['faculty_name']} · ${d['schedule_label']}',
-                                style: TextStyle(
-                                    fontSize: 12, color: Colors.grey.shade600)),
+                              '${d['duty_title']}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                                color: TierPalette.textPrimary(isDark),
+                              ),
+                            ),
+                            Text(
+                              '${d['faculty_name']} · ${d['schedule_label']}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: TierPalette.textSecondary(isDark),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1129,8 +1812,111 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                 ),
               )),
         const SizedBox(height: 16),
-        const Text('Faculty Appraisal & Workload Index',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                'Performance Evaluations & Faculty Feedback',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15.5,
+                  color: TierPalette.textPrimary(isDark),
+                ),
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => _openAppraisalSheet(hierarchy, faculty),
+                  icon: const Icon(Icons.rate_review_outlined, size: 16),
+                  label: const Text('Evaluate'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openSurveySheet(hierarchy),
+                  icon: const Icon(Icons.forum_outlined, size: 16),
+                  label: const Text('Survey'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (appraisals.isNotEmpty) ...[
+          ...appraisals.take(4).map((a) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: EduFlowCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${a['faculty_name']}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13.5,
+                                color: TierPalette.textPrimary(isDark),
+                              ),
+                            ),
+                            Text(
+                              '${a['note']}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: TierPalette.textSecondary(isDark),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      EduFlowStatusBadge.active(
+                        label: '${a['score']} / 5.0',
+                        showArrow: false,
+                      ),
+                    ],
+                  ),
+                ),
+              )),
+          const SizedBox(height: 8),
+        ],
+        if (surveys.isNotEmpty) ...[
+          ...surveys.take(3).map((s) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: EduFlowCard(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.star_rounded,
+                          color: TierPalette.facultyAmber, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${s['role']} (${s['rating']}/5): ${s['comment']}',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: TierPalette.textPrimary(isDark),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )),
+          const SizedBox(height: 8),
+        ],
+        Text(
+          'Faculty Workload Index',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 14,
+            color: TierPalette.textSecondary(isDark),
+          ),
+        ),
         const SizedBox(height: 8),
         ...faculty.map((p) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -1143,13 +1929,20 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(p.fullName,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 13.5)),
+                          Text(
+                            p.fullName,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: TierPalette.textPrimary(isDark),
+                            ),
+                          ),
                           Text(
                             '${p.wingsTaught.length} wing(s) · ${p.subjectNames.length} subject(s)',
                             style: TextStyle(
-                                fontSize: 12, color: Colors.grey.shade600),
+                              fontSize: 12,
+                              color: TierPalette.textSecondary(isDark),
+                            ),
                           ),
                         ],
                       ),
@@ -1163,6 +1956,208 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
               ),
             )),
       ],
+    );
+  }
+
+  Future<void> _openAppraisalSheet(
+    HierarchyProvider? hierarchy,
+    List<FacultyCrossWingProfile> faculty,
+  ) async {
+    int? selectedUserId = faculty.isNotEmpty ? faculty.first.userId : null;
+    String selectedName =
+        faculty.isNotEmpty ? faculty.first.fullName : 'Senior Faculty';
+    double pedagogy = 4.5;
+    double punctuality = 4.5;
+    double collaboration = 4.5;
+    final noteCtrl = TextEditingController(
+      text: 'Strong multi-wing instructional delivery & assessment discipline.',
+    );
+
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Performance Evaluation Rubric',
+          icon: Icons.rate_review_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (faculty.isNotEmpty)
+                DropdownButtonFormField<int>(
+                  value: selectedUserId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Faculty Member'),
+                  items: faculty
+                      .map((f) => DropdownMenuItem<int>(
+                            value: f.userId,
+                            child: Text(f.fullName),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v == null) return;
+                    final match = faculty.firstWhere((f) => f.userId == v);
+                    setModal(() {
+                      selectedUserId = v;
+                      selectedName = match.fullName;
+                    });
+                  },
+                ),
+              const SizedBox(height: 12),
+              Text('Pedagogy & Lesson Clarity (${pedagogy.toStringAsFixed(1)}/5)'),
+              Slider(
+                min: 1,
+                max: 5,
+                divisions: 8,
+                value: pedagogy,
+                onChanged: (v) => setModal(() => pedagogy = v),
+              ),
+              Text('Punctuality & Timetable (${punctuality.toStringAsFixed(1)}/5)'),
+              Slider(
+                min: 1,
+                max: 5,
+                divisions: 8,
+                value: punctuality,
+                onChanged: (v) => setModal(() => punctuality = v),
+              ),
+              Text(
+                  'Department Collaboration (${collaboration.toStringAsFixed(1)}/5)'),
+              Slider(
+                min: 1,
+                max: 5,
+                divisions: 8,
+                value: collaboration,
+                onChanged: (v) => setModal(() => collaboration = v),
+              ),
+              TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(labelText: 'Evaluation Notes'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                if (hierarchy != null) {
+                  await hierarchy.addAppraisal(
+                    facultyName: selectedName,
+                    pedagogy: pedagogy,
+                    punctuality: punctuality,
+                    collaboration: collaboration,
+                    note: noteCtrl.text.trim(),
+                  );
+                } else {
+                  final avg = (pedagogy + punctuality + collaboration) / 3.0;
+                  setState(() {
+                    _localAppraisals.insert(0, {
+                      'faculty_name': selectedName,
+                      'score': double.parse(avg.toStringAsFixed(1)),
+                      'note': noteCtrl.text.trim(),
+                    });
+                  });
+                }
+                if (mounted) {
+                  Navigator.pop(ctx);
+                  EduFlowToast.showSuccess(
+                      context, 'Performance evaluation saved.');
+                }
+              },
+              child: const Text('Save Evaluation'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSurveySheet(HierarchyProvider? hierarchy) async {
+    String role = 'Department Peer';
+    int rating = 5;
+    final commentCtrl = TextEditingController();
+
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Campus Feedback Survey',
+          icon: Icons.forum_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                value: role,
+                isExpanded: true,
+                decoration:
+                    const InputDecoration(labelText: 'Respondent Perspective'),
+                items: const [
+                  DropdownMenuItem(
+                      value: 'Department Peer', child: Text('Department Peer')),
+                  DropdownMenuItem(
+                      value: 'Wing Principal', child: Text('Wing Principal')),
+                  DropdownMenuItem(
+                      value: 'Student Cohort', child: Text('Student Cohort')),
+                ],
+                onChanged: (v) => setModal(() => role = v ?? role),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                value: rating,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Rating (1–5)'),
+                items: [5, 4, 3, 2, 1]
+                    .map((n) => DropdownMenuItem<int>(
+                          value: n,
+                          child: Text('$n / 5 Stars'),
+                        ))
+                    .toList(),
+                onChanged: (v) => setModal(() => rating = v ?? 5),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: commentCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Feedback Summary'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                final text = commentCtrl.text.trim().isEmpty
+                    ? 'Positive institutional feedback'
+                    : commentCtrl.text.trim();
+                if (hierarchy != null) {
+                  await hierarchy.submitFeedbackSurvey(
+                    respondentRole: role,
+                    rating: rating,
+                    comment: text,
+                  );
+                } else {
+                  setState(() {
+                    _localSurveys.insert(0, {
+                      'role': role,
+                      'rating': rating,
+                      'comment': text,
+                    });
+                  });
+                }
+                if (mounted) {
+                  Navigator.pop(ctx);
+                  EduFlowToast.showSuccess(
+                      context, 'Feedback survey recorded.');
+                }
+              },
+              child: const Text('Submit Survey'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1214,12 +2209,14 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
               const SizedBox(height: 12),
               TextField(
                   controller: schedCtrl,
-                  decoration: const InputDecoration(labelText: 'Schedule & Room')),
+                  decoration:
+                      const InputDecoration(labelText: 'Schedule & Room')),
             ],
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
             FilledButton(
               onPressed: () async {
                 if (hierarchy != null) {
@@ -1249,6 +2246,12 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
         ),
       ),
     );
+  }
+
+  String _formatIsoTime(String iso) {
+    if (!iso.contains('T')) return _hhmmNow();
+    final part = iso.split('T').last;
+    return part.length >= 5 ? part.substring(0, 5) : _hhmmNow();
   }
 
   String _hhmmNow() {

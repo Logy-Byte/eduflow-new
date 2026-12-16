@@ -4,7 +4,9 @@ import 'package:eduflow_app/core/tier_theme.dart';
 
 void main() {
   group('HierarchyAdapter wing classification', () {
-    test('classifies Primary, Secondary and Higher Ed grades without misreading 10/11/12', () {
+    test(
+        'classifies Primary, Secondary and Higher Ed grades without misreading 10/11/12',
+        () {
       expect(
         HierarchyAdapter.classifyClassWing({'name': 'Grade 1', 'section': 'A'}),
         AcademicWing.primary,
@@ -22,19 +24,23 @@ void main() {
         AcademicWing.secondary,
       );
       expect(
-        HierarchyAdapter.classifyClassWing({'name': 'Grade 10', 'section': 'C'}),
+        HierarchyAdapter.classifyClassWing(
+            {'name': 'Grade 10', 'section': 'C'}),
         AcademicWing.secondary,
       );
       expect(
-        HierarchyAdapter.classifyClassWing({'name': 'Grade 11', 'section': 'A'}),
+        HierarchyAdapter.classifyClassWing(
+            {'name': 'Grade 11', 'section': 'A'}),
         AcademicWing.higherEd,
       );
       expect(
-        HierarchyAdapter.classifyClassWing({'name': 'Class 12 Science', 'section': 'A'}),
+        HierarchyAdapter.classifyClassWing(
+            {'name': 'Class 12 Science', 'section': 'A'}),
         AcademicWing.higherEd,
       );
       expect(
-        HierarchyAdapter.classifyClassWing({'name': '+2 Commerce', 'section': 'B'}),
+        HierarchyAdapter.classifyClassWing(
+            {'name': '+2 Commerce', 'section': 'B'}),
         AcademicWing.higherEd,
       );
       expect(
@@ -48,15 +54,18 @@ void main() {
 
     test('detects academic streams cleanly', () {
       expect(
-        HierarchyAdapter.detectAcademicStream({'name': 'Class 11 Science', 'section': 'A'}),
+        HierarchyAdapter.detectAcademicStream(
+            {'name': 'Class 11 Science', 'section': 'A'}),
         'Science',
       );
       expect(
-        HierarchyAdapter.detectAcademicStream({'name': 'Grade 12', 'section': 'Commerce'}),
+        HierarchyAdapter.detectAcademicStream(
+            {'name': 'Grade 12', 'section': 'Commerce'}),
         'Commerce',
       );
       expect(
-        HierarchyAdapter.detectAcademicStream({'name': 'Grade 8', 'section': 'A'}),
+        HierarchyAdapter.detectAcademicStream(
+            {'name': 'Grade 8', 'section': 'A'}),
         isNull,
       );
     });
@@ -153,7 +162,8 @@ void main() {
       },
     ];
 
-    test('identifies cross-wing lecturers across Primary & Secondary wings', () {
+    test('identifies cross-wing lecturers across Primary & Secondary wings',
+        () {
       final profiles = HierarchyAdapter.buildCrossWingFaculty(
         teachers: teachers,
         classes: classes,
@@ -164,14 +174,17 @@ void main() {
       final elena = profiles.firstWhere((p) => p.userId == 102);
 
       expect(priya.isCrossAdministrative, isTrue);
-      expect(priya.wingsTaught, containsAll([AcademicWing.primary, AcademicWing.secondary]));
+      expect(priya.wingsTaught,
+          containsAll([AcademicWing.primary, AcademicWing.secondary]));
       expect(priya.weeklyHoursScheduled, 1.5);
 
       expect(elena.isCrossAdministrative, isFalse);
       expect(elena.wingsTaught, {AcademicWing.higherEd});
     });
 
-    test('finds conflict-free substitute teachers and ranks department matches first', () {
+    test(
+        'finds conflict-free substitute teachers and ranks department matches first',
+        () {
       final profiles = HierarchyAdapter.buildCrossWingFaculty(
         teachers: teachers,
         classes: classes,
@@ -196,16 +209,28 @@ void main() {
       expect(candidates.last.isFree, isFalse);
     });
 
-    test('computes hourly vs salaried payroll preview and credential serial', () {
+    test(
+        'computes itemized TDS, PF & PT payroll preview and verifiable credential serial',
+        () {
       final profiles = HierarchyAdapter.buildCrossWingFaculty(
         teachers: teachers,
         classes: classes,
         timetableSlots: timetable,
       );
+      final permanent = profiles.firstWhere((p) => p.userId == 100);
+      final permPay = HierarchyAdapter.computePayrollPreview(permanent);
+      expect(permPay.grossMonthly, 62000);
+      expect(permPay.tdsDeduction, 3100);
+      expect(permPay.pfDeduction, 1860);
+      expect(permPay.professionalTax, 200);
+      expect(permPay.taxDeduction, 5160);
+      expect(permPay.netPay, 56840);
+
       final visiting = profiles.firstWhere((p) => p.userId == 101);
-      final pay = HierarchyAdapter.computePayrollPreview(visiting);
-      expect(pay.grossMonthly, greaterThan(0));
-      expect(pay.netPay, lessThan(pay.grossMonthly));
+      final visPay = HierarchyAdapter.computePayrollPreview(visiting);
+      expect(visPay.grossMonthly, greaterThan(0));
+      expect(visPay.pfDeduction, 0.0);
+      expect(visPay.netPay, lessThan(visPay.grossMonthly));
 
       final serial = HierarchyAdapter.generateCredentialSerial(
         orgSlug: 'greenwood',
@@ -213,6 +238,39 @@ void main() {
         kind: 'TC',
       );
       expect(serial, 'EDU-GREENW-TC-2026-ADM0042');
+    });
+
+    test('computes live period alerts and student transcript summaries', () {
+      // Monday 2026-12-14 at 09:15 -> Period 1 (09:00-09:45) is LIVE NOW
+      final liveAlert = HierarchyAdapter.findActiveOrNextPeriod(
+        timetable,
+        now: DateTime(2026, 12, 14, 9, 15),
+      );
+      expect(liveAlert, isNotNull);
+      expect(liveAlert!.isLiveNow, isTrue);
+      expect(liveAlert.minutesDelta, 30);
+      expect(liveAlert.headline, contains('LIVE NOW'));
+
+      // Monday at 09:50 -> Period 2 (10:00-10:45) is UP NEXT IN 10M
+      final nextAlert = HierarchyAdapter.findActiveOrNextPeriod(
+        timetable,
+        now: DateTime(2026, 12, 14, 9, 50),
+      );
+      expect(nextAlert, isNotNull);
+      expect(nextAlert!.isLiveNow, isFalse);
+      expect(nextAlert.headline, contains('UP NEXT IN 10M'));
+
+      final transcript = HierarchyAdapter.buildStudentTranscriptSummary([
+        {'subject_name': 'Math', 'marks_obtained': 92},
+        {'subject_name': 'Physics', 'marks_obtained': 84},
+      ]);
+      expect(transcript['subject_count'], 2);
+      expect(transcript['average_marks'], 88.0);
+      expect(transcript['overall_grade'], 'A');
+
+      final emptyTranscript =
+          HierarchyAdapter.buildStudentTranscriptSummary(const []);
+      expect(emptyTranscript['overall_grade'], 'N/A');
     });
   });
 }

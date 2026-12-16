@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:eduflow_app/core/hierarchy_adapter.dart';
 import 'package:eduflow_app/core/tier_theme.dart';
+import 'package:eduflow_app/screens/exams_screen.dart';
 import 'package:eduflow_app/screens/platform_governance_screen.dart';
 import 'package:eduflow_app/screens/staff_operations_screen.dart';
 import 'package:eduflow_app/screens/student_services_screen.dart';
@@ -13,18 +15,34 @@ import 'package:eduflow_app/state/auth_provider.dart';
 import 'package:eduflow_app/widgets/tier_architecture_widgets.dart';
 
 class _TestAuth extends AuthProvider {
+  final String role;
+  final List<String> perms;
+
+  _TestAuth({
+    this.role = 'owner',
+    this.perms = const [
+      'teachers.view',
+      'teachers.manage',
+      'students.view',
+      'students.manage',
+      'subjects.manage',
+      'notices.manage',
+      'settings.manage',
+    ],
+  });
+
   @override
   bool get isAuthenticated => true;
 
   @override
   UserProfile? get user => UserProfile(
         id: 1,
-        email: 'admin@greenwood.edu',
-        fullName: 'Principal Maya',
-        userType: 'owner',
-        roleKey: 'owner',
-        roleName: 'Owner',
-        permissions: const ['teachers.view', 'teachers.manage', 'students.view', 'settings.manage'],
+        email: '$role@greenwood.edu',
+        fullName: role == 'student' ? 'Aarav Sharma' : 'Principal Maya',
+        userType: role,
+        roleKey: role,
+        roleName: role,
+        permissions: perms,
       );
 
   @override
@@ -40,11 +58,12 @@ class _TestAuth extends AuthProvider {
       );
 
   @override
-  bool hasPermission(String perm) => true;
+  bool hasPermission(String perm) => perms.contains(perm);
 }
 
 void main() {
-  testWidgets('TierArchitectureBanner renders all 8 tiers and dispatches taps',
+  testWidgets(
+      'TierArchitectureBanner opens Live Architecture Explorer & dispatches taps',
       (tester) async {
     TierLevel? tapped;
     await tester.pumpWidget(
@@ -54,6 +73,10 @@ void main() {
             activeTier: TierLevel.organization,
             institutionType: 'k12_school',
             organizationName: 'Greenwood Academy',
+            classCount: 12,
+            facultyCount: 8,
+            studentCount: 180,
+            crossWingCount: 3,
             onTierSelected: (t) => tapped = t,
           ),
         ),
@@ -62,11 +85,37 @@ void main() {
 
     expect(find.text('8-TIER ARCHITECTURE'), findsOneWidget);
     expect(find.text('School Groups / Chains'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('explore-8-tiers-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('8-Tier Live Architecture Explorer'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.byKey(const ValueKey('tier-pill-7')));
     expect(tapped, TierLevel.staffOps);
   });
 
-  testWidgets('PlatformGovernanceScreen degrades gracefully on 403 tenant scope',
+  testWidgets('LivePeriodAlertBanner renders active session alert clearly',
+      (tester) async {
+    const alert = PeriodAlertStatus(
+      slot: {'id': 1, 'period_number': 2},
+      isLiveNow: true,
+      minutesDelta: 25,
+      headline: 'LIVE NOW · Period 2',
+      detail: 'Mathematics (09:00–09:45) · 25m remaining · Room 102',
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: LivePeriodAlertBanner(alert: alert)),
+      ),
+    );
+    expect(find.text('LIVE NOW · Period 2'), findsOneWidget);
+    expect(find.textContaining('Mathematics'), findsOneWidget);
+  });
+
+  testWidgets(
+      'PlatformGovernanceScreen degrades gracefully on 403 tenant scope',
       (tester) async {
     await http.runWithClient(() async {
       await tester.pumpWidget(
@@ -77,18 +126,24 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Tenant Scope Active · Platform Governance'),
-          findsOneWidget);
+      expect(
+          find.text('Tenant Scope Active · Tier 1 Governance'), findsOneWidget);
       expect(find.text('Greenwood Academy'), findsOneWidget);
     }, () {
       return MockClient((req) async {
         if (req.url.path.endsWith('/platform/organizations')) {
-          return http.Response('{"detail":"Platform admin access required"}', 403);
+          return http.Response(
+              '{"detail":"Platform admin access required"}', 403);
         }
         if (req.url.path.endsWith('/plans')) {
           return http.Response(
             jsonEncode([
-              {'id': 1, 'name': 'EduFlow Starter', 'currency': 'INR', 'monthly_price': 4999}
+              {
+                'id': 1,
+                'name': 'EduFlow Starter',
+                'currency': 'INR',
+                'monthly_price': 4999
+              }
             ]),
             200,
           );
@@ -98,7 +153,8 @@ void main() {
     });
   });
 
-  testWidgets('PlatformGovernanceScreen renders Super Admin console when authorized',
+  testWidgets(
+      'PlatformGovernanceScreen renders Super Admin 2-pane console & RBAC matrix',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -112,9 +168,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('Tier 1 · Platform Level Governance'), findsOneWidget);
+      expect(find.text('Global Tenant Portfolio Mix'), findsOneWidget);
+      expect(find.text('Oakridge University'), findsWidgets);
       expect(
-          find.text('Tier 1 · Multi-Tenant Super Admin Console'), findsOneWidget);
-      expect(find.text('Oakridge University'), findsOneWidget);
+          find.text('Tenant Telemetry & Governance Inspector'), findsOneWidget);
+      expect(find.text('Platform RBAC Permission Matrix (1 Modules)'),
+          findsOneWidget);
       expect(find.text('Suspend'), findsOneWidget);
     }, () {
       return MockClient((req) async {
@@ -138,12 +198,31 @@ void main() {
             200,
           );
         }
+        if (req.url.path.endsWith('/users/permissions/catalog')) {
+          return http.Response(
+            jsonEncode({
+              'groups': [
+                {
+                  'module': 'students',
+                  'label': 'Students & Admissions',
+                  'permissions': [
+                    {'key': 'students.view', 'label': 'View students'},
+                    {'key': 'students.manage', 'label': 'Manage admissions'},
+                  ],
+                }
+              ],
+              'all_keys': ['students.view', 'students.manage'],
+            }),
+            200,
+          );
+        }
         return http.Response('[]', 200);
       });
     });
   });
 
-  testWidgets('StaffOperationsScreen renders modules cleanly on mobile & switches tabs',
+  testWidgets(
+      'StaffOperationsScreen renders biometric mobile view & desktop master-detail payroll',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(400, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -157,15 +236,62 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Live Staff Check-In / Check-Out'), findsOneWidget);
+      expect(find.text('Biometric & App Check-In Terminal'), findsOneWidget);
+      expect(find.text('Sync Biometric'), findsOneWidget);
+
       await tester.tap(find.text('Substitution Engine'));
       await tester.pumpAndSettle();
-      expect(find.text('Automated Conflict-Free Substitute Matcher'), findsOneWidget);
+      expect(
+          find.text('Automated Conflict-Free Substitute Matcher'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }, () => MockClient((_) async => http.Response('[]', 200)));
+
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AuthProvider>(
+          create: (_) => _TestAuth(),
+          child: const MaterialApp(home: StaffOperationsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Payroll & Salary'));
+      await tester.pumpAndSettle();
+      expect(find.text('Itemized Monthly Pay Slip'), findsOneWidget);
+      expect(find.text('TDS (Income Tax)'), findsOneWidget);
+      expect(find.text('Provident Fund (PF)'), findsOneWidget);
+      expect(find.text('Professional Tax'), findsOneWidget);
+    }, () {
+      return MockClient((req) async {
+        if (req.url.path.endsWith('/teachers')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'user_id': 10,
+                'full_name': 'Dr. Kavita Iyer',
+                'email': 'kavita@greenwood.edu',
+                'department_name': 'Mathematics',
+                'designation': 'Senior Lecturer',
+                'employee_code': 'EMP-010',
+                'qualification': 'Ph.D',
+                'specialization': 'Algebra',
+                'employment_type': 'permanent',
+                'max_weekly_hours': 24.0,
+                'hourly_rate': 0.0,
+              }
+            ]),
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      });
+    });
   });
 
-  testWidgets('StudentServicesScreen renders ID cards, analytics and certificates on desktop',
+  testWidgets(
+      'StudentServicesScreen renders master-detail KYC, ID cards, transcripts and certificates on desktop',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -180,9 +306,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('OFFICIAL STUDENT IDENTITY CARD'), findsOneWidget);
+      expect(find.text('Document Verification & KYC Checklist'), findsOneWidget);
+
       await tester.tap(find.text('Reports & Analytics'));
       await tester.pumpAndSettle();
-      expect(find.text('Wing Enrollment & Performance Distribution'), findsOneWidget);
+      expect(find.text('Wing Enrollment & Performance Distribution'),
+          findsOneWidget);
+      expect(find.text('Academic Transcript Studio'), findsOneWidget);
 
       await tester.tap(find.text('Certifications'));
       await tester.pumpAndSettle();
@@ -214,12 +344,44 @@ void main() {
             200,
           );
         }
+        if (req.url.path.endsWith('/exams')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 5,
+                'name': 'Midterm 2026',
+                'exam_type': 'term',
+                'start_date': '2026-10-01',
+                'end_date': '2026-10-10',
+                'is_published': true,
+              }
+            ]),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/exams/5/grades')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'exam_schedule_id': 1,
+                'subject_name': 'Mathematics',
+                'student_id': 1,
+                'student_name': 'Aarav Sharma',
+                'marks_obtained': 92,
+                'grade_letter': 'A+',
+              }
+            ]),
+            200,
+          );
+        }
         return http.Response('[]', 200);
       });
     });
   });
 
-  testWidgets('TeachersScreen displays Cross-Wing Lecturer badges', (tester) async {
+  testWidgets('TeachersScreen displays Cross-Wing Lecturer badges',
+      (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -286,6 +448,70 @@ void main() {
                 'period_number': 2,
                 'start_time': '10:00',
                 'end_time': '10:45',
+              },
+            ]),
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      });
+    });
+  });
+
+  testWidgets('ExamsScreen renders student Report Card action and modal',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AuthProvider>(
+          create: (_) => _TestAuth(role: 'student', perms: const []),
+          child: const MaterialApp(home: ExamsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Report card'), findsOneWidget);
+      await tester.tap(find.text('Report card'));
+      await tester.pumpAndSettle();
+      expect(find.text('Subjects: 2'), findsOneWidget);
+      expect(find.text('Avg: 88.0 (A)'), findsOneWidget);
+    }, () {
+      return MockClient((req) async {
+        if (req.url.path.endsWith('/exams')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 5,
+                'name': 'Midterm 2026',
+                'exam_type': 'term',
+                'start_date': '2026-10-01',
+                'end_date': '2026-10-10',
+                'is_published': true,
+              }
+            ]),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/exams/5/grades')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'exam_schedule_id': 1,
+                'subject_name': 'Mathematics',
+                'student_id': 1,
+                'marks_obtained': 92,
+                'grade_letter': 'A+',
+              },
+              {
+                'id': 2,
+                'exam_schedule_id': 2,
+                'subject_name': 'Physics',
+                'student_id': 1,
+                'marks_obtained': 84,
+                'grade_letter': 'A',
               },
             ]),
             200,
