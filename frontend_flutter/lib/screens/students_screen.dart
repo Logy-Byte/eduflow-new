@@ -12,7 +12,9 @@ import '../widgets/eduflow_form_sheet.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/student_edit_form.dart';
+import '../widgets/student_registration_wizard.dart';
 import '../widgets/tier_architecture_widgets.dart';
+import 'student_detail_screen.dart';
 
 class StudentsScreen extends StatefulWidget {
   const StudentsScreen({super.key});
@@ -66,192 +68,17 @@ class _StudentsScreenState extends State<StudentsScreen> {
     }
   }
 
-  void _showAdmitDialog() {
-    final nameCtrl = TextEditingController();
-    final emailCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
-    final rollCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final parentCtrl = TextEditingController();
-    int? classId = _classes.isNotEmpty
-        ? HierarchyAdapter.asInt(_classes.first['id'])
-        : null;
-    String? dialogError;
-    bool isSaving = false;
-    bool hidePassword = true;
-
-    showEduFlowModal(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return EduFlowFormSheet(
-              title: 'Admit New Student',
-              subtitle:
-                  'Enroll student and assign class & initial credentials',
-              icon: Icons.person_add_rounded,
-              error: dialogError,
-              body: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Student Full Name *',
-                      hintText: 'e.g. John Doe',
-                      prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: emailCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Student Email *',
-                      hintText: 'student@example.com',
-                      prefixIcon: Icon(Icons.mail_outline_rounded, size: 20),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: passCtrl,
-                    obscureText: hidePassword,
-                    decoration: InputDecoration(
-                      labelText: 'First password *',
-                      helperText: 'At least 8 characters',
-                      prefixIcon:
-                          const Icon(Icons.lock_outline_rounded, size: 20),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          hidePassword
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                          size: 20,
-                        ),
-                        onPressed: () => setDialogState(
-                            () => hidePassword = !hidePassword),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<int>(
-                    value: classId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Class & Section *',
-                      prefixIcon: Icon(Icons.school_outlined, size: 20),
-                    ),
-                    items: _classes.map((c) {
-                      return DropdownMenuItem<int>(
-                        value: HierarchyAdapter.asInt(c['id']),
-                        child: Text('${c['name']} - ${c['section']}',
-                            overflow: TextOverflow.ellipsis),
-                      );
-                    }).toList(),
-                    onChanged: (val) => setDialogState(() => classId = val),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: rollCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Roll Number (e.g. 10A-15)',
-                      hintText: '10A-15',
-                      prefixIcon: Icon(Icons.badge_outlined, size: 20),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: phoneCtrl,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Contact Phone',
-                      hintText: '+1 234 567 8900',
-                      prefixIcon: Icon(Icons.phone_outlined, size: 20),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: parentCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Parent / Guardian Name',
-                      hintText: 'Parent or Guardian Full Name',
-                      prefixIcon:
-                          Icon(Icons.family_restroom_outlined, size: 20),
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSaving ? null : () => Navigator.pop(ctx),
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: isSaving
-                      ? null
-                      : () async {
-                          if (nameCtrl.text.trim().isEmpty ||
-                              emailCtrl.text.trim().isEmpty ||
-                              classId == null) {
-                            setDialogState(() => dialogError =
-                                'Please fill mandatory fields.');
-                            return;
-                          }
-                          if (passCtrl.text.length < 8) {
-                            setDialogState(() => dialogError =
-                                'Use a first password of at least 8 characters.');
-                            return;
-                          }
-                          setDialogState(() {
-                            isSaving = true;
-                            dialogError = null;
-                          });
-                          try {
-                            await ApiService().post('/students', {
-                              'password': passCtrl.text,
-                              'full_name': nameCtrl.text.trim(),
-                              'email': emailCtrl.text.trim(),
-                              'class_id': classId,
-                              'roll_number': rollCtrl.text.trim(),
-                              'phone': phoneCtrl.text.trim(),
-                              'parent_name': parentCtrl.text.trim(),
-                            });
-                            if (!mounted) return;
-                            Navigator.pop(ctx);
-                            _loadData();
-                            await HierarchyProvider.maybeOf(context,
-                                    listen: false)
-                                ?.refreshAll(force: true);
-                            EduFlowToast.showSuccess(
-                              context,
-                              'Student admitted successfully.',
-                            );
-                          } catch (e) {
-                            setDialogState(() {
-                              isSaving = false;
-                              dialogError = friendlyError(e);
-                            });
-                          }
-                        },
-                  child: isSaving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Text('Admit Student'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+  Future<void> _showAdmitDialog({Map<String, dynamic>? existingStudent}) async {
+    final changed = await showStudentRegistrationWizard(
+      context,
+      classes: _classes,
+      existingStudent: existingStudent,
     );
+    if (!changed || !mounted) return;
+    await _loadData();
+    if (!mounted) return;
+    await HierarchyProvider.maybeOf(context, listen: false)
+        ?.refreshAll(force: true);
   }
 
   Future<void> _editStudent(Map<String, dynamic> s) async {
@@ -324,6 +151,17 @@ class _StudentsScreenState extends State<StudentsScreen> {
             child: const Text('Close'),
           ),
           if (canManage) ...[
+            if (s['class_id'] == null) ...[
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _showAdmitDialog(existingStudent: s);
+                },
+                icon: const Icon(Icons.school_outlined, size: 17),
+                label: const Text('Enroll'),
+              ),
+            ],
             const SizedBox(width: 8),
             FilledButton.icon(
               onPressed: () {
@@ -550,10 +388,23 @@ class _StudentsScreenState extends State<StudentsScreen> {
                         ];
                         final accentColor = iconColors[i % iconColors.length];
 
+                        final sid = HierarchyAdapter.asInt(s['id']);
                         return EduFlowCard(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 12),
-                          onTap: () => _openStudent360Sheet(s, canManage),
+                          onTap: sid == null
+                              ? () => _openStudent360Sheet(s, canManage)
+                              : () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => StudentDetailScreen(
+                                        studentId: sid,
+                                        title: name,
+                                        canManage: canManage,
+                                        classes: _classes,
+                                      ),
+                                    ),
+                                  ).then((_) => _loadData()),
                           child: Row(
                             children: [
                               CircleAvatar(
@@ -597,15 +448,29 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                   ],
                                 ),
                               ),
+                              if (canManage && s['class_id'] == null) ...[
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      _showAdmitDialog(existingStudent: s),
+                                  icon: const Icon(Icons.school_outlined,
+                                      size: 16),
+                                  label: const Text('Enroll'),
+                                ),
+                                const SizedBox(width: 4),
+                              ],
                               if (isPending)
                                 EduFlowStatusBadge.pending(
                                     label: 'Pending', showArrow: true)
                               else if (status == 'active')
                                 EduFlowStatusBadge.active(
-                                    label: 'Active', showArrow: true),
+                                    label: 'Active', showArrow: true)
+                              else if (status == 'registered')
+                                EduFlowStatusBadge.pending(
+                                    label: 'Registered', showArrow: false),
                               if (status.isNotEmpty &&
                                   status != 'pending' &&
-                                  status != 'active')
+                                  status != 'active' &&
+                                  status != 'registered')
                                 EduFlowStatusBadge(
                                     label: status.toUpperCase()),
                               if (status.isEmpty)

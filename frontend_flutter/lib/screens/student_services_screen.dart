@@ -11,6 +11,7 @@ import '../state/hierarchy_provider.dart';
 import '../widgets/eduflow_form_sheet.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/student_registration_wizard.dart';
 import '../widgets/tier_architecture_widgets.dart';
 
 class StudentServicesScreen extends StatefulWidget {
@@ -464,139 +465,15 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
   }
 
   Future<void> _openQuickAdmissionSheet() async {
-    final nameCtrl = TextEditingController();
-    final emailCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
-    final rollCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final parentCtrl = TextEditingController();
-    int? classId = _classes.isNotEmpty
-        ? HierarchyAdapter.asInt(_classes.first['id'])
-        : null;
-    String? formError;
-    bool saving = false;
-
-    await showEduFlowModal<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => EduFlowFormSheet(
-          title: 'Online Student Admission',
-          subtitle: 'Create student record & generate enrollment ID',
-          icon: Icons.person_add_rounded,
-          error: formError,
-          body: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Student Full Name *'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: emailCtrl,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Student Email *'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: passCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                    labelText: 'Initial Password * (8+ chars)'),
-              ),
-              const SizedBox(height: 12),
-              if (_classes.isNotEmpty)
-                DropdownButtonFormField<int>(
-                  value: classId,
-                  isExpanded: true,
-                  decoration:
-                      const InputDecoration(labelText: 'Class & Section *'),
-                  items: _classes
-                      .map((c) => DropdownMenuItem<int>(
-                            value: HierarchyAdapter.asInt(c['id']),
-                            child: Text('${c['name']} - ${c['section']}'),
-                          ))
-                      .toList(),
-                  onChanged: (v) => setModal(() => classId = v),
-                ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: rollCtrl,
-                      decoration:
-                          const InputDecoration(labelText: 'Roll / Adm No.'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: phoneCtrl,
-                      decoration: const InputDecoration(labelText: 'Phone'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: parentCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Parent / Guardian'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: saving ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
-            FilledButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      if (nameCtrl.text.trim().isEmpty ||
-                          emailCtrl.text.trim().isEmpty ||
-                          classId == null ||
-                          passCtrl.text.length < 8) {
-                        setModal(() => formError =
-                            'Provide name, email, class and an 8+ char password.');
-                        return;
-                      }
-                      setModal(() {
-                        saving = true;
-                        formError = null;
-                      });
-                      try {
-                        await ApiService().post('/students', {
-                          'full_name': nameCtrl.text.trim(),
-                          'email': emailCtrl.text.trim(),
-                          'password': passCtrl.text,
-                          'class_id': classId,
-                          'roll_number': rollCtrl.text.trim(),
-                          'phone': phoneCtrl.text.trim(),
-                          'parent_name': parentCtrl.text.trim(),
-                        });
-                        if (!mounted) return;
-                        Navigator.pop(ctx);
-                        EduFlowToast.showSuccess(
-                            context, 'Student admitted & ID ready.');
-                        await _loadData();
-                        await HierarchyProvider.maybeOf(context, listen: false)
-                            ?.refreshAll(force: true);
-                      } catch (e) {
-                        setModal(() {
-                          saving = false;
-                          formError = friendlyError(e);
-                        });
-                      }
-                    },
-              child: Text(saving ? 'Enrolling...' : 'Admit Student'),
-            ),
-          ],
-        ),
-      ),
+    final changed = await showStudentRegistrationWizard(
+      context,
+      classes: _classes,
     );
+    if (!changed || !mounted) return;
+    await _loadData();
+    if (!mounted) return;
+    await HierarchyProvider.maybeOf(context, listen: false)
+        ?.refreshAll(force: true);
   }
 
   // ---- Module 2: Reports, Academic Transcripts, Attendance Analytics & Branch Reports ----

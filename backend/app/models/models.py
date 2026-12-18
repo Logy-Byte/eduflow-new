@@ -298,7 +298,7 @@ class TimetableSlot(Base):
     id = Column(Integer, primary_key=True, index=True)
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=False)
-    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=True)
     shift_id = Column(Integer, ForeignKey("shifts.id"), nullable=True)
     teacher_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     room_id = Column(Integer, ForeignKey("class_rooms.id"), nullable=True)
@@ -306,6 +306,7 @@ class TimetableSlot(Base):
     period_number = Column(Integer, nullable=False)  # 1 to 8
     start_time = Column(String(10), nullable=False)  # "09:00"
     end_time = Column(String(10), nullable=False)  # "09:45"
+    slot_type = Column(String(20), default="regular")  # regular, leisure
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     subject = relationship("Subject")

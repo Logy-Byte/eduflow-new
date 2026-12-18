@@ -1,14 +1,19 @@
+from datetime import date
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
 from app.core.db import get_db
 from app.core.security import get_password_hash
-from app.models import Role, SchoolClass, Shift, StudentProfile, User
-from app.schemas.schemas import StudentCreate, StudentOut, StudentUpdate
+from app.models import (
+    ActivityLog, BookIssue, ExamSchedule, FeeInvoice, IssuedCertificate,
+    LeaveRequest, Role, SchoolClass, Shift, StudentAttendance, StudentGrade,
+    StudentProfile, User,
+)
+from app.schemas.schemas import StudentCreate, StudentEnroll, StudentOut, StudentUpdate
 
 router = APIRouter(prefix="/students", tags=["Students & Admissions"])
 
@@ -148,16 +153,18 @@ async def admit_student(
         parent_phone=data.parent_phone,
         parent_email=data.parent_email,
         address=data.address,
-        status="active",
+        status="active" if data.class_id is not None else "registered",
     )
     db.add(profile)
     await db.commit()
     await db.refresh(profile)
 
     # Class & Shift names
-    c_res = await db.execute(select(SchoolClass).where(SchoolClass.id == data.class_id))
-    c_obj = c_res.scalar_one_or_none()
-    c_name = f"{c_obj.name} - {c_obj.section}" if c_obj else None
+    c_name = None
+    if data.class_id is not None:
+        c_res = await db.execute(select(SchoolClass).where(SchoolClass.id == data.class_id))
+        c_obj = c_res.scalar_one_or_none()
+        c_name = f"{c_obj.name} - {c_obj.section}" if c_obj else None
 
     shift_name = None
     if resolved_shift_id:
@@ -245,4 +252,328 @@ async def update_student(
         "parent_name": profile.parent_name,
         "parent_phone": profile.parent_phone,
         "status": profile.status,
+    }
+
+
+@router.post("/{profile_id}/enroll", response_model=StudentOut)
+async def enroll_student(
+    profile_id: int,
+    data: StudentEnroll,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Enroll an already-added student into a class/section and activate their profile."""
+    query = (
+        select(StudentProfile)
+        .options(selectinload(StudentProfile.user))
+        .where(StudentProfile.id == profile_id, StudentProfile.organization_id == user.organization_id)
+    )
+    profile = (await db.execute(query)).scalar_one_or_none()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Student record not found")
+
+    await _check_class_and_shift(db, user.organization_id, data.class_id, data.shift_id)
+
+    c_obj = (
+        await db.execute(
+            select(SchoolClass).where(SchoolClass.id == data.class_id, SchoolClass.organization_id == user.organization_id)
+        )
+    ).scalar_one_or_none()
+    resolved_shift_id = data.shift_id or (c_obj.shift_id if c_obj else None)
+
+    profile.class_id = data.class_id
+    profile.shift_id = resolved_shift_id
+    if data.roll_number is not None and data.roll_number.strip():
+        profile.roll_number = data.roll_number.strip()
+    if data.admission_number is not None and data.admission_number.strip():
+        profile.admission_number = data.admission_number.strip()
+    profile.status = "active"
+
+    await db.commit()
+    await db.refresh(profile)
+
+    shift_name = None
+    if resolved_shift_id:
+        s_obj = (await db.execute(select(Shift).where(Shift.id == resolved_shift_id))).scalar_one_or_none()
+        shift_name = s_obj.name if s_obj else None
+
+    c_name = f"{c_obj.name} - {c_obj.section}" if c_obj else None
+    return {
+        "id": profile.id,
+        "user_id": profile.user_id,
+        "full_name": profile.user.full_name,
+        "email": profile.user.email,
+        "class_id": profile.class_id,
+        "class_name": c_name,
+        "shift_id": profile.shift_id,
+        "shift_name": shift_name,
+        "roll_number": profile.roll_number,
+        "admission_number": profile.admission_number,
+        "dob": profile.dob,
+        "gender": profile.gender,
+        "blood_group": profile.blood_group,
+        "phone": profile.emergency_contact,
+        "parent_name": profile.parent_name,
+        "parent_phone": profile.parent_phone,
+        "status": profile.status,
+    }
+
+
+@router.get("/{profile_id}/overview")
+async def student_overview(
+    profile_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """360-degree student history: profile, parent contact, attendance, exams taken & missed, fees, leaves, certificates, activity."""
+    if not has_any_permission(user, "students.view", "students.manage"):
+        own = await own_student_ids(db, user)
+        if profile_id not in own:
+            raise HTTPException(status_code=403, detail="Not permitted to view this student's overview")
+
+    res = await db.execute(
+        select(StudentProfile)
+        .options(
+            selectinload(StudentProfile.user),
+            selectinload(StudentProfile.school_class),
+            selectinload(StudentProfile.shift),
+        )
+        .where(StudentProfile.id == profile_id, StudentProfile.organization_id == user.organization_id)
+    )
+    p = res.scalar_one_or_none()
+    if not p:
+        raise HTTPException(status_code=404, detail="Student record not found")
+
+    c_name = f"{p.school_class.name} - {p.school_class.section}" if p.school_class else None
+    student_info = {
+        "id": p.id,
+        "user_id": p.user_id,
+        "full_name": p.user.full_name if p.user else "Student",
+        "email": p.user.email if p.user else None,
+        "phone": p.emergency_contact or (p.user.phone if p.user else None),
+        "class_id": p.class_id,
+        "class_name": c_name,
+        "shift_id": p.shift_id,
+        "shift_name": p.shift.name if p.shift else None,
+        "roll_number": p.roll_number,
+        "admission_number": p.admission_number,
+        "admission_date": p.admission_date.isoformat() if p.admission_date else None,
+        "dob": p.dob.isoformat() if p.dob else None,
+        "gender": p.gender,
+        "blood_group": p.blood_group,
+        "address": p.address,
+        "medical_notes": p.medical_notes,
+        "parent_name": p.parent_name,
+        "parent_phone": p.parent_phone,
+        "parent_email": p.parent_email,
+        "status": p.status,
+    }
+
+    # Attendance
+    att_res = await db.execute(
+        select(StudentAttendance)
+        .where(StudentAttendance.student_id == p.id, StudentAttendance.organization_id == user.organization_id)
+        .order_by(StudentAttendance.date.desc())
+    )
+    att_rows = att_res.scalars().all()
+    counts = {"present": 0, "absent": 0, "late": 0, "excused": 0}
+    att_history = []
+    for a in att_rows:
+        st = (a.status or "present").lower()
+        counts[st] = counts.get(st, 0) + 1
+        if len(att_history) < 30:
+            att_history.append({
+                "date": a.date.isoformat() if a.date else None,
+                "status": st,
+                "remarks": a.remarks,
+            })
+    total_days = len(att_rows)
+    att_rate = round(((counts["present"] + counts["late"]) / total_days) * 100, 1) if total_days else 0.0
+
+    # Exams taken & exams missed
+    grades_res = await db.execute(
+        select(StudentGrade)
+        .options(
+            selectinload(StudentGrade.exam_schedule).selectinload(ExamSchedule.exam),
+            selectinload(StudentGrade.exam_schedule).selectinload(ExamSchedule.subject),
+        )
+        .where(StudentGrade.student_id == p.id)
+        .order_by(StudentGrade.created_at.desc())
+    )
+    taken_schedule_ids = set()
+    exams_taken = []
+    for g in grades_res.scalars().all():
+        sc = g.exam_schedule
+        if sc:
+            taken_schedule_ids.add(sc.id)
+        exams_taken.append({
+            "id": g.id,
+            "exam_schedule_id": g.exam_schedule_id,
+            "exam_name": sc.exam.name if sc and sc.exam else "Exam",
+            "subject_name": sc.subject.name if sc and sc.subject else "Subject",
+            "exam_date": sc.exam_date.isoformat() if sc and sc.exam_date else None,
+            "marks_obtained": float(g.marks_obtained),
+            "max_marks": float(sc.max_marks) if sc else 100.0,
+            "passing_marks": float(sc.passing_marks) if sc else 35.0,
+            "grade_letter": g.grade_letter,
+            "remarks": g.remarks,
+        })
+
+    exams_missed = []
+    if p.class_id is not None:
+        today = date.today()
+        class_scheds = await db.execute(
+            select(ExamSchedule)
+            .options(selectinload(ExamSchedule.exam), selectinload(ExamSchedule.subject))
+            .where(ExamSchedule.class_id == p.class_id, ExamSchedule.exam_date <= today)
+            .order_by(ExamSchedule.exam_date.desc())
+        )
+        for sc in class_scheds.scalars().all():
+            if sc.id not in taken_schedule_ids:
+                exams_missed.append({
+                    "schedule_id": sc.id,
+                    "exam_name": sc.exam.name if sc.exam else "Exam",
+                    "subject_name": sc.subject.name if sc.subject else "Subject",
+                    "exam_date": sc.exam_date.isoformat() if sc.exam_date else None,
+                    "start_time": sc.start_time,
+                    "end_time": sc.end_time,
+                    "max_marks": float(sc.max_marks),
+                })
+
+    # Fees
+    inv_res = await db.execute(
+        select(FeeInvoice)
+        .where(FeeInvoice.student_id == p.id, FeeInvoice.organization_id == user.organization_id)
+        .order_by(FeeInvoice.due_date.desc())
+    )
+    invoices = []
+    total_inv = 0.0
+    total_paid = 0.0
+    for inv in inv_res.scalars().all():
+        t_amt = float(inv.total_amount or 0.0)
+        p_amt = float(inv.paid_amount or 0.0)
+        total_inv += t_amt
+        total_paid += p_amt
+        invoices.append({
+            "id": inv.id,
+            "invoice_number": inv.invoice_number,
+            "title": inv.title,
+            "total_amount": t_amt,
+            "paid_amount": p_amt,
+            "due_date": inv.due_date.isoformat() if inv.due_date else None,
+            "status": inv.status,
+        })
+
+    # Leaves
+    leave_res = await db.execute(
+        select(LeaveRequest)
+        .where(
+            LeaveRequest.organization_id == user.organization_id,
+            or_(LeaveRequest.student_id == p.id, LeaveRequest.applicant_user_id == p.user_id),
+        )
+        .order_by(LeaveRequest.created_at.desc())
+        .limit(20)
+    )
+    leaves = [
+        {
+            "id": lv.id,
+            "leave_type": lv.leave_type,
+            "start_date": lv.start_date.isoformat() if lv.start_date else None,
+            "end_date": lv.end_date.isoformat() if lv.end_date else None,
+            "total_days": lv.total_days,
+            "reason": lv.reason,
+            "status": lv.status,
+        }
+        for lv in leave_res.scalars().all()
+    ]
+
+    # Certificates
+    cert_res = await db.execute(
+        select(IssuedCertificate)
+        .where(
+            IssuedCertificate.organization_id == user.organization_id,
+            or_(IssuedCertificate.student_id == p.id, IssuedCertificate.recipient_user_id == p.user_id),
+        )
+        .order_by(IssuedCertificate.created_at.desc())
+        .limit(20)
+    )
+    certificates = [
+        {
+            "id": ct.id,
+            "certificate_type": ct.certificate_type,
+            "certificate_number": ct.certificate_number,
+            "title": ct.title,
+            "issued_date": ct.issued_date.isoformat() if ct.issued_date else None,
+            "status": ct.status,
+        }
+        for ct in cert_res.scalars().all()
+    ]
+
+    # Library books
+    lib_res = await db.execute(
+        select(BookIssue)
+        .options(selectinload(BookIssue.book))
+        .where(BookIssue.user_id == p.user_id, BookIssue.organization_id == user.organization_id)
+        .order_by(BookIssue.issue_date.desc())
+        .limit(15)
+    )
+    library_issues = [
+        {
+            "id": bi.id,
+            "book_title": bi.book.title if bi.book else "Book",
+            "issue_date": bi.issue_date.isoformat() if bi.issue_date else None,
+            "due_date": bi.due_date.isoformat() if bi.due_date else None,
+            "return_date": bi.return_date.isoformat() if bi.return_date else None,
+            "status": bi.status,
+        }
+        for bi in lib_res.scalars().all()
+    ]
+
+    # Activity logs
+    act_res = await db.execute(
+        select(ActivityLog)
+        .where(
+            ActivityLog.organization_id == user.organization_id,
+            or_(
+                ActivityLog.user_id == p.user_id,
+                (ActivityLog.entity_type == "student") & (ActivityLog.entity_id == p.id),
+            ),
+        )
+        .order_by(ActivityLog.created_at.desc())
+        .limit(25)
+    )
+    activity = [
+        {
+            "id": ac.id,
+            "action": ac.action,
+            "entity_type": ac.entity_type,
+            "details": ac.details,
+            "created_at": ac.created_at.isoformat() if ac.created_at else None,
+        }
+        for ac in act_res.scalars().all()
+    ]
+
+    return {
+        "student": student_info,
+        "attendance": {
+            "total_days": total_days,
+            "present": counts["present"],
+            "absent": counts["absent"],
+            "late": counts["late"],
+            "excused": counts["excused"],
+            "rate_percent": att_rate,
+            "history": att_history,
+        },
+        "exams_taken": exams_taken,
+        "exams_missed": exams_missed,
+        "fees": {
+            "total_invoiced": round(total_inv, 2),
+            "total_paid": round(total_paid, 2),
+            "balance_due": round(max(0.0, total_inv - total_paid), 2),
+            "invoices": invoices,
+        },
+        "leaves": leaves,
+        "certificates": certificates,
+        "library_issues": library_issues,
+        "activity": activity,
     }

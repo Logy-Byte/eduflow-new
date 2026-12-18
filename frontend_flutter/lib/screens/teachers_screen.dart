@@ -13,6 +13,7 @@ import '../widgets/eduflow_ui_components.dart';
 import '../widgets/faculty_edit_form.dart';
 import '../widgets/faculty_form.dart';
 import '../widgets/tier_architecture_widgets.dart';
+import 'teacher_detail_screen.dart';
 
 class TeachersScreen extends StatefulWidget {
   const TeachersScreen({super.key});
@@ -423,8 +424,16 @@ class _TeachersScreenState extends State<TeachersScreen> {
                                                     rawTeacher),
                                               )
                                           : null,
-                                      onTap: () =>
-                                          _inspectLecturerSchedule(profile),
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => TeacherDetailScreen(
+                                            teacherId: profile.profileId,
+                                            title: profile.fullName,
+                                            canManage: canManage,
+                                          ),
+                                        ),
+                                      ).then((_) => _loadTeachers()),
                                     );
                                   },
                                 ),

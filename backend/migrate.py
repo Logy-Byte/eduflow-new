@@ -44,6 +44,12 @@ async def init_db_schema():
         await conn.exec_driver_sql(
             "ALTER TABLE exams ADD COLUMN IF NOT EXISTS is_published BOOLEAN DEFAULT FALSE"
         )
+        await conn.exec_driver_sql(
+            "ALTER TABLE timetable_slots ALTER COLUMN subject_id DROP NOT NULL"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE timetable_slots ADD COLUMN IF NOT EXISTS slot_type VARCHAR(20) DEFAULT 'regular'"
+        )
     print("[EduFlow Migration] All database tables created/verified successfully.")
     await engine.dispose()
 

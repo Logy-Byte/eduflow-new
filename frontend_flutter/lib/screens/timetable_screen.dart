@@ -144,6 +144,9 @@ class _TimetableScreenState extends State<TimetableScreen> {
         context,
         subjects: forClass,
         teachers: teachers is List ? teachers : [],
+        dayOfWeek: targetDay,
+        classId: _selectedClassId,
+        shiftId: _selectedShiftId,
       );
       if (data == null) return;
       await ApiService().post('/timetable', {
@@ -602,16 +605,20 @@ class _TimetableScreenState extends State<TimetableScreen> {
       );
     }
 
-    final primary = Theme.of(context).colorScheme.primary;
+    final isLeisure = (slot['slot_type'] ?? 'regular') == 'leisure';
+    final subColor = EduFlowColorHelper.subjectColor(
+      slot['subject_id'] ?? slot['subject_name'],
+      isLeisure: isLeisure,
+    );
     return Container(
       height: 82,
       padding: const EdgeInsets.all(8),
       child: Container(
         padding: const EdgeInsets.all(7),
         decoration: BoxDecoration(
-          color: TierPalette.softTint(primary, isDark),
+          color: TierPalette.softTint(subColor, isDark),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: primary.withValues(alpha: 0.28)),
+          border: Border.all(color: subColor.withValues(alpha: 0.35)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -619,12 +626,22 @@ class _TimetableScreenState extends State<TimetableScreen> {
           children: [
             Row(
               children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration:
+                      BoxDecoration(color: subColor, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    '${slot['subject_name'] ?? 'Subject'}',
-                    style: const TextStyle(
+                    isLeisure
+                        ? 'Leisure / Free'
+                        : '${slot['subject_name'] ?? 'Subject'}',
+                    style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 11.5,
+                      color: subColor,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -639,10 +656,12 @@ class _TimetableScreenState extends State<TimetableScreen> {
               ],
             ),
             Text(
-              '${slot['teacher_name'] ?? 'Faculty'}',
+              isLeisure
+                  ? 'Free / Self-study'
+                  : '${slot['teacher_name'] ?? 'Faculty'}',
               style: TextStyle(
                 fontSize: 10.5,
-                color: primary,
+                color: subColor,
                 fontWeight: FontWeight.w600,
               ),
               maxLines: 1,
@@ -770,60 +789,79 @@ class _TimetableScreenState extends State<TimetableScreen> {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: EduFlowCard(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      subjectName,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                        color: TierPalette.textPrimary(isDark),
+                  child: Builder(builder: (context) {
+                    final isLeisure =
+                        (slot['slot_type'] ?? 'regular') == 'leisure';
+                    final subColor = EduFlowColorHelper.subjectColor(
+                      slot['subject_id'] ?? subjectName,
+                      isLeisure: isLeisure,
+                    );
+                    return EduFlowCard(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 4,
+                            height: 44,
+                            margin: const EdgeInsets.only(right: 12),
+                            decoration: BoxDecoration(
+                              color: subColor,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        isLeisure
+                                            ? 'Leisure / Free Period'
+                                            : subjectName,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                          color: subColor,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  if (slot['period_number'] != null)
-                                    EduFlowStatusBadge.event(
-                                        label: 'P${slot['period_number']}'),
-                                ],
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                room,
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: TierPalette.textSecondary(isDark)),
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                teacher,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: primary,
-                                  fontWeight: FontWeight.w500,
+                                    if (slot['period_number'] != null)
+                                      EduFlowStatusBadge.event(
+                                          label: 'P${slot['period_number']}'),
+                                  ],
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 3),
+                                Text(
+                                  room,
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: TierPalette.textSecondary(isDark)),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  isLeisure ? 'Free / Self-study' : teacher,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: subColor,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        if (canManage)
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline_rounded,
-                                size: 18, color: Colors.red),
-                            onPressed: () => _removeSlot(slot),
-                          ),
-                      ],
-                    ),
-                  ),
+                          if (canManage)
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline_rounded,
+                                  size: 18, color: Colors.red),
+                              onPressed: () => _removeSlot(slot),
+                            ),
+                        ],
+                      ),
+                    );
+                  }),
                 ),
               ),
             ],

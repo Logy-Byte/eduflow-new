@@ -4,10 +4,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_any_permission, require_permission
+from app.api.deps import get_current_user, has_any_permission, require_any_permission, require_permission
 from app.core.db import get_db
 from app.core.security import get_password_hash
-from app.models import Department, Role, Shift, TeacherProfile, User
+from app.models import (
+    ActivityLog, Assignment, Department, LeaveRequest, Role, SalaryPayslip,
+    SchoolClass, Shift, StaffAttendance, Subject, TeacherProfile, TimetableSlot, User,
+)
 from app.schemas.schemas import TeacherCreate, TeacherOut, TeacherUpdate
 
 router = APIRouter(prefix="/teachers", tags=["Teachers & Faculty"])
@@ -228,4 +231,232 @@ async def update_teacher(
         "employment_type": profile.employment_type,
         "max_weekly_hours": profile.max_weekly_hours,
         "hourly_rate": profile.hourly_rate,
+    }
+
+
+@router.get("/{profile_id}/overview")
+async def teacher_overview(
+    profile_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """360-degree teacher/lecturer overview: profile, classes, subjects, timetable, attendance, leaves, payroll, assignments, activity."""
+    res = await db.execute(
+        select(TeacherProfile)
+        .options(
+            selectinload(TeacherProfile.user),
+            selectinload(TeacherProfile.department),
+            selectinload(TeacherProfile.shift),
+        )
+        .where(TeacherProfile.id == profile_id, TeacherProfile.organization_id == user.organization_id)
+    )
+    p = res.scalar_one_or_none()
+    if not p:
+        raise HTTPException(status_code=404, detail="Teacher profile not found")
+
+    if p.user_id != user.id and not has_any_permission(
+        user, "teachers.view", "teachers.manage", "timetable.manage", "subjects.manage"
+    ):
+        raise HTTPException(status_code=403, detail="Not permitted to view this teacher's overview")
+
+    teacher_info = {
+        "id": p.id,
+        "user_id": p.user_id,
+        "full_name": p.user.full_name if p.user else "Faculty",
+        "email": p.user.email if p.user else None,
+        "phone": p.user.phone if p.user else None,
+        "department_id": p.department_id,
+        "department_name": p.department.name if p.department else None,
+        "shift_id": p.shift_id,
+        "shift_name": p.shift.name if p.shift else None,
+        "employee_code": p.employee_code,
+        "qualification": p.qualification,
+        "specialization": p.specialization,
+        "designation": p.designation,
+        "employment_type": p.employment_type,
+        "joining_date": p.joining_date.isoformat() if p.joining_date else None,
+        "max_weekly_hours": p.max_weekly_hours,
+        "hourly_rate": p.hourly_rate,
+        "is_active": bool(p.user.is_active) if p.user else True,
+    }
+
+    # Classes as class teacher
+    cls_res = await db.execute(
+        select(SchoolClass)
+        .where(SchoolClass.class_teacher_id == p.user_id, SchoolClass.organization_id == user.organization_id)
+        .order_by(SchoolClass.name, SchoolClass.section)
+    )
+    assigned_classes = [
+        {"id": c.id, "name": c.name, "section": c.section, "capacity": c.capacity}
+        for c in cls_res.scalars().all()
+    ]
+
+    # Assigned subjects
+    subj_res = await db.execute(
+        select(Subject)
+        .options(selectinload(Subject.school_class))
+        .where(Subject.teacher_id == p.user_id, Subject.organization_id == user.organization_id)
+        .order_by(Subject.name)
+    )
+    assigned_subjects = [
+        {
+            "id": s.id,
+            "name": s.name,
+            "code": s.code,
+            "credits": s.credits,
+            "class_id": s.class_id,
+            "class_name": f"{s.school_class.name} - {s.school_class.section}" if s.school_class else None,
+        }
+        for s in subj_res.scalars().all()
+    ]
+
+    # Timetable
+    tt_res = await db.execute(
+        select(TimetableSlot)
+        .options(selectinload(TimetableSlot.subject), selectinload(TimetableSlot.room))
+        .where(TimetableSlot.teacher_id == p.user_id, TimetableSlot.organization_id == user.organization_id)
+        .order_by(TimetableSlot.day_of_week, TimetableSlot.period_number)
+    )
+    # Lookup class names for slots
+    slot_rows = tt_res.scalars().all()
+    class_ids = {sl.class_id for sl in slot_rows}
+    class_map = {}
+    if class_ids:
+        cm_res = await db.execute(select(SchoolClass).where(SchoolClass.id.in_(class_ids)))
+        for cm in cm_res.scalars().all():
+            class_map[cm.id] = f"{cm.name} - {cm.section}"
+    timetable = [
+        {
+            "id": sl.id,
+            "day_of_week": sl.day_of_week,
+            "period_number": sl.period_number,
+            "start_time": sl.start_time,
+            "end_time": sl.end_time,
+            "class_name": class_map.get(sl.class_id),
+            "subject_name": sl.subject.name if sl.subject else None,
+            "room_number": sl.room.room_number if sl.room else None,
+        }
+        for sl in slot_rows
+    ]
+
+    # Staff attendance
+    att_res = await db.execute(
+        select(StaffAttendance)
+        .where(StaffAttendance.user_id == p.user_id, StaffAttendance.organization_id == user.organization_id)
+        .order_by(StaffAttendance.date.desc())
+        .limit(45)
+    )
+    att_rows = att_res.scalars().all()
+    att_counts = {"present": 0, "absent": 0, "late": 0, "half_day": 0, "leave": 0, "on_duty": 0}
+    total_hours = 0.0
+    att_logs = []
+    for a in att_rows:
+        st = (a.status or "present").lower()
+        att_counts[st] = att_counts.get(st, 0) + 1
+        total_hours += float(a.total_hours or 0.0)
+        att_logs.append({
+            "date": a.date.isoformat() if a.date else None,
+            "status": st,
+            "total_hours": a.total_hours,
+            "remarks": a.remarks,
+        })
+
+    # Leaves
+    lv_res = await db.execute(
+        select(LeaveRequest)
+        .where(LeaveRequest.applicant_user_id == p.user_id, LeaveRequest.organization_id == user.organization_id)
+        .order_by(LeaveRequest.created_at.desc())
+        .limit(20)
+    )
+    leaves = [
+        {
+            "id": lv.id,
+            "leave_type": lv.leave_type,
+            "start_date": lv.start_date.isoformat() if lv.start_date else None,
+            "end_date": lv.end_date.isoformat() if lv.end_date else None,
+            "total_days": lv.total_days,
+            "reason": lv.reason,
+            "status": lv.status,
+        }
+        for lv in lv_res.scalars().all()
+    ]
+
+    # Payslips (if permitted or own)
+    payslips = []
+    if p.user_id == user.id or has_any_permission(user, "payroll.view", "payroll.manage"):
+        pay_res = await db.execute(
+            select(SalaryPayslip)
+            .where(SalaryPayslip.user_id == p.user_id, SalaryPayslip.organization_id == user.organization_id)
+            .order_by(SalaryPayslip.month.desc())
+            .limit(12)
+        )
+        payslips = [
+            {
+                "id": ps.id,
+                "month": ps.month,
+                "gross_salary": ps.gross_salary,
+                "net_salary": ps.net_salary,
+                "status": ps.status,
+                "paid_at": ps.paid_at.isoformat() if ps.paid_at else None,
+            }
+            for ps in pay_res.scalars().all()
+        ]
+
+    # Assignments created
+    assign_res = await db.execute(
+        select(Assignment)
+        .options(selectinload(Assignment.subject), selectinload(Assignment.school_class))
+        .where(Assignment.teacher_id == p.user_id, Assignment.organization_id == user.organization_id)
+        .order_by(Assignment.due_date.desc())
+        .limit(15)
+    )
+    assignments = [
+        {
+            "id": a.id,
+            "title": a.title,
+            "subject_name": a.subject.name if a.subject else None,
+            "class_name": f"{a.school_class.name} - {a.school_class.section}" if a.school_class else None,
+            "due_date": a.due_date.isoformat() if a.due_date else None,
+        }
+        for a in assign_res.scalars().all()
+    ]
+
+    # Activity
+    act_res = await db.execute(
+        select(ActivityLog)
+        .where(ActivityLog.user_id == p.user_id, ActivityLog.organization_id == user.organization_id)
+        .order_by(ActivityLog.created_at.desc())
+        .limit(20)
+    )
+    activity = [
+        {
+            "id": ac.id,
+            "action": ac.action,
+            "entity_type": ac.entity_type,
+            "details": ac.details,
+            "created_at": ac.created_at.isoformat() if ac.created_at else None,
+        }
+        for ac in act_res.scalars().all()
+    ]
+
+    return {
+        "teacher": teacher_info,
+        "assigned_classes": assigned_classes,
+        "assigned_subjects": assigned_subjects,
+        "timetable": timetable,
+        "attendance": {
+            "total_days": len(att_rows),
+            "present": att_counts["present"],
+            "absent": att_counts["absent"],
+            "late": att_counts["late"],
+            "half_day": att_counts["half_day"],
+            "leave": att_counts["leave"],
+            "on_duty": att_counts["on_duty"],
+            "total_hours": round(total_hours, 1),
+            "logs": att_logs[:20],
+        },
+        "leaves": leaves,
+        "payslips": payslips,
+        "assignments": assignments,
+        "activity": activity,
     }

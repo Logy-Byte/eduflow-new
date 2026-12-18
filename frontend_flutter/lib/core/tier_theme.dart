@@ -311,3 +311,53 @@ class TierPalette {
     }
   }
 }
+
+/// Shared subject color & attendance status/rate color helpers.
+class EduFlowColorHelper {
+  static const List<Color> subjectPalette = [
+    Color(0xFF6C52FF), // Indigo
+    Color(0xFF10B981), // Emerald
+    Color(0xFF0284C7), // Sky
+    Color(0xFFF59E0B), // Amber
+    Color(0xFFEC4899), // Rose
+    Color(0xFF8B5CF6), // Violet
+    Color(0xFF0D9488), // Teal
+    Color(0xFFEA580C), // Orange
+    Color(0xFF2563EB), // Blue
+    Color(0xFF9333EA), // Purple
+  ];
+
+  static Color subjectColor(dynamic subjectIdOrName, {bool isLeisure = false}) {
+    if (isLeisure) return const Color(0xFF64748B);
+    final raw = (subjectIdOrName ?? 'subject').toString();
+    final numId = int.tryParse(raw);
+    final idx = numId != null
+        ? numId.abs() % subjectPalette.length
+        : raw.codeUnits.fold<int>(0, (a, b) => a + b) % subjectPalette.length;
+    return subjectPalette[idx];
+  }
+
+  static Color attendanceStatusColor(String status) {
+    switch (status.toLowerCase().trim()) {
+      case 'present':
+        return const Color(0xFF10B981);
+      case 'absent':
+        return const Color(0xFFEF4444);
+      case 'late':
+      case 'half_day':
+        return const Color(0xFFF59E0B);
+      case 'excused':
+      case 'leave':
+      case 'on_duty':
+        return const Color(0xFF0284C7);
+      default:
+        return const Color(0xFF64748B);
+    }
+  }
+
+  static Color attendanceRateColor(double percent) {
+    if (percent >= 85.0) return const Color(0xFF10B981);
+    if (percent >= 70.0) return const Color(0xFFF59E0B);
+    return const Color(0xFFEF4444);
+  }
+}

@@ -10,6 +10,7 @@ import '../widgets/crud_dialogs.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/room_forms.dart';
+import 'class_detail_screen.dart';
 
 class ClassesScreen extends StatefulWidget {
   const ClassesScreen({super.key});
@@ -376,9 +377,24 @@ class _ClassesScreenState extends State<ClassesScreen> {
                       c,
                       institutionType: institutionType,
                     );
+                    final cid = HierarchyAdapter.asInt(c['id']);
                     return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: cid == null
+                            ? null
+                            : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ClassDetailScreen(
+                                      classId: cid,
+                                      title:
+                                          '${c['name'] ?? ''} - ${c['section'] ?? ''}',
+                                    ),
+                                  ),
+                                ).then((_) => _loadData()),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -530,6 +546,7 @@ class _ClassesScreenState extends State<ClassesScreen> {
                           ],
                         ),
                       ),
+                    ),
                     );
                   },
                 ),

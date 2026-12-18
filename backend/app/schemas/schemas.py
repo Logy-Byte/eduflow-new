@@ -205,7 +205,7 @@ class StudentCreate(BaseModel):
     full_name: str
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-    class_id: int
+    class_id: Optional[int] = None
     shift_id: Optional[int] = None
     roll_number: Optional[str] = None
     admission_number: Optional[str] = None
@@ -217,6 +217,13 @@ class StudentCreate(BaseModel):
     parent_phone: Optional[str] = None
     parent_email: Optional[EmailStr] = None
     address: Optional[str] = None
+
+
+class StudentEnroll(BaseModel):
+    class_id: int
+    shift_id: Optional[int] = None
+    roll_number: Optional[str] = None
+    admission_number: Optional[str] = None
 
 
 class StudentUpdate(BaseModel):
@@ -333,7 +340,7 @@ class SubjectOut(BaseModel):
 
 class TimetableSlotCreate(BaseModel):
     class_id: int
-    subject_id: int
+    subject_id: Optional[int] = None
     shift_id: Optional[int] = None
     teacher_id: Optional[int] = None
     room_id: Optional[int] = None
@@ -341,23 +348,26 @@ class TimetableSlotCreate(BaseModel):
     period_number: int  # 1 to 8
     start_time: str  # "09:00"
     end_time: str  # "09:45"
+    slot_type: str = "regular"  # regular, leisure
 
 
 class TimetableSlotOut(BaseModel):
     id: int
     class_id: int
-    subject_id: int
+    class_name: Optional[str] = None
+    subject_id: Optional[int] = None
     subject_name: Optional[str] = None
     shift_id: Optional[int] = None
     shift_name: Optional[str] = None
-    teacher_id: Optional[int]
+    teacher_id: Optional[int] = None
     teacher_name: Optional[str] = None
-    room_id: Optional[int]
+    room_id: Optional[int] = None
     room_number: Optional[str] = None
     day_of_week: int
     period_number: int
     start_time: str
     end_time: str
+    slot_type: str = "regular"
 
     class Config:
         from_attributes = True
