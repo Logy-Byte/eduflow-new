@@ -191,6 +191,10 @@ class SchoolClass(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     shift = relationship("Shift")
+    campus = relationship("Campus", foreign_keys=[campus_id])
+    academic_year = relationship("AcademicYear", foreign_keys=[academic_year_id])
+    room = relationship("ClassRoom", foreign_keys=[room_id])
+    class_teacher = relationship("User", foreign_keys=[class_teacher_id])
 
 
 class User(Base):
