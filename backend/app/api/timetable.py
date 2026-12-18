@@ -1,5 +1,6 @@
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -410,3 +411,116 @@ async def get_faculty_workload(
     # Sort by highest workload utilization
     workload_report.sort(key=lambda x: x["utilization_pct"], reverse=True)
     return workload_report
+
+
+class TimetableCopyDayRequest(BaseModel):
+    class_id: int
+    source_day: int = Field(..., ge=0, le=6)
+    target_days: List[int] = Field(..., min_length=1)
+    replace_existing: bool = True
+
+
+@router.post("/copy-day")
+async def copy_day_timetable(
+    body: TimetableCopyDayRequest,
+    user: User = Depends(require_permission("timetable.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Repeat one day's timetable for a class across multiple target days, skipping conflicting teachers/rooms."""
+    org_id = user.organization_id
+    cls_obj = (
+        await db.execute(select(SchoolClass).where(SchoolClass.id == body.class_id, SchoolClass.organization_id == org_id))
+    ).scalar_one_or_none()
+    if not cls_obj:
+        raise HTTPException(status_code=404, detail="Class not found")
+
+    src_slots = (
+        await db.execute(
+            select(TimetableSlot)
+            .where(
+                TimetableSlot.organization_id == org_id,
+                TimetableSlot.class_id == body.class_id,
+                TimetableSlot.day_of_week == body.source_day,
+            )
+            .order_by(TimetableSlot.period_number)
+        )
+    ).scalars().all()
+    if not src_slots:
+        raise HTTPException(status_code=400, detail="Source day has no timetable slots to copy")
+
+    targets = sorted({d for d in body.target_days if 0 <= d <= 6 and d != body.source_day})
+    if not targets:
+        raise HTTPException(status_code=400, detail="Select at least one valid target day different from source day")
+
+    copied_count = 0
+    skipped = []
+    day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    for t_day in targets:
+        if body.replace_existing:
+            existing_target = (
+                await db.execute(
+                    select(TimetableSlot).where(
+                        TimetableSlot.organization_id == org_id,
+                        TimetableSlot.class_id == body.class_id,
+                        TimetableSlot.day_of_week == t_day,
+                    )
+                )
+            ).scalars().all()
+            for old in existing_target:
+                await db.delete(old)
+            await db.flush()
+
+        day_slots = (
+            await db.execute(
+                select(TimetableSlot).where(
+                    TimetableSlot.organization_id == org_id,
+                    TimetableSlot.day_of_week == t_day,
+                )
+            )
+        ).scalars().all()
+
+        for src in src_slots:
+            resolved_shift = src.shift_id or cls_obj.shift_id
+            conflict = None
+            for es in day_slots:
+                same_period = es.period_number == src.period_number and (
+                    resolved_shift is None or es.shift_id is None or es.shift_id == resolved_shift
+                )
+                if same_period or times_overlap(src.start_time, src.end_time, es.start_time, es.end_time):
+                    if src.teacher_id and es.teacher_id == src.teacher_id:
+                        conflict = f"{day_names[t_day]} P{src.period_number}: teacher already busy"
+                        break
+                    if src.room_id and es.room_id == src.room_id:
+                        conflict = f"{day_names[t_day]} P{src.period_number}: room already occupied"
+                        break
+                    if es.class_id == body.class_id:
+                        conflict = f"{day_names[t_day]} P{src.period_number}: slot already exists"
+                        break
+            if conflict:
+                skipped.append(conflict)
+                continue
+
+            new_slot = TimetableSlot(
+                organization_id=org_id,
+                class_id=body.class_id,
+                subject_id=src.subject_id,
+                shift_id=resolved_shift,
+                teacher_id=src.teacher_id,
+                room_id=src.room_id,
+                day_of_week=t_day,
+                period_number=src.period_number,
+                start_time=src.start_time,
+                end_time=src.end_time,
+                slot_type=src.slot_type or "regular",
+            )
+            db.add(new_slot)
+            day_slots.append(new_slot)
+            copied_count += 1
+
+    await db.commit()
+    return {
+        "copied_count": copied_count,
+        "target_days": targets,
+        "skipped": skipped,
+    }

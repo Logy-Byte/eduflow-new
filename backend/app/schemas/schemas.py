@@ -216,6 +216,7 @@ class StudentCreate(BaseModel):
     parent_name: Optional[str] = None
     parent_phone: Optional[str] = None
     parent_email: Optional[EmailStr] = None
+    parent_password: Optional[str] = Field(default=None, min_length=6, max_length=128)
     address: Optional[str] = None
 
 
@@ -235,6 +236,7 @@ class StudentUpdate(BaseModel):
     parent_name: Optional[str] = None
     parent_phone: Optional[str] = None
     parent_email: Optional[EmailStr] = None
+    parent_password: Optional[str] = Field(default=None, min_length=6, max_length=128)
     status: Optional[str] = None
 
 
@@ -255,6 +257,8 @@ class StudentOut(BaseModel):
     phone: Optional[str]
     parent_name: Optional[str]
     parent_phone: Optional[str]
+    parent_email: Optional[str] = None
+    parent_user_id: Optional[int] = None
     status: str
 
     class Config:

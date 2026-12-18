@@ -1,7 +1,7 @@
 from datetime import date
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -30,6 +30,55 @@ async def _check_class_and_shift(db: AsyncSession, org_id: int, class_id: Option
         found = await db.execute(select(Shift.id).where(Shift.id == shift_id, Shift.organization_id == org_id))
         if found.scalar_one_or_none() is None:
             raise HTTPException(status_code=400, detail="Shift not found")
+
+
+async def _resolve_or_create_parent_user(
+    db: AsyncSession,
+    *,
+    org_id: int,
+    campus_id: Optional[int],
+    parent_email: Optional[str],
+    parent_name: Optional[str],
+    parent_phone: Optional[str],
+    parent_password: Optional[str],
+    fallback_password: Optional[str] = None,
+) -> Optional[int]:
+    """Find or create a parent User in the same institution so parents can log in and see all their children."""
+    clean_email = (parent_email or "").strip().lower()
+    if not clean_email:
+        return None
+    existing = (
+        await db.execute(
+            select(User).where(User.organization_id == org_id, func.lower(User.email) == clean_email)
+        )
+    ).scalar_one_or_none()
+    if existing:
+        return existing.id
+
+    parent_role = (
+        await db.execute(select(Role).where(Role.organization_id == org_id, Role.key == "parent"))
+    ).scalar_one_or_none()
+    if not parent_role:
+        return None
+
+    raw_pass = (parent_password or fallback_password or "").strip()
+    if len(raw_pass) < 6:
+        raw_pass = "Welcome@123"
+
+    parent_user = User(
+        organization_id=org_id,
+        campus_id=campus_id,
+        role_id=parent_role.id,
+        email=clean_email,
+        hashed_password=get_password_hash(raw_pass),
+        full_name=(parent_name or "Parent / Guardian").strip(),
+        phone=parent_phone,
+        user_type="parent",
+        is_active=True,
+    )
+    db.add(parent_user)
+    await db.flush()
+    return parent_user.id
 
 
 @router.get("", response_model=List[StudentOut])
@@ -86,6 +135,8 @@ async def list_students(
             "phone": p.emergency_contact,
             "parent_name": p.parent_name,
             "parent_phone": p.parent_phone,
+            "parent_email": p.parent_email,
+            "parent_user_id": p.parent_user_id,
             "status": p.status,
         })
     return output
@@ -136,6 +187,18 @@ async def admit_student(
     db.add(new_user)
     await db.flush()
 
+    # Create or link Parent User (supports multiple children per parent login)
+    parent_user_id = await _resolve_or_create_parent_user(
+        db,
+        org_id=user.organization_id,
+        campus_id=user.campus_id,
+        parent_email=data.parent_email,
+        parent_name=data.parent_name,
+        parent_phone=data.parent_phone,
+        parent_password=data.parent_password,
+        fallback_password=data.password,
+    )
+
     # Create Student Profile
     profile = StudentProfile(
         user_id=new_user.id,
@@ -149,6 +212,7 @@ async def admit_student(
         gender=data.gender or "other",
         blood_group=data.blood_group,
         emergency_contact=data.phone,
+        parent_user_id=parent_user_id,
         parent_name=data.parent_name,
         parent_phone=data.parent_phone,
         parent_email=data.parent_email,
@@ -227,6 +291,17 @@ async def update_student(
         profile.parent_phone = data.parent_phone
     if data.parent_email is not None:
         profile.parent_email = data.parent_email
+        linked_parent_id = await _resolve_or_create_parent_user(
+            db,
+            org_id=user.organization_id,
+            campus_id=user.campus_id,
+            parent_email=data.parent_email,
+            parent_name=data.parent_name or profile.parent_name,
+            parent_phone=data.parent_phone or profile.parent_phone,
+            parent_password=data.parent_password,
+        )
+        if linked_parent_id is not None:
+            profile.parent_user_id = linked_parent_id
     if data.status is not None:
         profile.status = data.status
 

@@ -10,6 +10,7 @@ import '../state/hierarchy_provider.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/tier_architecture_widgets.dart';
+import '../widgets/timetable_repeat_dialog.dart';
 import '../widgets/timetable_slot_form.dart';
 
 class TimetableScreen extends StatefulWidget {
@@ -281,6 +282,19 @@ class _TimetableScreenState extends State<TimetableScreen> {
                         selected: {_preferMatrixView},
                         onSelectionChanged: (v) =>
                             setState(() => _preferMatrixView = v.first),
+                      ),
+                    if (canManage && _selectedClassId != null)
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final ok = await showRepeatDayTimetableDialog(
+                            context,
+                            classId: _selectedClassId!,
+                            initialSourceDay: _selectedDay,
+                          );
+                          if (ok && mounted) await _loadSlots();
+                        },
+                        icon: const Icon(Icons.copy_all_rounded, size: 17),
+                        label: const Text('Repeat Day'),
                       ),
                     if (canManage)
                       OutlinedButton.icon(

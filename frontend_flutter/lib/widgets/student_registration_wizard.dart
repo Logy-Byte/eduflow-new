@@ -51,6 +51,9 @@ class _StudentRegistrationWizardState
   final _passCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _parentCtrl = TextEditingController();
+  final _parentPhoneCtrl = TextEditingController();
+  final _parentEmailCtrl = TextEditingController();
+  final _parentPassCtrl = TextEditingController();
   final _rollCtrl = TextEditingController();
   final _admCtrl = TextEditingController();
 
@@ -93,6 +96,9 @@ class _StudentRegistrationWizardState
       _passCtrl,
       _phoneCtrl,
       _parentCtrl,
+      _parentPhoneCtrl,
+      _parentEmailCtrl,
+      _parentPassCtrl,
       _rollCtrl,
       _admCtrl,
     ]) {
@@ -127,6 +133,12 @@ class _StudentRegistrationWizardState
         if (_phoneCtrl.text.trim().isNotEmpty) 'phone': _phoneCtrl.text.trim(),
         if (_parentCtrl.text.trim().isNotEmpty)
           'parent_name': _parentCtrl.text.trim(),
+        if (_parentPhoneCtrl.text.trim().isNotEmpty)
+          'parent_phone': _parentPhoneCtrl.text.trim(),
+        if (_parentEmailCtrl.text.trim().isNotEmpty)
+          'parent_email': _parentEmailCtrl.text.trim(),
+        if (_parentPassCtrl.text.trim().length >= 6)
+          'parent_password': _parentPassCtrl.text.trim(),
       });
       if (!mounted) return;
       final createdMap = created is Map
@@ -323,6 +335,45 @@ class _StudentRegistrationWizardState
                 labelText: 'Parent / Guardian Name',
                 hintText: 'Parent or Guardian Full Name',
                 prefixIcon: Icon(Icons.family_restroom_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _parentEmailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Parent Email (for Parent Login)',
+                      hintText: 'parent@example.com',
+                      prefixIcon: Icon(Icons.alternate_email_rounded, size: 20),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _parentPhoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Parent Phone (SMS/WhatsApp)',
+                      hintText: '+91 98765 43210',
+                      prefixIcon: Icon(Icons.phone_outlined, size: 20),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _parentPassCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Parent Portal Password (optional)',
+                helperText:
+                    'Used only if creating a new parent login (existing parent emails link automatically)',
+                prefixIcon: Icon(Icons.lock_person_outlined, size: 20),
               ),
             ),
           ] else ...[

@@ -1,7 +1,7 @@
 """Staff & Support Staff Attendance + Non-Teaching Support Staff Onboarding API."""
 from datetime import date, datetime, timezone
 from typing import List, Literal, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_any_permission, require_any_permission, require_permission
 from app.core.db import get_db
+from app.core.notifications.comms_service import comms_service
 from app.core.security import get_password_hash
 from app.models import Role, StaffAttendance, User
 
@@ -308,6 +309,9 @@ async def staff_check_out(
 @router.post("/batch")
 async def batch_mark_staff_attendance(
     body: StaffAttendanceBatchRequest,
+    background_tasks: BackgroundTasks,
+    notify_absent: bool = True,
+    notify_channels: str = "email,sms,whatsapp,call",
     user: User = Depends(require_permission("attendance.manage")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -360,6 +364,34 @@ async def batch_mark_staff_attendance(
                 )
             )
     await db.commit()
+    if notify_absent:
+        school_name = user.organization.name if user.organization else "EduFlow"
+        channels = {c.strip().lower() for c in (notify_channels or "email,sms,whatsapp,call").split(",") if c.strip()}
+        for item in body.items:
+            if item.status == "absent":
+                target_u = users_by_id.get(item.user_id)
+                if not target_u:
+                    continue
+                alert_text = f"Staff Absence Alert from {school_name}: {target_u.full_name} was marked absent on {target_date}."
+                if target_u.phone:
+                    for ch in ("sms", "whatsapp", "call"):
+                        if ch in channels:
+                            background_tasks.add_task(
+                                comms_service.send_hub_message,
+                                channel=ch,
+                                to_phone=target_u.phone,
+                                category="attendance",
+                                recipient_name=target_u.full_name,
+                                text=alert_text,
+                            )
+                if target_u.email and "email" in channels:
+                    background_tasks.add_task(
+                        comms_service.send_categorized_email,
+                        category="attendance",
+                        to_email=target_u.email,
+                        recipient_name=target_u.full_name,
+                        context={"student_name": target_u.full_name, "date": str(target_date), "school_name": school_name},
+                    )
     return {"status": "success", "date": str(target_date), "marked_count": len(body.items)}
 
 

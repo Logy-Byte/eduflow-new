@@ -6,7 +6,10 @@ import '../core/hierarchy_adapter.dart';
 import '../core/tier_theme.dart';
 import '../state/auth_provider.dart';
 import '../widgets/api_error_notice.dart';
+import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/timetable_repeat_dialog.dart';
+import '../widgets/timetable_slot_form.dart';
 import 'student_detail_screen.dart';
 
 class ClassDetailScreen extends StatefulWidget {
@@ -72,6 +75,59 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
         _loading = false;
       });
     }
+  }
+
+  Future<void> _addClassTimetableSlot({int day = 0}) async {
+    final info = (_data?['class_info'] as Map?)?.cast<String, dynamic>() ?? {};
+    final shiftId = HierarchyAdapter.asInt(info['shift_id']);
+    try {
+      final subjects = await ApiService().get('/subjects');
+      final teachers = await ApiService().get('/teachers');
+      if (!mounted) return;
+      final forClass = (subjects is List ? subjects : [])
+          .where((s) => s['class_id'] == null || s['class_id'] == widget.classId)
+          .toList();
+      final data = await showTimetableSlotForm(
+        context,
+        subjects: forClass,
+        teachers: teachers is List ? teachers : [],
+        dayOfWeek: day,
+        classId: widget.classId,
+        shiftId: shiftId,
+      );
+      if (data == null) return;
+      await ApiService().post('/timetable', {
+        ...data,
+        'class_id': widget.classId,
+        'day_of_week': day,
+        if (shiftId != null) 'shift_id': shiftId,
+      });
+      if (!mounted) return;
+      EduFlowToast.showSuccess(context, 'Period added to class timetable.');
+      _load();
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    }
+  }
+
+  Future<void> _removeClassTimetableSlot(Map slot) async {
+    try {
+      await ApiService().delete('/timetable/${slot['id']}');
+      if (!mounted) return;
+      EduFlowToast.showSuccess(context, 'Period removed.');
+      _load();
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    }
+  }
+
+  Future<void> _repeatDayTimetable() async {
+    final ok = await showRepeatDayTimetableDialog(
+      context,
+      classId: widget.classId,
+      initialSourceDay: 0,
+    );
+    if (ok && mounted) _load();
   }
 
   @override
@@ -272,8 +328,9 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
       itemBuilder: (_, i) {
         final s = Map<String, dynamic>.from(students[i] as Map);
         final sid = HierarchyAdapter.asInt(s['id']);
+        final canOpen = s['can_open_detail'] != false;
         return EduFlowCard(
-          onTap: sid == null
+          onTap: (!canOpen || sid == null)
               ? null
               : () => Navigator.push(
                     context,
@@ -302,12 +359,14 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                     Text('${s['full_name'] ?? ''}',
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                     Text(
-                      'Roll: ${s['roll_number'] ?? '—'} · Adm: ${s['admission_number'] ?? '—'}',
+                      canOpen
+                          ? 'Roll: ${s['roll_number'] ?? '—'} · Adm: ${s['admission_number'] ?? '—'}'
+                          : 'Roll: ${s['roll_number'] ?? '—'}${s['shift_name'] != null ? ' · ${s['shift_name']}' : ''}',
                       style: TextStyle(
                           fontSize: 12,
                           color: TierPalette.textSecondary(isDark)),
                     ),
-                    if ((s['parent_name'] ?? '').toString().isNotEmpty)
+                    if (canOpen && (s['parent_name'] ?? '').toString().isNotEmpty)
                       Text(
                         'Parent: ${s['parent_name']} (${s['parent_phone'] ?? s['phone'] ?? '—'})',
                         style: TextStyle(
@@ -398,44 +457,171 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
             );
           }),
         const SizedBox(height: 16),
-        const Text('Timetable Slots',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-        const SizedBox(height: 8),
-        if (timetable.isEmpty)
-          const EduFlowCard(child: Text('No timetable slots scheduled yet.'))
-        else
-          ...timetable.map((item) {
-            final sl = item as Map;
-            final dayIdx = HierarchyAdapter.asInt(sl['day_of_week']) ?? 0;
-            final day = (dayIdx >= 0 && dayIdx < _dayNames.length)
-                ? _dayNames[dayIdx]
-                : 'Day $dayIdx';
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: EduFlowCard(
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 90,
-                      child: Text(
-                        '$day P${sl['period_number'] ?? ''}',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                          '${sl['subject_name'] ?? 'Subject'} (${sl['teacher_name'] ?? 'TBA'})'),
-                    ),
-                    Text('${sl['start_time'] ?? ''}-${sl['end_time'] ?? ''}',
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: TierPalette.textSecondary(isDark))),
-                  ],
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text('Class Timetable (Table View)',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            if (context.read<AuthProvider>().hasPermission('timetable.manage'))
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _repeatDayTimetable,
+                    icon: const Icon(Icons.copy_all_rounded, size: 16),
+                    label: const Text('Repeat Day'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => _addClassTimetableSlot(day: 0),
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text('Add Period'),
+                  ),
+                ],
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        _buildTimetableTable(timetable, isDark),
+      ],
+    );
+  }
+
+  Widget _buildTimetableTable(List<dynamic> timetable, bool isDark) {
+    final canManage =
+        context.read<AuthProvider>().hasPermission('timetable.manage');
+    final Map<String, Map<String, dynamic>> cellMap = {};
+    int maxPeriod = 6;
+    for (final raw in timetable) {
+      if (raw is! Map) continue;
+      final d = HierarchyAdapter.asInt(raw['day_of_week']) ?? 0;
+      final p = HierarchyAdapter.asInt(raw['period_number']) ?? 1;
+      if (p > maxPeriod && p <= 8) maxPeriod = p;
+      cellMap['$d:$p'] = Map<String, dynamic>.from(raw);
+    }
+
+    return EduFlowCard(
+      padding: const EdgeInsets.all(10),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Table(
+          defaultColumnWidth: const FixedColumnWidth(132),
+          border: TableBorder.all(
+            color: TierPalette.hairlineBorder(isDark),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          children: [
+            TableRow(
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : const Color(0xFFF8FAFC),
+              ),
+              children: [
+                const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: Text('Period',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                ...List.generate(
+                  6,
+                  (d) => Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Text(_dayNames[d],
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ],
+            ),
+            for (int p = 1; p <= maxPeriod; p++)
+              TableRow(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Text('P$p',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                  for (int d = 0; d < 6; d++)
+                    _buildTableCell(cellMap['$d:$p'], d, canManage, isDark),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTableCell(
+      Map<String, dynamic>? slot, int day, bool canManage, bool isDark) {
+    if (slot == null) {
+      return SizedBox(
+        height: 74,
+        child: Center(
+          child: canManage
+              ? IconButton(
+                  tooltip: 'Add period on ${_dayNames[day]}',
+                  icon: Icon(Icons.add_circle_outline_rounded,
+                      size: 18, color: TierPalette.textSecondary(isDark)),
+                  onPressed: () => _addClassTimetableSlot(day: day),
+                )
+              : Text('—',
+                  style: TextStyle(color: TierPalette.textSecondary(isDark))),
+        ),
+      );
+    }
+    final isLeisure = (slot['slot_type'] ?? 'regular') == 'leisure';
+    final subColor = EduFlowColorHelper.subjectColor(
+      slot['subject_id'] ?? slot['subject_name'],
+      isLeisure: isLeisure,
+    );
+    return Container(
+      height: 74,
+      padding: const EdgeInsets.all(6),
+      color: subColor.withValues(alpha: isDark ? 0.16 : 0.08),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isLeisure
+                      ? 'Leisure / Free'
+                      : '${slot['subject_name'] ?? 'Subject'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11.5,
+                      color: subColor),
                 ),
               ),
-            );
-          }),
-      ],
+              if (canManage)
+                GestureDetector(
+                  onTap: () => _removeClassTimetableSlot(slot),
+                  child: const Icon(Icons.close_rounded,
+                      size: 13, color: Colors.redAccent),
+                ),
+            ],
+          ),
+          Text(
+            isLeisure
+                ? 'Free Period'
+                : '${slot['teacher_name'] ?? 'Faculty'}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: subColor),
+          ),
+          Text(
+            '${slot['start_time'] ?? ''}-${slot['end_time'] ?? ''}',
+            style: TextStyle(
+                fontSize: 9.5, color: TierPalette.textSecondary(isDark)),
+          ),
+        ],
+      ),
     );
   }
 

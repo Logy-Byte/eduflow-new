@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, has_any_permission, require_permission
 from app.core.db import get_db
 from app.models import (
     AcademicYear, Assignment, Campus, ClassRoom, Exam, ExamSchedule, FeeInvoice, FeeStructure,
@@ -256,6 +256,16 @@ async def class_overview(
     if c is None:
         raise HTTPException(status_code=404, detail="Class not found")
 
+    is_staff_viewer = has_any_permission(
+        user,
+        "students.view",
+        "students.manage",
+        "teachers.view",
+        "teachers.manage",
+        "classes.manage",
+        "attendance.mark",
+    ) or (user.user_type or "").lower() not in ("student", "parent")
+
     # Students
     stud_res = await db.execute(
         select(StudentProfile)
@@ -270,19 +280,34 @@ async def class_overview(
         student_ids.append(s.id)
         sname = s.user.full_name if s.user else f"Student #{s.id}"
         student_name_map[s.id] = sname
-        students.append({
-            "id": s.id,
-            "user_id": s.user_id,
-            "full_name": sname,
-            "email": s.user.email if s.user else None,
-            "roll_number": s.roll_number,
-            "admission_number": s.admission_number,
-            "phone": s.emergency_contact,
-            "parent_name": s.parent_name,
-            "parent_phone": s.parent_phone,
-            "status": s.status,
-            "shift_name": s.shift.name if s.shift else None,
-        })
+        is_self = s.user_id == user.id or s.parent_user_id == user.id
+        if is_staff_viewer or is_self:
+            students.append({
+                "id": s.id,
+                "user_id": s.user_id,
+                "full_name": sname,
+                "email": s.user.email if s.user else None,
+                "roll_number": s.roll_number,
+                "admission_number": s.admission_number,
+                "phone": s.emergency_contact,
+                "parent_name": s.parent_name,
+                "parent_phone": s.parent_phone,
+                "status": s.status,
+                "shift_name": s.shift.name if s.shift else None,
+                "is_self": is_self,
+                "can_open_detail": True,
+            })
+        else:
+            # Student/parent peer view: name, roll number, shift, status only (no private details)
+            students.append({
+                "id": s.id,
+                "full_name": sname,
+                "roll_number": s.roll_number,
+                "status": s.status,
+                "shift_name": s.shift.name if s.shift else None,
+                "is_self": False,
+                "can_open_detail": False,
+            })
 
     # Subjects
     subj_res = await db.execute(
@@ -339,11 +364,16 @@ async def class_overview(
     for slot in tt_res.scalars().all():
         timetable.append({
             "id": slot.id,
+            "class_id": slot.class_id,
+            "shift_id": slot.shift_id,
+            "subject_id": slot.subject_id,
+            "teacher_id": slot.teacher_id,
+            "slot_type": slot.slot_type or "regular",
             "day_of_week": slot.day_of_week,
             "period_number": slot.period_number,
             "start_time": slot.start_time,
             "end_time": slot.end_time,
-            "subject_name": slot.subject.name if slot.subject else None,
+            "subject_name": slot.subject.name if slot.subject else ("Leisure / Free Period" if (slot.slot_type or "regular") == "leisure" else None),
             "teacher_name": slot.teacher.full_name if slot.teacher else None,
             "room_number": slot.room.room_number if slot.room else None,
         })
@@ -504,6 +534,7 @@ async def class_overview(
             "name": c.name,
             "section": c.section,
             "capacity": c.capacity,
+            "shift_id": c.shift_id,
             "shift_name": c.shift.name if c.shift else None,
             "campus_name": c.campus.name if c.campus else None,
             "academic_year": c.academic_year.name if c.academic_year else None,

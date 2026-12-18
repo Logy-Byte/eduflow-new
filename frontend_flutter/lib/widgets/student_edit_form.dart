@@ -30,6 +30,7 @@ class _StudentEditFormState extends State<_StudentEditForm> {
   late final TextEditingController _phone;
   late final TextEditingController _parent;
   late final TextEditingController _parentPhone;
+  late final TextEditingController _parentEmail;
   int? _classId;
 
   String _s(String k) => (widget.student[k] ?? '').toString();
@@ -42,13 +43,14 @@ class _StudentEditFormState extends State<_StudentEditForm> {
     _phone = TextEditingController(text: _s('phone'));
     _parent = TextEditingController(text: _s('parent_name'));
     _parentPhone = TextEditingController(text: _s('parent_phone'));
+    _parentEmail = TextEditingController(text: _s('parent_email'));
     final id = widget.student['class_id'];
     _classId = widget.classes.any((c) => c['id'] == id) ? id as int? : null;
   }
 
   @override
   void dispose() {
-    for (final c in [_name, _roll, _phone, _parent, _parentPhone]) {
+    for (final c in [_name, _roll, _phone, _parent, _parentPhone, _parentEmail]) {
       c.dispose();
     }
     super.dispose();
@@ -127,6 +129,15 @@ class _StudentEditFormState extends State<_StudentEditForm> {
                 prefixIcon: Icon(Icons.phone_outlined, size: 20),
               ),
             ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _parentEmail,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Parent email (links parent login)',
+                prefixIcon: Icon(Icons.alternate_email_rounded, size: 20),
+              ),
+            ),
           ],
         ),
       ),
@@ -146,6 +157,8 @@ class _StudentEditFormState extends State<_StudentEditForm> {
               'phone': _phone.text.trim(),
               'parent_name': _parent.text.trim(),
               'parent_phone': _parentPhone.text.trim(),
+              if (_parentEmail.text.trim().isNotEmpty)
+                'parent_email': _parentEmail.text.trim(),
             });
           },
           child: const Text('Save'),

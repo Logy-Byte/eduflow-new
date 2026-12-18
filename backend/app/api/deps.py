@@ -181,14 +181,19 @@ def require_any_permission(*permissions: str):
 async def own_student_ids(db: AsyncSession, user: User) -> set:
     """Student profile ids this login may see as its own.
 
-    A student sees their own profile. A parent sees a child only when the profile
-    explicitly points at that parent login (parent_user_id); nothing is inferred
-    from names, emails or phone numbers.
+    A student sees their own profile. A parent sees all children linked via
+    parent_user_id or matching parent_email when signed in as a parent.
     """
+    from sqlalchemy import func
+
+    cond = (StudentProfile.user_id == user.id) | (StudentProfile.parent_user_id == user.id)
+    if (user.user_type or "").lower() == "parent" and (user.email or "").strip():
+        cond = cond | (func.lower(StudentProfile.parent_email) == user.email.strip().lower())
+
     res = await db.execute(
         select(StudentProfile.id).where(
             StudentProfile.organization_id == user.organization_id,
-            (StudentProfile.user_id == user.id) | (StudentProfile.parent_user_id == user.id),
+            cond,
         )
     )
     return set(res.scalars().all())

@@ -71,6 +71,7 @@ async def batch_mark_attendance(
     data: BatchAttendanceRequest,
     background_tasks: BackgroundTasks,
     notify_absent: bool = False,
+    notify_channels: str = "email,sms,whatsapp,call",
     user: User = Depends(require_permission("attendance.mark")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -121,28 +122,34 @@ async def batch_mark_attendance(
 
     if notify_absent:
         school_name = user.organization.name if user.organization else "EduFlow"
+        channels = {c.strip().lower() for c in (notify_channels or "email,sms,whatsapp,call").split(",") if c.strip()}
         for item in data.attendances:
             if item.status == "absent":
                 sp = students_map.get(item.student_id)
                 if not sp:
                     continue
                 student_name = sp.user.full_name if sp.user else "Student"
-                if sp.parent_phone:
-                    background_tasks.add_task(
-                        comms_service.send_hub_message,
-                        channel="sms",
-                        to_phone=sp.parent_phone,
-                        category="attendance",
-                        recipient_name=sp.parent_name,
-                        text=f"Absence Alert from {school_name}: {student_name} was marked absent on {data.date}.",
-                    )
+                recipient_name = sp.parent_name or student_name
+                alert_text = f"Absence Alert from {school_name}: {student_name} was marked absent on {data.date}."
+                target_phone = sp.parent_phone or sp.emergency_contact or (sp.user.phone if sp.user else None)
+                if target_phone:
+                    for ch in ("sms", "whatsapp", "call"):
+                        if ch in channels:
+                            background_tasks.add_task(
+                                comms_service.send_hub_message,
+                                channel=ch,
+                                to_phone=target_phone,
+                                category="attendance",
+                                recipient_name=recipient_name,
+                                text=alert_text,
+                            )
                 target_email = sp.parent_email or (sp.user.email if sp.user else None)
-                if target_email:
+                if target_email and "email" in channels:
                     background_tasks.add_task(
                         comms_service.send_categorized_email,
                         category="attendance",
                         to_email=target_email,
-                        recipient_name=sp.parent_name or student_name,
+                        recipient_name=recipient_name,
                         context={"student_name": student_name, "date": str(data.date), "school_name": school_name},
                     )
 
