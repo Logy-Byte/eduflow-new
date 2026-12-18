@@ -30,6 +30,14 @@ from app.models.models import (
     Notice,
     ChatMessage,
     ActivityLog,
+    SchoolInvite,
+    StaffSalaryStructure,
+    SalaryPayslip,
+    LeavePolicy,
+    LeaveRequest,
+    LeaveApprovalLog,
+    IssuedCertificate,
+    CommunicationLog,
 )
 
 __all__ = [
@@ -64,4 +72,12 @@ __all__ = [
     "Notice",
     "ChatMessage",
     "ActivityLog",
+    "SchoolInvite",
+    "StaffSalaryStructure",
+    "SalaryPayslip",
+    "LeavePolicy",
+    "LeaveRequest",
+    "LeaveApprovalLog",
+    "IssuedCertificate",
+    "CommunicationLog",
 ]

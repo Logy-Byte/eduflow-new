@@ -336,18 +336,24 @@ class StudentAttendance(Base):
 
 
 class StaffAttendance(Base):
-    """Faculty & Staff Attendance."""
+    """Faculty & Support Staff Attendance."""
     __tablename__ = "staff_attendances"
 
     id = Column(Integer, primary_key=True, index=True)
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     date = Column(Date, nullable=False, default=date.today)
+    staff_category = Column(String(30), default="teaching")  # teaching, support
+    shift_name = Column(String(80), nullable=True)
     check_in = Column(DateTime(timezone=True), nullable=True)
     check_out = Column(DateTime(timezone=True), nullable=True)
-    status = Column(String(20), default="present")  # present, absent, half_day, leave
+    status = Column(String(20), default="present")  # present, absent, half_day, late, leave, on_duty
     total_hours = Column(Float, default=0.0)
+    remarks = Column(String(255), nullable=True)
+    marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    user = relationship("User", foreign_keys=[user_id])
 
     __table_args__ = (
         UniqueConstraint("user_id", "date", name="uq_eduflow_staff_attendance_date"),
@@ -598,3 +604,177 @@ class SchoolInvite(Base):
     used_at = Column(DateTime(timezone=True), nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class StaffSalaryStructure(Base):
+    """Salary structure and payout bank details for teaching & support staff."""
+    __tablename__ = "staff_salary_structures"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    staff_category = Column(String(30), default="teaching")  # teaching, support
+    designation = Column(String(100), nullable=True)
+    basic_salary = Column(Float, default=0.0)
+    hra = Column(Float, default=0.0)
+    allowances = Column(JSON, default=dict)  # {"transport": 1500, "medical": 1000}
+    deductions = Column(JSON, default=dict)  # {"pf": 1800, "tds": 500}
+    hourly_rate = Column(Float, default=0.0)
+    bank_name = Column(String(100), nullable=True)
+    bank_account_last4 = Column(String(10), nullable=True)
+    ifsc_code = Column(String(20), nullable=True)
+    payment_mode = Column(String(30), default="bank_transfer")  # bank_transfer, upi, cash, cheque
+    is_active = Column(Boolean, default=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    user = relationship("User")
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "user_id", name="uq_eduflow_salary_org_user"),
+    )
+
+
+class SalaryPayslip(Base):
+    """Monthly generated payslip and disbursement record for teaching & support staff."""
+    __tablename__ = "salary_payslips"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    month = Column(String(7), nullable=False, index=True)  # "YYYY-MM"
+    staff_category = Column(String(30), default="teaching")
+    working_days = Column(Integer, default=26)
+    present_days = Column(Float, default=26.0)
+    paid_leave_days = Column(Float, default=0.0)
+    unpaid_leave_days = Column(Float, default=0.0)
+    basic_amount = Column(Float, default=0.0)
+    allowances_total = Column(Float, default=0.0)
+    gross_salary = Column(Float, default=0.0)
+    deductions_total = Column(Float, default=0.0)
+    leave_deduction = Column(Float, default=0.0)
+    net_salary = Column(Float, default=0.0)
+    breakdown = Column(JSON, default=dict)
+    status = Column(String(20), default="draft")  # draft, approved, paid
+    payment_reference = Column(String(120), nullable=True)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    remarks = Column(String(255), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    user = relationship("User", foreign_keys=[user_id])
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "user_id", "month", name="uq_eduflow_payslip_org_user_month"),
+    )
+
+
+class LeavePolicy(Base):
+    """Leave types, annual quotas, and approval workflow depth per institution."""
+    __tablename__ = "leave_policies"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(80), nullable=False)  # Casual Leave, Sick Leave, Medical Leave, Study Leave
+    code = Column(String(20), nullable=False)  # CL, SL, ML
+    applies_to = Column(String(20), default="all")  # staff, student, all
+    annual_quota = Column(Integer, default=12)
+    requires_approval_levels = Column(Integer, default=1)  # 1=single step, 2=two-step escalation
+    is_paid = Column(Boolean, default=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "code", name="uq_eduflow_leave_policy_org_code"),
+    )
+
+
+class LeaveRequest(Base):
+    """Leave requests & multi-step approval workflow for students, teachers, and support staff."""
+    __tablename__ = "leave_requests"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    applicant_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=True, index=True)
+    applicant_type = Column(String(30), default="teacher")  # student, teacher, support_staff
+    leave_type = Column(String(40), nullable=False)  # CL, SL, ML, etc.
+    start_date = Column(Date, nullable=False)
+    end_date = Column(Date, nullable=False)
+    total_days = Column(Float, default=1.0)
+    reason = Column(Text, nullable=False)
+    attachment_url = Column(String(500), nullable=True)
+    current_step = Column(Integer, default=1)
+    required_steps = Column(Integer, default=1)
+    status = Column(String(20), default="pending", index=True)  # pending, in_review, approved, rejected, cancelled
+    final_decision_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    final_decision_at = Column(DateTime(timezone=True), nullable=True)
+    decision_remarks = Column(String(300), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    applicant = relationship("User", foreign_keys=[applicant_user_id])
+    student = relationship("StudentProfile", foreign_keys=[student_id])
+    logs = relationship("LeaveApprovalLog", back_populates="leave_request", cascade="all, delete-orphan")
+
+
+class LeaveApprovalLog(Base):
+    """Step-by-step audit trail for student & staff leave approval workflows."""
+    __tablename__ = "leave_approval_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    leave_request_id = Column(Integer, ForeignKey("leave_requests.id"), nullable=False, index=True)
+    step_number = Column(Integer, default=1)
+    approver_role = Column(String(40), nullable=True)
+    approver_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    action = Column(String(30), nullable=False)  # submitted, forwarded, approved, rejected, cancelled
+    remarks = Column(String(300), nullable=True)
+    acted_at = Column(DateTime(timezone=True), default=utcnow)
+
+    leave_request = relationship("LeaveRequest", back_populates="logs")
+    approver = relationship("User", foreign_keys=[approver_id])
+
+
+class IssuedCertificate(Base):
+    """Official certificates issued to students or staff with QR/serial verification."""
+    __tablename__ = "issued_certificates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    recipient_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=True, index=True)
+    certificate_type = Column(String(50), nullable=False)  # bonafide, transfer_certificate, character, study, id_card, achievement, experience_letter, salary_certificate
+    certificate_number = Column(String(80), nullable=False, unique=True, index=True)
+    verification_code = Column(String(64), nullable=False, unique=True, index=True)
+    title = Column(String(200), nullable=False)
+    purpose = Column(String(300), nullable=True)
+    issued_date = Column(Date, default=date.today)
+    valid_until = Column(Date, nullable=True)
+    metadata_json = Column(JSON, default=dict)
+    status = Column(String(20), default="issued")  # issued, revoked
+    revoked_reason = Column(String(255), nullable=True)
+    issued_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    recipient = relationship("User", foreign_keys=[recipient_user_id])
+    student = relationship("StudentProfile", foreign_keys=[student_id])
+
+
+class CommunicationLog(Base):
+    """Auditable log for categorized Email, SMS, Voice Call, and WhatsApp dispatches."""
+    __tablename__ = "communication_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    channel = Column(String(20), nullable=False, index=True)  # email, sms, call, whatsapp
+    category = Column(String(40), nullable=False, index=True)  # fees, attendance, exams, leaves, certificates, payroll, events, general
+    recipient_name = Column(String(150), nullable=True)
+    recipient_target = Column(String(255), nullable=False)  # email address or E.164/local phone
+    subject_or_template = Column(String(200), nullable=True)
+    message_preview = Column(Text, nullable=True)
+    provider_message_id = Column(String(120), nullable=True)
+    status = Column(String(30), default="queued")  # queued, sent, simulated, failed, skipped
+    error_detail = Column(String(300), nullable=True)
+    sent_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+

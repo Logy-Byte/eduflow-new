@@ -5,6 +5,7 @@ import 'state/auth_provider.dart';
 import 'state/hierarchy_provider.dart';
 import 'widgets/app_shell.dart';
 import 'screens/welcome_screen.dart';
+import 'screens/login_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/students_screen.dart';
 import 'screens/teachers_screen.dart';
@@ -21,6 +22,7 @@ import 'screens/settings_screen.dart';
 import 'screens/staff_operations_screen.dart';
 import 'screens/student_services_screen.dart';
 import 'screens/platform_governance_screen.dart';
+import 'screens/communications_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -66,9 +68,28 @@ class AppStartupScreen extends StatefulWidget {
 
 class _AppStartupScreenState extends State<AppStartupScreen> {
   bool _showDashboard = false;
+  bool _wasAuthenticated = false;
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+
+    if (auth.isAuthenticated) {
+      _wasAuthenticated = true;
+      _showDashboard = true;
+      return const MainNavigationHub();
+    }
+
+    if (_wasAuthenticated) {
+      _wasAuthenticated = false;
+      _showDashboard = false;
+      return const LoginScreen(startAtForm: true);
+    }
+
+    if (AppConstants.isTenantScopedDomain) {
+      return const LoginScreen(startAtForm: true);
+    }
+
     if (_showDashboard) return const MainNavigationHub();
 
     return WelcomeScreen(
@@ -154,6 +175,8 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const StudentServicesScreen();
       case 15:
         return const PlatformGovernanceScreen();
+      case 16:
+        return const CommunicationsScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }

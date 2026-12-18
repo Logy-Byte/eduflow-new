@@ -125,6 +125,7 @@ class AuthProvider extends ChangeNotifier {
   Color _accent = AppConstants.primaryIndigo;
   String? _errorMessage;
   String? _sessionNotice;
+  Map<String, dynamic>? _tenantContext;
 
   AuthProvider() {
     ApiService().onSessionExpired = _onSessionExpired;
@@ -132,6 +133,13 @@ class AuthProvider extends ChangeNotifier {
 
   /// Shown on the sign-in screen after the server ended this session.
   String? get sessionNotice => _sessionNotice;
+  Map<String, dynamic>? get tenantContext => _tenantContext;
+  bool get isTenantScopedDomain => AppConstants.isTenantScopedDomain;
+  String? get detectedTenantHost =>
+      AppConstants.detectedCustomDomainFromHost ??
+      (AppConstants.detectedSubdomainFromHost != null
+          ? '${AppConstants.detectedSubdomainFromHost}.${AppConstants.baseDomain}'
+          : null);
 
   void _onSessionExpired() {
     if (_sessionNotice != null) return;
@@ -174,12 +182,27 @@ class AuthProvider extends ChangeNotifier {
     for (final c in AppConstants.accentChoices) {
       if (c.toARGB32() == savedAccent) _accent = c;
     }
-    _slug = prefs.getString('eduflow_slug') ?? '';
+    if (AppConstants.detectedCustomDomainFromHost != null) {
+      _slug = '';
+    } else if (AppConstants.detectedSubdomainFromHost != null) {
+      _slug = AppConstants.detectedSubdomainFromHost!;
+    } else {
+      _slug = prefs.getString('eduflow_slug') ?? '';
+    }
     final token = prefs.getString('eduflow_token');
+
+    if (AppConstants.isTenantScopedDomain) {
+      await loadTenantContext();
+    }
 
     if (token != null && token.isNotEmpty) {
       try {
         await ApiService().init();
+        if (AppConstants.detectedCustomDomainFromHost != null) {
+          ApiService().setSession(slug: '');
+        } else if (AppConstants.detectedSubdomainFromHost != null) {
+          ApiService().setSession(slug: AppConstants.detectedSubdomainFromHost);
+        }
         final res = await ApiService().get('/auth/me');
         if (res != null) {
           _user = UserProfile.fromJson(res);
@@ -199,14 +222,44 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> loadTenantContext() async {
+    try {
+      final res = await ApiService().get('/auth/tenant-context');
+      if (res is Map) {
+        _tenantContext = Map<String, dynamic>.from(res);
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<List<Map<String, dynamic>>> findSchools(String query) async {
+    final res = await ApiService().get(
+      '/auth/find-school',
+      queryParams: {'q': query.trim()},
+    );
+    if (res is Map && res['institutions'] is List) {
+      return (res['institutions'] as List)
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    return const [];
+  }
+
   Future<bool> login(String email, String password, [String? slug]) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      if (slug != null && slug.isNotEmpty) {
+      if (AppConstants.detectedCustomDomainFromHost != null) {
+        _slug = '';
+      } else if (AppConstants.detectedSubdomainFromHost != null) {
+        _slug = AppConstants.detectedSubdomainFromHost!;
+      } else if (slug != null && slug.isNotEmpty) {
         _slug = slug.trim().toLowerCase();
+      } else {
+        _slug = '';
       }
 
       ApiService().setSession(slug: _slug);
@@ -230,14 +283,19 @@ class AuthProvider extends ChangeNotifier {
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('eduflow_token', token);
-      await prefs.setString('eduflow_slug', _slug);
+      if (AppConstants.detectedCustomDomainFromHost == null && _org != null) {
+        _slug = _org!.slug;
+        await prefs.setString('eduflow_slug', _slug);
+      } else {
+        await prefs.remove('eduflow_slug');
+      }
       if (_activeCampusId != null) {
         await prefs.setString('eduflow_campus_id', _activeCampusId.toString());
       }
 
       ApiService().setSession(
         token: token,
-        slug: _slug,
+        slug: AppConstants.detectedCustomDomainFromHost != null ? '' : _slug,
         campusId: _activeCampusId?.toString(),
       );
 
@@ -341,10 +399,12 @@ class AuthProvider extends ChangeNotifier {
     _org = null;
     _campuses = [];
     _activeCampusId = null;
+    _slug = '';
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('eduflow_token');
     await prefs.remove('eduflow_campus_id');
+    await prefs.remove('eduflow_slug');
 
     ApiService().clearSession();
     notifyListeners();

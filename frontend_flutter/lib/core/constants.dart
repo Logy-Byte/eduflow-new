@@ -9,6 +9,68 @@ class AppConstants {
   static const String baseDomain = 'eduflow.logybyte.in';
   static const String productionApiUrl = 'https://api.eduflow.logybyte.in/api';
 
+  static const Set<String> reservedSubdomains = {
+    'www',
+    'api',
+    'app',
+    'admin',
+    'root',
+    'mail',
+    'smtp',
+    'ftp',
+    'cdn',
+    'static',
+    'assets',
+    'docs',
+    'status',
+    'support',
+    'eduflow',
+    'onboarding',
+  };
+
+  @visibleForTesting
+  static String? webHostOverride;
+
+  static String get currentWebHost {
+    final raw = webHostOverride ?? (kIsWeb ? Uri.base.host : '');
+    var host = raw.trim().toLowerCase().split(':').first;
+    while (host.endsWith('.')) {
+      host = host.substring(0, host.length - 1);
+    }
+    return host;
+  }
+
+  static String? get detectedSubdomainFromHost {
+    final host = currentWebHost;
+    if (host.isEmpty) return null;
+    final suffix = '.$baseDomain';
+    if (!host.endsWith(suffix)) return null;
+    final sub = host.substring(0, host.length - suffix.length);
+    if (sub.isEmpty || sub.contains('.') || reservedSubdomains.contains(sub)) {
+      return null;
+    }
+    return sub;
+  }
+
+  static String? get detectedCustomDomainFromHost {
+    final host = currentWebHost;
+    if (host.isEmpty ||
+        host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '::1' ||
+        host == baseDomain ||
+        host == 'www.$baseDomain' ||
+        host.endsWith('.$baseDomain') ||
+        RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(host)) {
+      return null;
+    }
+    return host;
+  }
+
+  /// True when the web app was opened directly from an institution's custom domain or subdomain.
+  static bool get isTenantScopedDomain =>
+      detectedCustomDomainFromHost != null || detectedSubdomainFromHost != null;
+
   static String get apiBaseUrl {
     const envUrl = String.fromEnvironment('API_BASE_URL');
     if (envUrl.isNotEmpty) return envUrl;

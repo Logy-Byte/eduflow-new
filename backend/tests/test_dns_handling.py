@@ -115,7 +115,16 @@ async def test_registration_and_settings_dns_flow(monkeypatch):
         assert verify_res.status_code == 200, verify_res.text
         assert verify_res.json()["dns_verified"] is True
 
-        # 7. Verified custom domain resolves tenant on /api/classes via X-Tenant-Host
+        # 7. Verified custom domain resolves tenant on /api/auth/tenant-context and /api/classes via X-Tenant-Host
+        ctx_res = await ac.get(
+            "/api/auth/tenant-context",
+            headers={"X-Tenant-Host": "portal.oakridge.edu"},
+        )
+        assert ctx_res.status_code == 200
+        assert ctx_res.json()["scoped"] is True
+        assert ctx_res.json()["mode"] == "custom_domain"
+        assert ctx_res.json()["slug"] == "oakridge"
+
         classes_res = await ac.get(
             "/api/classes",
             headers={"Authorization": f"Bearer {token}", "X-Tenant-Host": "portal.oakridge.edu"},

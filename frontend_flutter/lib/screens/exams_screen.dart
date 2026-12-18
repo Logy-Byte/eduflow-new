@@ -88,6 +88,77 @@ class _ExamsScreenState extends State<ExamsScreen> {
     }
   }
 
+  Future<void> _togglePublish(Map<String, dynamic> exam) async {
+    final next = !(exam['is_published'] == true);
+    try {
+      await ApiService()
+          .post('/exams/${exam['id']}/publish', null, {'published': next});
+      _toast(next ? 'Exam results published!' : 'Exam results unpublished.');
+      await _loadExams();
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
+  Future<void> _openResultsSheet(Map<String, dynamic> exam) async {
+    try {
+      final res = await ApiService().get('/exams/${exam['id']}/results');
+      final results =
+          (res is Map && res['results'] is List) ? res['results'] as List : const [];
+      if (!mounted) return;
+      await showEduFlowModal<void>(
+        context: context,
+        builder: (ctx) => EduFlowFormSheet(
+          title: '${exam['name']} · Results & Rank Sheet',
+          subtitle: res is Map && res['is_published'] == true
+              ? 'Published to Students & Parents'
+              : 'Draft Preview (Unpublished)',
+          icon: Icons.leaderboard_rounded,
+          body: results.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('No computed results available yet.'),
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: results.map((r) {
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(
+                        radius: 14,
+                        child: Text('#${r['rank'] ?? '-'}',
+                            style: const TextStyle(fontSize: 11)),
+                      ),
+                      title: Text('${r['student_name'] ?? 'Student'}',
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                          '${r['total_obtained']}/${r['total_max']} (${r['percentage']}%) · Grade ${r['overall_grade']}'),
+                      trailing: Text(
+                        '${r['result']}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: r['result'] == 'PASS'
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFFEF4444),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
   Future<void> _openReportCard(Map<String, dynamic> exam) async {
     try {
       final gradesRes = await ApiService().get('/exams/${exam['id']}/grades');
@@ -287,17 +358,26 @@ class _ExamsScreenState extends State<ExamsScreen> {
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (canSchedule)
+                                    if (canSchedule) ...[
                                       TextButton(
                                         onPressed: () => _openSchedule(ex),
                                         child: const Text('Schedule & marks'),
-                                      )
-                                    else
+                                      ),
+                                      TextButton(
+                                        onPressed: () => _openResultsSheet(ex),
+                                        child: const Text('Results'),
+                                      ),
+                                    ] else
                                       TextButton(
                                         onPressed: () => _openReportCard(ex),
                                         child: const Text('Report card'),
                                       ),
-                                    if (canManage)
+                                    if (canManage) ...[
+                                      TextButton(
+                                        onPressed: () => _togglePublish(ex),
+                                        child: Text(
+                                            published ? 'Unpublish' : 'Publish'),
+                                      ),
                                       PopupMenuButton<String>(
                                         onSelected: (v) => v == 'edit'
                                             ? _saveExam(existing: ex)
@@ -311,6 +391,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
                                               child: Text('Delete')),
                                         ],
                                       ),
+                                    ],
                                   ],
                                 ),
                               ),

@@ -6,6 +6,7 @@ import '../state/auth_provider.dart';
 import '../core/constants.dart';
 import '../core/friendly_error.dart';
 import '../widgets/api_error_notice.dart';
+import '../widgets/eduflow_form_sheet.dart';
 import '../widgets/eduflow_illustrations.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/eduflow_toast.dart';
@@ -27,11 +28,20 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   bool _isLoading = true;
   bool _isSaving = false;
   bool _showMarkingSheet = false;
+  bool _notifyAbsentParents = true;
+  List<dynamic> _studentLeaves = [];
   String? _error;
   bool _requiresSignIn = false;
 
   bool get _canMark =>
       context.read<AuthProvider>().hasPermission('attendance.mark');
+  bool get _canApplyStudentLeave =>
+      context.read<AuthProvider>().hasPermission('leaves.apply');
+  bool get _canApproveStudentLeave {
+    final auth = context.read<AuthProvider>();
+    return auth.hasPermission('leaves.approve_student') ||
+        auth.hasPermission('leaves.manage');
+  }
 
   @override
   void initState() {
@@ -47,8 +57,17 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     });
     try {
       final resC = await ApiService().get('/classes');
+      final leaveRes = await ApiService()
+          .get('/leaves/requests')
+          .catchError((_) => const []);
       if (!mounted) return;
       final classes = resC is List ? resC : <dynamic>[];
+      final leavesList = leaveRes is List
+          ? leaveRes
+              .where((l) => l is Map && l['applicant_type'] == 'student')
+              .toList()
+          : <dynamic>[];
+      setState(() => _studentLeaves = leavesList);
       if (classes.isNotEmpty) {
         setState(() {
           _classes = classes;
@@ -139,11 +158,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         };
       }).toList();
 
-      await ApiService().post('/attendance/batch', {
-        'class_id': _selectedClassId,
-        'date': dateStr,
-        'attendances': items,
-      });
+      await ApiService().post(
+        '/attendance/batch',
+        {
+          'class_id': _selectedClassId,
+          'date': dateStr,
+          'attendances': items,
+        },
+        {'notify_absent': _notifyAbsentParents},
+      );
 
       setState(() {
         _isSaving = false;
@@ -441,6 +464,17 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                     ),
                 ],
               ),
+              if (_canMark)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text(
+                    'Notify absent parents (Email & SMS)',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                  value: _notifyAbsentParents,
+                  onChanged: (v) => setState(() => _notifyAbsentParents = v),
+                ),
               const SizedBox(height: 10),
               ListView.separated(
                 shrinkWrap: true,
@@ -503,6 +537,191 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 },
               ),
             ],
+            const SizedBox(height: 22),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Student Leave Approval Workflow',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                  ),
+                ),
+                if (_canApplyStudentLeave)
+                  TextButton.icon(
+                    onPressed: _openApplyStudentLeaveModal,
+                    icon: const Icon(Icons.event_note_rounded, size: 17),
+                    label: const Text('Apply Leave'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_studentLeaves.isEmpty)
+              const EduFlowCard(
+                padding: EdgeInsets.all(14),
+                child: Text('No student leave requests yet.'),
+              )
+            else
+              ..._studentLeaves.map((lv) {
+                final status = (lv['status'] ?? 'pending').toString();
+                final canAct = (status == 'pending' || status == 'in_review') &&
+                    _canApproveStudentLeave;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: EduFlowCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${lv['applicant_name'] ?? 'Student'} · ${lv['leave_type']}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 13.5),
+                              ),
+                            ),
+                            EduFlowStatusBadge(label: status.toUpperCase()),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${lv['start_date']} to ${lv['end_date']} (${lv['total_days']}d · Step ${lv['current_step']}/${lv['required_steps']}) — ${lv['reason']}',
+                          style: TextStyle(
+                              fontSize: 12, color: Colors.grey.shade600),
+                        ),
+                        if (canAct) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              if ((lv['required_steps'] ?? 1) == 2 &&
+                                  (lv['current_step'] ?? 1) == 1)
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      _actStudentLeave(lv['id'] as int, 'forward'),
+                                  icon: const Icon(Icons.forward_rounded,
+                                      size: 16),
+                                  label: const Text('Forward'),
+                                ),
+                              TextButton.icon(
+                                onPressed: () =>
+                                    _actStudentLeave(lv['id'] as int, 'approve'),
+                                icon:
+                                    const Icon(Icons.check_rounded, size: 16),
+                                label: const Text('Approve'),
+                              ),
+                              TextButton.icon(
+                                onPressed: () =>
+                                    _actStudentLeave(lv['id'] as int, 'reject'),
+                                icon:
+                                    const Icon(Icons.close_rounded, size: 16),
+                                label: const Text('Reject'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _actStudentLeave(int leaveId, String action) async {
+    try {
+      await ApiService().post('/leaves/requests/$leaveId/action', {
+        'action': action,
+        'remarks': 'Updated via Student Attendance & Leaves',
+      });
+      if (mounted) {
+        EduFlowToast.showSuccess(
+            context, 'Student leave $action processed.');
+        await _loadClasses();
+      }
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    }
+  }
+
+  Future<void> _openApplyStudentLeaveModal() async {
+    final today = DateTime.now().toIso8601String().split('T').first;
+    final startCtrl = TextEditingController(text: today);
+    final endCtrl = TextEditingController(text: today);
+    final reasonCtrl = TextEditingController();
+    String leaveType = 'ML';
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Apply Student Leave',
+          icon: Icons.event_available_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                value: leaveType,
+                decoration: const InputDecoration(labelText: 'Leave Category'),
+                items: const [
+                  DropdownMenuItem(value: 'ML', child: Text('Medical Leave (ML)')),
+                  DropdownMenuItem(value: 'CL', child: Text('Casual Leave (CL)')),
+                  DropdownMenuItem(value: 'EV', child: Text('Event / Sports (EV)')),
+                ],
+                onChanged: (v) => setModal(() => leaveType = v ?? 'ML'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                  controller: startCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Start Date (YYYY-MM-DD)')),
+              const SizedBox(height: 10),
+              TextField(
+                  controller: endCtrl,
+                  decoration:
+                      const InputDecoration(labelText: 'End Date (YYYY-MM-DD)')),
+              const SizedBox(height: 10),
+              TextField(
+                  controller: reasonCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Reason')),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await ApiService().post('/leaves/requests', {
+                    'leave_type': leaveType,
+                    'start_date': startCtrl.text.trim(),
+                    'end_date': endCtrl.text.trim(),
+                    'reason': reasonCtrl.text.trim().isEmpty
+                        ? 'Student leave request'
+                        : reasonCtrl.text.trim(),
+                  });
+                  if (mounted) {
+                    Navigator.pop(ctx);
+                    EduFlowToast.showSuccess(
+                        context, 'Student leave submitted for approval.');
+                    await _loadClasses();
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    EduFlowToast.showError(context, friendlyError(e));
+                  }
+                }
+              },
+              child: const Text('Submit'),
+            ),
           ],
         ),
       ),

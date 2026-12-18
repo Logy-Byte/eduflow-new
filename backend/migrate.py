@@ -28,6 +28,22 @@ async def init_db_schema():
         await conn.exec_driver_sql(
             "CREATE UNIQUE INDEX IF NOT EXISTS ix_organizations_custom_domain ON organizations (custom_domain) WHERE custom_domain IS NOT NULL"
         )
+        # Ensure extended StaffAttendance & Exam columns exist on existing databases
+        await conn.exec_driver_sql(
+            "ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS staff_category VARCHAR(30) DEFAULT 'teaching'"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS shift_name VARCHAR(80)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS remarks VARCHAR(255)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS marked_by INTEGER REFERENCES users(id)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE exams ADD COLUMN IF NOT EXISTS is_published BOOLEAN DEFAULT FALSE"
+        )
     print("[EduFlow Migration] All database tables created/verified successfully.")
     await engine.dispose()
 

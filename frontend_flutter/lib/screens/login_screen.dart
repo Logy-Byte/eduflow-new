@@ -52,7 +52,14 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
-    _showForm = widget.startAtForm;
+    _showForm = widget.startAtForm || AppConstants.isTenantScopedDomain;
+    if (AppConstants.isTenantScopedDomain) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          context.read<AuthProvider>().loadTenantContext();
+        }
+      });
+    }
   }
 
   @override
@@ -74,7 +81,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   void _submitLogin() async {
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
-    final slug = _slugController.text.trim();
+    final slug = AppConstants.isTenantScopedDomain
+        ? ''
+        : _slugController.text.trim();
 
     if (email.isEmpty || password.isEmpty) {
       EduFlowToast.showError(
@@ -94,6 +103,99 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         auth.errorMessage ?? 'Login failed. Please check your credentials.',
       );
     }
+  }
+
+  Future<void> _openFindSchoolDialog() async {
+    final queryCtrl = TextEditingController(text: _emailController.text.trim());
+    List<Map<String, dynamic>> matches = [];
+    bool searching = false;
+    String? errMsg;
+    final auth = context.read<AuthProvider>();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => AlertDialog(
+          title: const Text('Find Your Institution'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: queryCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Email, Subdomain, or Custom Domain',
+                    hintText: 'e.g. parent@school.edu or greenwood',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: searching
+                      ? null
+                      : () async {
+                          final q = queryCtrl.text.trim();
+                          if (q.length < 2) return;
+                          setModal(() {
+                            searching = true;
+                            errMsg = null;
+                          });
+                          try {
+                            final list = await auth.findSchools(q);
+                            setModal(() {
+                              matches = list;
+                              searching = false;
+                              if (list.isEmpty) {
+                                errMsg = 'No matching institution found.';
+                              }
+                            });
+                          } catch (_) {
+                            setModal(() {
+                              searching = false;
+                              errMsg = 'Could not look up institutions right now.';
+                            });
+                          }
+                        },
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: Text(searching ? 'Searching...' : 'Find School'),
+                ),
+                if (errMsg != null) ...[
+                  const SizedBox(height: 10),
+                  Text(errMsg!, style: const TextStyle(color: Colors.red, fontSize: 12.5)),
+                ],
+                if (matches.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  ...matches.map((m) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.school_outlined),
+                        title: Text('${m['name'] ?? ''}'),
+                        subtitle: Text(
+                          '${m['custom_domain'] ?? '${m['slug']}.${AppConstants.baseDomain}'}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        trailing: const Text('Select', style: TextStyle(fontWeight: FontWeight.w600)),
+                        onTap: () {
+                          setState(() {
+                            _slugController.text = '${m['slug'] ?? ''}';
+                          });
+                          Navigator.pop(ctx);
+                        },
+                      )),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _checkSubdomainAvailability() async {
@@ -178,6 +280,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
     if (success && mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop(true);
+    } else if (success && mounted && customDomain.isNotEmpty) {
+      EduFlowToast.showSuccess(
+        context,
+        'Institution registered! Verify DNS records for $customDomain in Settings.',
+      );
     } else if (!success && mounted) {
       EduFlowToast.showError(
         context,
@@ -290,6 +397,13 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
   /// Sign In / Register Card
   Widget _buildFormCard(AuthProvider auth, bool isDark) {
+    final isTenantScoped = AppConstants.isTenantScopedDomain;
+    final ctx = auth.tenantContext;
+    final resolvedSchoolName =
+        (ctx != null && ctx['scoped'] == true && (ctx['name'] ?? '').toString().isNotEmpty)
+            ? ctx['name'].toString()
+            : null;
+
     return EduFlowCard(
       padding: const EdgeInsets.all(26),
       child: Column(
@@ -298,14 +412,24 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         children: [
           Row(
             children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
-                onPressed: () => setState(() => _showForm = false),
-              ),
-              const Expanded(
+              if (!isTenantScoped || Navigator.of(context).canPop())
+                IconButton(
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+                  onPressed: () {
+                    if (Navigator.of(context).canPop()) {
+                      Navigator.of(context).pop(false);
+                    } else {
+                      setState(() => _showForm = false);
+                    }
+                  },
+                ),
+              Expanded(
                 child: Text(
-                  'Sign In / Register',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  isTenantScoped
+                      ? (resolvedSchoolName ?? 'Sign In')
+                      : 'Sign In / Register',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               const EduFlowLogo(size: 28),
@@ -313,121 +437,195 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           ),
           const SizedBox(height: 18),
 
-          // Tab Selector: Sign In vs Register
-          Container(
-            decoration: BoxDecoration(
-              color: isDark ? Colors.black26 : const Color(0xFFF1F3F9),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            padding: const EdgeInsets.all(4),
-            child: TabBar(
-              controller: _tabController,
-              indicator: BoxDecoration(
-                color: Theme.of(context).cardColor,
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
+          if (!isTenantScoped) ...[
+            // Tab Selector: Sign In vs Register
+            Container(
+              decoration: BoxDecoration(
+                color: isDark ? Colors.black26 : const Color(0xFFF1F3F9),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              padding: const EdgeInsets.all(4),
+              child: TabBar(
+                controller: _tabController,
+                indicator: BoxDecoration(
+                  color: Theme.of(context).cardColor,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: Colors.transparent,
+                labelColor: const Color(0xFF5038ED),
+                unselectedLabelColor: Colors.grey.shade600,
+                labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                tabs: const [
+                  Tab(text: 'Sign In'),
+                  Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Register School'))),
                 ],
               ),
-              indicatorSize: TabBarIndicatorSize.tab,
-              dividerColor: Colors.transparent,
-              labelColor: const Color(0xFF5038ED),
-              unselectedLabelColor: Colors.grey.shade600,
-              labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              tabs: const [
-                Tab(text: 'Sign In'),
-                Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Register School'))),
-              ],
             ),
-          ),
-          const SizedBox(height: 20),
+            const SizedBox(height: 20),
+          ],
 
           // Tab Content Views
-          AnimatedBuilder(
-            animation: _tabController,
-            builder: (context, _) {
-              return _tabController.index == 0
-                  ? _buildSignInTab(auth)
-                  : _buildRegisterTab(auth);
-            },
-          ),
+          if (isTenantScoped)
+            _buildSignInTab(auth)
+          else
+            AnimatedBuilder(
+              animation: _tabController,
+              builder: (context, _) {
+                return _tabController.index == 0
+                    ? _buildSignInTab(auth)
+                    : _buildRegisterTab(auth);
+              },
+            ),
         ],
       ),
     );
   }
 
   Widget _buildSignInTab(AuthProvider auth) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (auth.sessionNotice != null) ...[
-          Container(
-            key: const Key('session-notice'),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              auth.sessionNotice!,
-              style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        TextField(
-          controller: _slugController,
-          decoration: InputDecoration(
-            labelText: 'Institution Subdomain',
-            hintText: 'e.g. greenwood',
-            prefixIcon: const Icon(Icons.domain_outlined, size: 20),
-            suffixText: '.${AppConstants.baseDomain}',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          ),
-        ),
-        const SizedBox(height: 14),
-        TextField(
-          controller: _emailController,
-          keyboardType: TextInputType.emailAddress,
-          decoration: InputDecoration(
-            labelText: 'Email Address',
-            hintText: 'you@institution.edu',
-            prefixIcon: const Icon(Icons.email_outlined, size: 20),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          ),
-        ),
-        const SizedBox(height: 14),
-        TextField(
-          controller: _passwordController,
-          obscureText: _obscurePassword,
-          decoration: InputDecoration(
-            labelText: 'Password',
-            prefixIcon: const Icon(Icons.lock_outline, size: 20),
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                size: 20,
+    final isTenantScoped = AppConstants.isTenantScopedDomain;
+    final detectedHost = auth.detectedTenantHost ?? AppConstants.currentWebHost;
+    final ctx = auth.tenantContext;
+    final isUnverifiedCustom = ctx != null && ctx['unverified_custom_domain'] == true;
+    final resolvedSchoolName =
+        (ctx != null && ctx['scoped'] == true && (ctx['name'] ?? '').toString().isNotEmpty)
+            ? ctx['name'].toString()
+            : null;
+
+    return AutofillGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (auth.sessionNotice != null) ...[
+            Container(
+              key: const Key('session-notice'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.errorContainer,
+                borderRadius: BorderRadius.circular(10),
               ),
-              onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+              child: Text(
+                auth.sessionNotice!,
+                style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+              ),
             ),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            const SizedBox(height: 12),
+          ],
+          if (isTenantScoped) ...[
+            Container(
+              key: const Key('tenant-domain-banner'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: isUnverifiedCustom
+                    ? Colors.amber.withValues(alpha: 0.14)
+                    : AppConstants.primaryIndigo.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isUnverifiedCustom
+                      ? Colors.amber.shade600.withValues(alpha: 0.5)
+                      : AppConstants.primaryIndigo.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    isUnverifiedCustom ? Icons.warning_amber_rounded : Icons.verified_outlined,
+                    size: 18,
+                    color: isUnverifiedCustom ? Colors.amber.shade800 : AppConstants.primaryIndigo,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          resolvedSchoolName != null
+                              ? 'Institution Portal: $resolvedSchoolName'
+                              : 'Institution Portal',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          isUnverifiedCustom
+                              ? '$detectedHost (DNS verification pending)'
+                              : detectedHost,
+                          style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ] else ...[
+            TextField(
+              controller: _slugController,
+              decoration: InputDecoration(
+                labelText: 'Institution Subdomain (Optional)',
+                hintText: 'e.g. greenwood',
+                prefixIcon: const Icon(Icons.domain_outlined, size: 20),
+                suffixText: '.${AppConstants.baseDomain}',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _openFindSchoolDialog,
+                icon: const Icon(Icons.search_rounded, size: 15),
+                label: const Text('Find my school', style: TextStyle(fontSize: 12)),
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
+          TextField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            decoration: InputDecoration(
+              labelText: 'Email Address',
+              hintText: 'you@institution.edu',
+              prefixIcon: const Icon(Icons.email_outlined, size: 20),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            ),
           ),
-          onSubmitted: (_) => _submitLogin(),
-        ),
-        const SizedBox(height: 22),
-        EduFlowPillButton(
-          label: auth.isLoading ? 'Signing In...' : 'Sign In to Campus  ›',
-          isFullWidth: true,
-          onPressed: auth.isLoading ? null : _submitLogin,
-        ),
-      ],
+          const SizedBox(height: 14),
+          TextField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            autofillHints: const [AutofillHints.password],
+            decoration: InputDecoration(
+              labelText: 'Password',
+              prefixIcon: const Icon(Icons.lock_outline, size: 20),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  size: 20,
+                ),
+                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+              ),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            ),
+            onSubmitted: (_) => _submitLogin(),
+          ),
+          const SizedBox(height: 22),
+          EduFlowPillButton(
+            label: auth.isLoading ? 'Signing In...' : 'Sign In to Campus  ›',
+            isFullWidth: true,
+            onPressed: auth.isLoading ? null : _submitLogin,
+          ),
+        ],
+      ),
     );
   }
 

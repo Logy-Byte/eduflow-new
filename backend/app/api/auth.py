@@ -38,6 +38,82 @@ public_router = APIRouter(prefix="/auth", tags=["Authentication"])
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+@public_router.get("/tenant-context")
+async def get_tenant_context(request: Request, db: AsyncSession = Depends(get_db)):
+    """Resolve the current institution from request Host / X-Tenant-Host / X-Tenant-Slug before login."""
+    host = (
+        request.headers.get("x-tenant-host")
+        or request.headers.get("x-forwarded-host")
+        or request.headers.get("host")
+        or ""
+    ).split(",")[0].strip().split(":")[0].rstrip(".").lower()
+
+    slug = extract_tenant_slug(request)
+    if slug:
+        org = (
+            await db.execute(select(Organization).where(Organization.slug == slug))
+        ).scalar_one_or_none()
+        if org and org.is_active:
+            return {
+                "scoped": True,
+                "mode": "subdomain",
+                "host": host or f"{org.slug}.{settings.base_domain}",
+                "slug": org.slug,
+                "name": org.name,
+                "institution_type": org.institution_type,
+                "custom_domain": org.custom_domain if org.dns_verified else None,
+                "dns_verified": bool(org.dns_verified),
+            }
+        return {
+            "scoped": False,
+            "mode": "portal",
+            "host": host,
+            "slug": None,
+            "name": None,
+            "reason": "Institution workspace not found or suspended" if org else "Institution not found",
+        }
+
+    custom_domain = extract_custom_domain(request)
+    if custom_domain:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.custom_domain == custom_domain)
+            )
+        ).scalar_one_or_none()
+        if org and org.is_active and org.dns_verified:
+            return {
+                "scoped": True,
+                "mode": "custom_domain",
+                "host": custom_domain,
+                "slug": org.slug,
+                "name": org.name,
+                "institution_type": org.institution_type,
+                "custom_domain": org.custom_domain,
+                "dns_verified": True,
+            }
+        return {
+            "scoped": False,
+            "mode": "portal",
+            "host": custom_domain,
+            "slug": None,
+            "name": None,
+            "unverified_custom_domain": bool(org and not org.dns_verified),
+            "reason": (
+                "Custom domain DNS is not verified yet."
+                if (org and not org.dns_verified)
+                else "Custom domain is not active."
+            ),
+        }
+
+    return {
+        "scoped": False,
+        "mode": "portal",
+        "host": host,
+        "slug": None,
+        "name": None,
+    }
+
+
 @public_router.get("/domain-allowed")
 async def domain_allowed(
     domain: str,
@@ -373,10 +449,19 @@ async def login(req: LoginRequest, request: Request, db: AsyncSession = Depends(
     }
 
 
+def _preferred_tenant_url(org: Organization) -> str:
+    if org.custom_domain and org.dns_verified:
+        return f"{settings.public_scheme}://{org.custom_domain}"
+    return settings.tenant_url(org.slug)
+
+
 @public_router.get("/find-school")
 async def find_school(q: str, db: AsyncSession = Depends(get_db)):
-    """Allows user to find their school by email or school slug."""
+    """Allows user to find their school by email, school slug, or verified custom domain."""
     term = q.strip().lower()
+    if len(term) < 2:
+        return {"found": False, "institutions": []}
+
     # Check if term is slug or verified custom domain
     res_slug = await db.execute(
         select(Organization).where(
@@ -392,7 +477,8 @@ async def find_school(q: str, db: AsyncSession = Depends(get_db)):
                 "id": org_by_slug.id,
                 "name": org_by_slug.name,
                 "slug": org_by_slug.slug,
-                "tenant_url": settings.tenant_url(org_by_slug.slug),
+                "custom_domain": org_by_slug.custom_domain if org_by_slug.dns_verified else None,
+                "tenant_url": _preferred_tenant_url(org_by_slug),
             }]
         }
 
@@ -413,7 +499,8 @@ async def find_school(q: str, db: AsyncSession = Depends(get_db)):
                 "id": o.id,
                 "name": o.name,
                 "slug": o.slug,
-                "tenant_url": settings.tenant_url(o.slug),
+                "custom_domain": o.custom_domain if o.dns_verified else None,
+                "tenant_url": _preferred_tenant_url(o),
             }
             for o in orgs
         ]

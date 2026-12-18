@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'constants.dart';
@@ -37,6 +36,7 @@ class ApiService {
 
   void clearSession() {
     _token = null;
+    _slug = null;
     _campusId = null;
   }
 
@@ -48,18 +48,16 @@ class ApiService {
     if (_token != null && _token!.isNotEmpty) {
       headers['Authorization'] = 'Bearer $_token';
     }
-    if (_slug != null && _slug!.isNotEmpty) {
+    final customDomainHost = AppConstants.detectedCustomDomainFromHost;
+    final hostSubdomain = AppConstants.detectedSubdomainFromHost;
+    if (customDomainHost != null) {
+      headers['X-Tenant-Host'] = customDomainHost;
+    } else if (hostSubdomain != null) {
+      headers['X-Tenant-Slug'] = hostSubdomain;
+      headers['X-Tenant-Host'] = '$hostSubdomain.${AppConstants.baseDomain}';
+    } else if (_slug != null && _slug!.isNotEmpty) {
       headers['X-Tenant-Slug'] = _slug!;
       headers['X-Tenant-Host'] = '$_slug.${AppConstants.baseDomain}';
-    } else if (kIsWeb) {
-      final host = Uri.base.host.toLowerCase();
-      if (host.isNotEmpty &&
-          host != 'localhost' &&
-          host != '127.0.0.1' &&
-          host != AppConstants.baseDomain &&
-          !host.endsWith('.${AppConstants.baseDomain}')) {
-        headers['X-Tenant-Host'] = host;
-      }
     }
     if (_campusId != null && _campusId!.isNotEmpty) {
       headers['X-Campus-ID'] = _campusId!;
@@ -87,21 +85,27 @@ class ApiService {
     return _handleResponse(res, path);
   }
 
-  Future<dynamic> post(String path, [dynamic body]) async {
-    final res = await http.post(
-      _buildUri(path),
-      headers: _headers,
-      body: body != null ? jsonEncode(body) : null,
-    ).timeout(_requestTimeout);
+  Future<dynamic> post(String path,
+      [dynamic body, Map<String, dynamic>? queryParams]) async {
+    final res = await http
+        .post(
+          _buildUri(path, queryParams),
+          headers: _headers,
+          body: body != null ? jsonEncode(body) : null,
+        )
+        .timeout(_requestTimeout);
     return _handleResponse(res, path);
   }
 
-  Future<dynamic> put(String path, [dynamic body]) async {
-    final res = await http.put(
-      _buildUri(path),
-      headers: _headers,
-      body: body != null ? jsonEncode(body) : null,
-    ).timeout(_requestTimeout);
+  Future<dynamic> put(String path,
+      [dynamic body, Map<String, dynamic>? queryParams]) async {
+    final res = await http
+        .put(
+          _buildUri(path, queryParams),
+          headers: _headers,
+          body: body != null ? jsonEncode(body) : null,
+        )
+        .timeout(_requestTimeout);
     return _handleResponse(res, path);
   }
 

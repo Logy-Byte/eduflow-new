@@ -6,6 +6,8 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:eduflow_app/core/hierarchy_adapter.dart';
 import 'package:eduflow_app/core/tier_theme.dart';
+import 'package:eduflow_app/screens/attendance_screen.dart';
+import 'package:eduflow_app/screens/communications_screen.dart';
 import 'package:eduflow_app/screens/exams_screen.dart';
 import 'package:eduflow_app/screens/platform_governance_screen.dart';
 import 'package:eduflow_app/screens/staff_operations_screen.dart';
@@ -92,7 +94,10 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('tier-pill-7')));
+    final pill7 = find.byKey(const ValueKey('tier-pill-7'));
+    await tester.ensureVisible(pill7);
+    await tester.pumpAndSettle();
+    await tester.tap(pill7);
     expect(tapped, TierLevel.staffOps);
   });
 
@@ -156,8 +161,9 @@ void main() {
   testWidgets(
       'PlatformGovernanceScreen renders Super Admin 2-pane console & RBAC matrix',
       (tester) async {
-    await tester.binding.setSurfaceSize(const Size(1280, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
 
     await http.runWithClient(() async {
       await tester.pumpWidget(
@@ -224,14 +230,17 @@ void main() {
   testWidgets(
       'StaffOperationsScreen renders biometric mobile view & desktop master-detail payroll',
       (tester) async {
-    await tester.binding.setSurfaceSize(const Size(400, 800));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
 
     await http.runWithClient(() async {
       await tester.pumpWidget(
         ChangeNotifierProvider<AuthProvider>(
           create: (_) => _TestAuth(),
-          child: const MaterialApp(home: StaffOperationsScreen()),
+          child: const MaterialApp(
+            home: StaffOperationsScreen(key: ValueKey('mobile-staff-ops')),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -239,19 +248,25 @@ void main() {
       expect(find.text('Biometric & App Check-In Terminal'), findsOneWidget);
       expect(find.text('Sync Biometric'), findsOneWidget);
 
-      await tester.tap(find.text('Substitution Engine'));
+      final subTab = find.text('Substitution Engine');
+      await tester.ensureVisible(subTab);
+      await tester.pumpAndSettle();
+      await tester.tap(subTab);
       await tester.pumpAndSettle();
       expect(
           find.text('Automated Conflict-Free Substitute Matcher'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }, () => MockClient((_) async => http.Response('[]', 200)));
 
-    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
     await http.runWithClient(() async {
       await tester.pumpWidget(
         ChangeNotifierProvider<AuthProvider>(
           create: (_) => _TestAuth(),
-          child: const MaterialApp(home: StaffOperationsScreen()),
+          child: const MaterialApp(
+            home: StaffOperationsScreen(key: ValueKey('desktop-payroll')),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -516,6 +531,141 @@ void main() {
             ]),
             200,
           );
+        }
+        return http.Response('[]', 200);
+      });
+    });
+  });
+
+  testWidgets(
+      'CommunicationsScreen renders categories, sends categorized email/SMS, and displays logs',
+      (tester) async {
+    tester.view.physicalSize = const Size(1024, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var emailDispatched = false;
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AuthProvider>(
+          create: (_) => _TestAuth(
+            perms: const [
+              'communications.view',
+              'communications.send',
+            ],
+          ),
+          child: const MaterialApp(home: CommunicationsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+          find.text('Send Categorized Email, SMS, Voice Call or WhatsApp'),
+          findsOneWidget);
+      await tester.tap(find.text('Send via EMAIL'));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(emailDispatched, isTrue);
+
+      await tester.tap(find.textContaining('Delivery Logs'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('EMAIL · fees'), findsOneWidget);
+    }, () {
+      return MockClient((req) async {
+        if (req.url.path.endsWith('/communications/categories')) {
+          return http.Response(
+            jsonEncode({
+              'categories': {
+                'general': {'label': 'General Notices'},
+                'fees': {'label': 'Fees & Receipts'},
+              },
+            }),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/communications/email/send')) {
+          emailDispatched = true;
+          return http.Response(jsonEncode({'total': 1, 'results': []}), 200);
+        }
+        if (req.url.path.endsWith('/communications/logs')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'channel': 'email',
+                'category': 'fees',
+                'recipient_target': 'parent@school.edu',
+                'message_preview': 'Fee due tomorrow',
+                'status': 'sent',
+              }
+            ]),
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      });
+    });
+  });
+
+  testWidgets(
+      'AttendanceScreen displays Student Leave Approval Workflow and triggers approve',
+      (tester) async {
+    tester.view.physicalSize = const Size(1024, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var approvedCalled = false;
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AuthProvider>(
+          create: (_) => _TestAuth(
+            perms: const [
+              'attendance.view',
+              'attendance.mark',
+              'leaves.approve_student',
+              'leaves.manage',
+            ],
+          ),
+          child: const MaterialApp(home: AttendanceScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Student Leave Approval Workflow'), findsOneWidget);
+      expect(find.textContaining('Aarav Sharma'), findsOneWidget);
+
+      final approveBtn = find.text('Approve');
+      await tester.ensureVisible(approveBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(approveBtn);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(approvedCalled, isTrue);
+    }, () {
+      return MockClient((req) async {
+        if (req.url.path.endsWith('/leaves/requests')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 77,
+                'applicant_name': 'Aarav Sharma',
+                'applicant_type': 'student',
+                'leave_type': 'ML',
+                'start_date': '2026-12-20',
+                'end_date': '2026-12-21',
+                'total_days': 2,
+                'current_step': 1,
+                'required_steps': 2,
+                'reason': 'Fever recovery',
+                'status': 'pending',
+              }
+            ]),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/leaves/requests/77/action')) {
+          approvedCalled = true;
+          return http.Response(jsonEncode({'id': 77, 'status': 'approved'}), 200);
         }
         return http.Response('[]', 200);
       });

@@ -1,12 +1,13 @@
 from datetime import date
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
 from app.core.db import get_db
+from app.core.notifications.comms_service import comms_service
 from app.models import SchoolClass, StudentAttendance, StudentProfile, User
 from app.schemas.schemas import BatchAttendanceRequest, StudentAttendanceOut
 
@@ -68,6 +69,8 @@ async def get_class_attendance(
 @router.post("/batch")
 async def batch_mark_attendance(
     data: BatchAttendanceRequest,
+    background_tasks: BackgroundTasks,
+    notify_absent: bool = False,
     user: User = Depends(require_permission("attendance.mark")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -75,14 +78,18 @@ async def batch_mark_attendance(
     if not await _class_in_org(db, data.class_id, user.organization_id):
         raise HTTPException(status_code=404, detail="Class not found")
     student_ids = {item.student_id for item in data.attendances}
+    students_map = {}
     if student_ids:
         found = await db.execute(
-            select(StudentProfile.id).where(
+            select(StudentProfile)
+            .options(selectinload(StudentProfile.user))
+            .where(
                 StudentProfile.id.in_(student_ids),
                 StudentProfile.organization_id == user.organization_id,
             )
         )
-        if set(found.scalars().all()) != student_ids:
+        students_map = {s.id: s for s in found.scalars().all()}
+        if set(students_map.keys()) != student_ids:
             raise HTTPException(status_code=404, detail="Student not found")
     for item in data.attendances:
         # Check if record already exists for student and date
@@ -111,7 +118,91 @@ async def batch_mark_attendance(
             db.add(rec)
 
     await db.commit()
+
+    if notify_absent:
+        school_name = user.organization.name if user.organization else "EduFlow"
+        for item in data.attendances:
+            if item.status == "absent":
+                sp = students_map.get(item.student_id)
+                if not sp:
+                    continue
+                student_name = sp.user.full_name if sp.user else "Student"
+                if sp.parent_phone:
+                    background_tasks.add_task(
+                        comms_service.send_hub_message,
+                        channel="sms",
+                        to_phone=sp.parent_phone,
+                        category="attendance",
+                        recipient_name=sp.parent_name,
+                        text=f"Absence Alert from {school_name}: {student_name} was marked absent on {data.date}.",
+                    )
+                target_email = sp.parent_email or (sp.user.email if sp.user else None)
+                if target_email:
+                    background_tasks.add_task(
+                        comms_service.send_categorized_email,
+                        category="attendance",
+                        to_email=target_email,
+                        recipient_name=sp.parent_name or student_name,
+                        context={"student_name": student_name, "date": str(data.date), "school_name": school_name},
+                    )
+
     return {"status": "success", "message": f"Attendance marked for {len(data.attendances)} students."}
+
+
+@router.get("/student/{student_id}/history")
+async def student_attendance_history(
+    student_id: int,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Attendance timeline and summary percentage for a student (own records only for student/parent)."""
+    if not has_any_permission(user, "attendance.mark", "attendance.manage"):
+        own = await own_student_ids(db, user)
+        if student_id not in own:
+            raise HTTPException(status_code=403, detail="You may only view your own attendance history")
+
+    sp = (
+        await db.execute(
+            select(StudentProfile).where(
+                StudentProfile.id == student_id,
+                StudentProfile.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not sp:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    q = select(StudentAttendance).where(
+        StudentAttendance.organization_id == user.organization_id,
+        StudentAttendance.student_id == student_id,
+    )
+    if start_date:
+        q = q.where(StudentAttendance.date >= start_date)
+    if end_date:
+        q = q.where(StudentAttendance.date <= end_date)
+    rows = (await db.execute(q.order_by(StudentAttendance.date.desc()))).scalars().all()
+
+    total = len(rows)
+    present = sum(1 for r in rows if r.status in ("present", "late", "excused"))
+    return {
+        "student_id": student_id,
+        "total_days": total,
+        "present_or_excused_days": present,
+        "absent_days": sum(1 for r in rows if r.status == "absent"),
+        "attendance_rate_percent": round((present / total * 100), 1) if total else None,
+        "records": [
+            {
+                "id": r.id,
+                "date": str(r.date),
+                "status": r.status,
+                "remarks": r.remarks,
+                "class_id": r.class_id,
+            }
+            for r in rows
+        ],
+    }
 
 
 @router.get("/summary")

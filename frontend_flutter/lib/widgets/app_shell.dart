@@ -136,6 +136,12 @@ class AppShell extends StatefulWidget {
       permission: 'settings.manage',
       section: 'Platform',
     ),
+    NavDestinationItem(
+      title: 'Communications',
+      icon: Icons.mark_email_read_rounded,
+      permission: 'communications.view',
+      section: 'Communication',
+    ),
   ];
 
   @override

@@ -4,7 +4,7 @@ Central permission catalog for EduFlow (School, College & University Management 
 Every API guard, navigation tab, and role is governed by these permission keys.
 Tenants can create custom roles or adjust built-in roles; the Owner role always has full access.
 """
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 PERMISSION_GROUPS: List[Dict] = [
     {"module": "dashboard", "label": "Dashboard", "permissions": [
@@ -15,9 +15,9 @@ PERMISSION_GROUPS: List[Dict] = [
         {"key": "students.manage", "label": "Admit, update & graduate students"},
         {"key": "students.delete", "label": "Archive / remove student records"},
     ]},
-    {"module": "teachers", "label": "Faculty & Staff", "permissions": [
-        {"key": "teachers.view", "label": "View faculty directory"},
-        {"key": "teachers.manage", "label": "Add, edit & assign faculty"},
+    {"module": "teachers", "label": "Faculty & Support Staff", "permissions": [
+        {"key": "teachers.view", "label": "View faculty & staff directory"},
+        {"key": "teachers.manage", "label": "Add, edit & assign faculty & support staff"},
     ]},
     {"module": "classes", "label": "Classes & Sections", "permissions": [
         {"key": "classes.view", "label": "View classes, sections & rooms"},
@@ -35,10 +35,22 @@ PERMISSION_GROUPS: List[Dict] = [
         {"key": "timetable.view", "label": "View class & teacher timetables"},
         {"key": "timetable.manage", "label": "Build & modify weekly schedules"},
     ]},
-    {"module": "attendance", "label": "Attendance Hub", "permissions": [
-        {"key": "attendance.view", "label": "View student & staff attendance logs"},
-        {"key": "attendance.mark", "label": "Mark daily / period attendance"},
-        {"key": "attendance.manage", "label": "Edit attendance records & view reports"},
+    {"module": "attendance", "label": "Attendance Hub (Students, Teaching & Support Staff)", "permissions": [
+        {"key": "attendance.view", "label": "View student, faculty & support staff attendance logs"},
+        {"key": "attendance.mark", "label": "Mark daily / period / staff attendance"},
+        {"key": "attendance.manage", "label": "Edit attendance records & view institutional summaries"},
+    ]},
+    {"module": "leaves", "label": "Leave & Approval Workflows", "permissions": [
+        {"key": "leaves.view", "label": "View own or institutional leave requests"},
+        {"key": "leaves.apply", "label": "Submit leave applications"},
+        {"key": "leaves.approve_student", "label": "Review & approve/forward student leave workflows"},
+        {"key": "leaves.approve_staff", "label": "Review & approve faculty/support staff leaves"},
+        {"key": "leaves.manage", "label": "Configure leave policies & override any leave workflow"},
+    ]},
+    {"module": "payroll", "label": "Staff Salary & Payroll Maintenance", "permissions": [
+        {"key": "payroll.view", "label": "View own or staff salary structures & payslips"},
+        {"key": "payroll.manage", "label": "Configure salary structures & generate monthly payroll"},
+        {"key": "payroll.approve", "label": "Approve & disburse staff salary payments"},
     ]},
     {"module": "assignments", "label": "Homework & LMS", "permissions": [
         {"key": "assignments.view", "label": "View assignments & coursework"},
@@ -46,10 +58,15 @@ PERMISSION_GROUPS: List[Dict] = [
         {"key": "assignments.submit", "label": "Submit completed homework (student)"},
         {"key": "assignments.grade", "label": "Review submissions & assign grades"},
     ]},
-    {"module": "exams", "label": "Examinations & Grading", "permissions": [
-        {"key": "exams.view", "label": "View exam schedules & grade sheets"},
-        {"key": "exams.manage", "label": "Create exams, datesheets & grading scales"},
+    {"module": "exams", "label": "Examinations, Results & Report Cards", "permissions": [
+        {"key": "exams.view", "label": "View exam schedules, published results & report cards"},
+        {"key": "exams.manage", "label": "Create exams, datesheets, publish results & grading scales"},
         {"key": "exams.grade", "label": "Enter marks & generate report cards"},
+    ]},
+    {"module": "certificates", "label": "Certificates & Credentials Issuing", "permissions": [
+        {"key": "certificates.view", "label": "View own or issued institutional certificates"},
+        {"key": "certificates.issue", "label": "Issue Transfer, Bonafide, Character & ID certificates"},
+        {"key": "certificates.manage", "label": "Revoke certificates & manage certificate templates"},
     ]},
     {"module": "fees", "label": "Fees & Invoicing", "permissions": [
         {"key": "fees.view", "label": "View fee structures, invoices & payment history"},
@@ -65,11 +82,16 @@ PERMISSION_GROUPS: List[Dict] = [
         {"key": "notices.view", "label": "Read circulars & campus announcements"},
         {"key": "notices.manage", "label": "Publish & broadcast school notices"},
     ]},
+    {"module": "communications", "label": "Multi-Channel Communications (Email, SMS & Calls)", "permissions": [
+        {"key": "communications.view", "label": "View email, SMS & voice call delivery logs"},
+        {"key": "communications.send", "label": "Dispatch categorized emails, SMS & voice call alerts"},
+        {"key": "communications.manage", "label": "Configure communication categories & templates"},
+    ]},
     {"module": "chat", "label": "Communication & Chat", "permissions": [
         {"key": "chat.use", "label": "Participate in teacher, student & parent messaging"},
     ]},
     {"module": "reports", "label": "Reports & Analytics", "permissions": [
-        {"key": "reports.view", "label": "Generate academic, fee & attendance reports"},
+        {"key": "reports.view", "label": "Generate academic, attendance, payroll & fee reports"},
     ]},
     {"module": "campuses", "label": "Campus / Branch Operations", "permissions": [
         {"key": "campuses.view", "label": "View campus list"},
@@ -77,7 +99,7 @@ PERMISSION_GROUPS: List[Dict] = [
     ]},
     {"module": "settings", "label": "Institution Settings", "permissions": [
         {"key": "settings.view", "label": "View institution configuration"},
-        {"key": "settings.manage", "label": "Manage school profile, terms & roles"},
+        {"key": "settings.manage", "label": "Manage school profile, terms, DNS & roles"},
     ]},
 ]
 
@@ -94,7 +116,7 @@ DEFAULT_ROLES: Dict[str, Dict] = {
     },
     "principal": {
         "name": "Principal / Director",
-        "description": "Academic leadership, faculty oversight, timetables, examinations, and institutional reports",
+        "description": "Academic leadership, faculty oversight, approvals, examinations, certificates, and reports",
         "permissions": [
             "dashboard.view",
             "students.view", "students.manage",
@@ -103,12 +125,16 @@ DEFAULT_ROLES: Dict[str, Dict] = {
             "shifts.view", "shifts.manage",
             "subjects.view", "subjects.manage",
             "timetable.view", "timetable.manage",
-            "attendance.view", "attendance.manage",
+            "attendance.view", "attendance.mark", "attendance.manage",
+            "leaves.view", "leaves.apply", "leaves.approve_student", "leaves.approve_staff", "leaves.manage",
+            "payroll.view", "payroll.manage", "payroll.approve",
             "assignments.view", "assignments.grade",
             "exams.view", "exams.manage", "exams.grade",
+            "certificates.view", "certificates.issue", "certificates.manage",
             "fees.view",
             "library.view", "library.issue",
             "notices.view", "notices.manage",
+            "communications.view", "communications.send", "communications.manage",
             "chat.use",
             "reports.view",
             "campuses.view",
@@ -118,7 +144,7 @@ DEFAULT_ROLES: Dict[str, Dict] = {
     },
     "teacher": {
         "name": "Teacher / Faculty",
-        "description": "Manages class attendance, subjects, timetables, coursework assignments, and exam marks",
+        "description": "Manages class attendance, student leave approvals, coursework assignments, and exam marks",
         "permissions": [
             "dashboard.view",
             "students.view",
@@ -127,25 +153,44 @@ DEFAULT_ROLES: Dict[str, Dict] = {
             "subjects.view",
             "timetable.view",
             "attendance.view", "attendance.mark",
+            "leaves.view", "leaves.apply", "leaves.approve_student",
+            "payroll.view",
             "assignments.view", "assignments.create", "assignments.grade",
             "exams.view", "exams.grade",
+            "certificates.view",
             "library.view",
             "notices.view", "notices.manage",
+            "communications.send",
+            "chat.use",
+        ],
+        "is_system": True,
+    },
+    "support_staff": {
+        "name": "Support / Non-Teaching Staff",
+        "description": "Support personnel (clerks, transport, lab, security) with self-attendance, leave, and payslip access",
+        "permissions": [
+            "dashboard.view",
+            "attendance.view", "attendance.mark",
+            "leaves.view", "leaves.apply",
+            "payroll.view",
+            "notices.view",
             "chat.use",
         ],
         "is_system": True,
     },
     "student": {
         "name": "Student",
-        "description": "Access to own courses, timetable, attendance percentage, homework submissions, and exam report cards",
+        "description": "Access to own courses, timetable, attendance, leave requests, certificates, homework, and results",
         "permissions": [
             "dashboard.view",
             "classes.view",
             "subjects.view",
             "timetable.view",
             "attendance.view",
+            "leaves.view", "leaves.apply",
             "assignments.view", "assignments.submit",
             "exams.view",
+            "certificates.view",
             "fees.view",
             "library.view",
             "notices.view",
@@ -155,13 +200,15 @@ DEFAULT_ROLES: Dict[str, Dict] = {
     },
     "parent": {
         "name": "Parent / Guardian",
-        "description": "Monitors student academic attendance, exam grades, homework status, and pays school fee invoices",
+        "description": "Monitors child attendance, leave requests, exam results, certificates, and pays school fees",
         "permissions": [
             "dashboard.view",
             "timetable.view",
             "attendance.view",
+            "leaves.view", "leaves.apply",
             "assignments.view",
             "exams.view",
+            "certificates.view",
             "fees.view",
             "notices.view",
             "chat.use",
@@ -170,12 +217,18 @@ DEFAULT_ROLES: Dict[str, Dict] = {
     },
     "accountant": {
         "name": "Accountant / Bursar",
-        "description": "Oversees fee structures, generates fee invoices, records collections, and reconciles fee receipts",
+        "description": "Oversees fee structures, collections, staff salary maintenance, payroll runs, and financial reports",
         "permissions": [
             "dashboard.view",
             "students.view",
+            "teachers.view",
             "classes.view",
+            "attendance.view",
+            "leaves.view",
+            "payroll.view", "payroll.manage", "payroll.approve",
             "fees.view", "fees.manage", "fees.collect",
+            "certificates.view",
+            "communications.view", "communications.send",
             "reports.view",
             "notices.view",
             "chat.use",
@@ -189,6 +242,9 @@ DEFAULT_ROLES: Dict[str, Dict] = {
             "dashboard.view",
             "students.view",
             "teachers.view",
+            "attendance.view",
+            "leaves.view", "leaves.apply",
+            "payroll.view",
             "library.view", "library.manage", "library.issue",
             "notices.view",
             "chat.use",

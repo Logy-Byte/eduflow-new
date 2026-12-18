@@ -23,7 +23,7 @@ def extract_host(request: Request) -> str:
         or request.headers.get("host")
         or ""
     )
-    return raw.split(",")[0].strip().split(":")[0].lower()
+    return raw.split(",")[0].strip().split(":")[0].rstrip(".").lower()
 
 
 def extract_tenant_slug(request: Request) -> Optional[str]:

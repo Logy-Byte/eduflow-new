@@ -30,6 +30,15 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
   List<dynamic> _timetableSlots = [];
   List<dynamic> _workload = [];
   List<dynamic> _exams = [];
+  List<dynamic> _staffDirectory = [];
+  List<dynamic> _staffAttendanceLogs = [];
+  List<dynamic> _salaryStructures = [];
+  List<dynamic> _payslips = [];
+  List<dynamic> _leavePolicies = [];
+  List<dynamic> _apiLeaves = [];
+  Map<String, dynamic>? _leaveBalances;
+  String _payrollMonth =
+      '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}';
 
   // Fallback local storage when mounted without HierarchyProvider in isolated tests
   String? _localBiometricSyncedAt;
@@ -83,10 +92,19 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     }
   }
 
+  Future<Map<String, dynamic>?> _safeGetMap(String path) async {
+    try {
+      final res = await ApiService().get(path);
+      return res is Map ? Map<String, dynamic>.from(res) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
     await HierarchyProvider.maybeOf(context, listen: false)?.ensureLocalLoaded();
-    final results = await Future.wait<List<dynamic>>([
+    final results = await Future.wait<dynamic>([
       _safeGetList('/teachers'),
       _safeGetList('/shifts'),
       _safeGetList('/subjects'),
@@ -95,21 +113,38 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
       _safeGetList('/timetable/workload'),
       _safeGetList('/exams'),
       _safeGetList('/assignments'),
+      _safeGetList('/staff-attendance/directory'),
+      _safeGetList('/staff-attendance'),
+      _safeGetList('/payroll/structures'),
+      _safeGetList('/payroll/payslips'),
+      _safeGetList('/leaves/policies'),
+      _safeGetList('/leaves/requests'),
+      _safeGetMap('/leaves/balances'),
     ]);
     if (!mounted) return;
     setState(() {
-      _teachers = results[0];
-      _shifts = results[1];
-      _subjects = results[2];
-      _classes = results[3];
-      _timetableSlots = results[4];
-      _workload = results[5];
-      _exams = results[6];
-      _assignments = results[7];
+      _teachers = results[0] as List<dynamic>;
+      _shifts = results[1] as List<dynamic>;
+      _subjects = results[2] as List<dynamic>;
+      _classes = results[3] as List<dynamic>;
+      _timetableSlots = results[4] as List<dynamic>;
+      _workload = results[5] as List<dynamic>;
+      _exams = results[6] as List<dynamic>;
+      _assignments = results[7] as List<dynamic>;
+      _staffDirectory = results[8] as List<dynamic>;
+      _staffAttendanceLogs = results[9] as List<dynamic>;
+      _salaryStructures = results[10] as List<dynamic>;
+      _payslips = results[11] as List<dynamic>;
+      _leavePolicies = results[12] as List<dynamic>;
+      _apiLeaves = results[13] as List<dynamic>;
+      _leaveBalances = results[14] as Map<String, dynamic>?;
       if (_teachers.isNotEmpty) {
         final firstUid = HierarchyAdapter.asInt(
             _teachers.first['user_id'] ?? _teachers.first['id']);
         _absentTeacherUserId ??= firstUid;
+        _selectedPayrollUserId ??= firstUid;
+      } else if (_staffDirectory.isNotEmpty) {
+        final firstUid = HierarchyAdapter.asInt(_staffDirectory.first['id']);
         _selectedPayrollUserId ??= firstUid;
       }
       _isLoading = false;
@@ -209,16 +244,30 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     }
   }
 
-  // ---- Module 1: Staff Attendance & Leave (Biometric/App Check-in, Leave, Shifts) ----
+  // ---- Module 1: Staff Attendance & Leave (Biometric/App Check-in, Support Staff, Leave Workflow) ----
   Widget _buildAttendanceLeaveModule(
     AuthProvider auth,
     HierarchyProvider? hierarchy,
     bool isDark,
   ) {
     final punches = hierarchy?.attendancePunches ?? _localPunches;
-    final leaves = hierarchy?.leaveRequests ?? _localLeaves;
+    final staffLeaves = _apiLeaves.where((lv) {
+      if (lv is! Map) return false;
+      return (lv['applicant_type'] ?? 'teacher').toString() != 'student';
+    }).toList();
+    final leaves = staffLeaves.isNotEmpty
+        ? staffLeaves
+        : (hierarchy?.leaveRequests ?? _localLeaves);
     final bioSync = hierarchy?.biometricSyncedAt ?? _localBiometricSyncedAt;
     final staffName = auth.user?.fullName ?? 'Faculty Member';
+    final canManageStaff = auth.hasPermission('teachers.manage');
+    final canMarkStaff = auth.hasPermission('attendance.mark') || canManageStaff;
+    final canApproveLeave = auth.hasPermission('leaves.approve_staff') ||
+        auth.hasPermission('leaves.manage') ||
+        canManageStaff;
+    final balances = _leaveBalances?['balances'] is List
+        ? (_leaveBalances!['balances'] as List)
+        : const [];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -272,26 +321,35 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                 children: [
                   FilledButton.icon(
                     onPressed: () async {
+                      final shiftName = _shifts.isNotEmpty
+                          ? '${_shifts.first['name']}'
+                          : 'Morning Regular';
+                      bool apiOk = false;
+                      try {
+                        await ApiService().post('/staff-attendance/check-in', {
+                          'shift_name': shiftName,
+                        });
+                        apiOk = true;
+                      } catch (_) {}
                       if (hierarchy != null) {
                         await hierarchy.recordStaffPunch(
                           staffName: staffName,
                           type: 'CHECK-IN',
-                          shiftName: _shifts.isNotEmpty
-                              ? '${_shifts.first['name']}'
-                              : null,
-                          source: 'App Check-In',
+                          shiftName: shiftName,
+                          source: apiOk ? 'Live API Check-In' : 'App Check-In',
                         );
                       } else {
                         setState(() {
                           _localPunches.insert(0, {
                             'staff_name': staffName,
                             'type': 'CHECK-IN',
-                            'shift_name': 'Regular Shift',
+                            'shift_name': shiftName,
                             'source': 'App Check-In',
                             'timestamp': DateTime.now().toIso8601String(),
                           });
                         });
                       }
+                      if (apiOk) await _loadData();
                       if (mounted) {
                         EduFlowToast.showSuccess(
                             context, 'Checked in at ${_hhmmNow()}.');
@@ -302,11 +360,16 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                   ),
                   OutlinedButton.icon(
                     onPressed: () async {
+                      bool apiOk = false;
+                      try {
+                        await ApiService().post('/staff-attendance/check-out', {});
+                        apiOk = true;
+                      } catch (_) {}
                       if (hierarchy != null) {
                         await hierarchy.recordStaffPunch(
                           staffName: staffName,
                           type: 'CHECK-OUT',
-                          source: 'App Check-Out',
+                          source: apiOk ? 'Live API Check-Out' : 'App Check-Out',
                         );
                       } else {
                         setState(() {
@@ -319,6 +382,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                           });
                         });
                       }
+                      if (apiOk) await _loadData();
                       if (mounted) {
                         EduFlowToast.showSuccess(
                             context, 'Checked out at ${_hhmmNow()}.');
@@ -349,6 +413,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                           });
                         });
                       }
+                      await _loadData();
                       if (mounted) {
                         EduFlowToast.showSuccess(
                             context, 'Biometric logs synchronized.');
@@ -362,13 +427,54 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                     icon: const Icon(Icons.event_note_rounded, size: 17),
                     label: const Text('Apply Leave'),
                   ),
+                  if (canManageStaff)
+                    OutlinedButton.icon(
+                      onPressed: _openSupportStaffSheet,
+                      icon: const Icon(Icons.support_agent_rounded, size: 17),
+                      label: const Text('Add Support Staff'),
+                    ),
+                  if (canMarkStaff && _staffDirectory.isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: _openBatchStaffAttendanceSheet,
+                      icon: const Icon(Icons.fact_check_outlined, size: 17),
+                      label: const Text('Mark Staff Attendance'),
+                    ),
                 ],
               ),
-              if (punches.isNotEmpty) ...[
+              if (punches.isNotEmpty || _staffAttendanceLogs.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 Divider(height: 1, color: TierPalette.hairlineBorder(isDark)),
                 const SizedBox(height: 10),
-                ...punches.take(5).map((p) => Padding(
+                ..._staffAttendanceLogs.take(5).map((r) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${r['staff_name'] ?? 'Staff'} · ${(r['staff_category'] ?? 'teaching').toString().toUpperCase()} · ${(r['status'] ?? 'present').toString().toUpperCase()}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12.5,
+                                color: TierPalette.textPrimary(isDark),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${r['date'] ?? ''} (${(r['total_hours'] ?? 0).toString()}h)',
+                            style: TierPalette.tabular(
+                              TextStyle(
+                                fontSize: 12,
+                                color: TierPalette.textSecondary(isDark),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )),
+                ...punches.take(3).map((p) => Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -401,6 +507,37 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             ],
           ),
         ),
+        if (_staffDirectory.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Text(
+            'Teaching & Support Staff Roster (${_staffDirectory.length})',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+              color: TierPalette.textPrimary(isDark),
+            ),
+          ),
+          const SizedBox(height: 8),
+          EduFlowCard(
+            padding: const EdgeInsets.all(12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _staffDirectory.take(12).map((s) {
+                final isSupport = s['staff_category'] == 'support';
+                return Chip(
+                  avatar: Icon(
+                    isSupport ? Icons.engineering_rounded : Icons.school_rounded,
+                    size: 16,
+                    color: isSupport ? TierPalette.orgTeal : TierPalette.staffIndigo,
+                  ),
+                  label: Text('${s['full_name']} (${s['role_name'] ?? s['staff_category']})',
+                      style: const TextStyle(fontSize: 12)),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
         const SizedBox(height: 14),
         Text(
           'Shifts & Duty Roster',
@@ -453,14 +590,42 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                 ),
               )),
         const SizedBox(height: 14),
-        Text(
-          'Leave Request & Approval Queue',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 15,
-            color: TierPalette.textPrimary(isDark),
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                'Leave Request & Approval Queue',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  color: TierPalette.textPrimary(isDark),
+                ),
+              ),
+            ),
+            if (auth.hasPermission('leaves.manage'))
+              TextButton.icon(
+                onPressed: _openLeavePolicySheet,
+                icon: const Icon(Icons.tune_rounded, size: 16),
+                label: const Text('Leave Policy'),
+              ),
+          ],
         ),
+        if (balances.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: balances.map((b) {
+              return Chip(
+                label: Text(
+                  '${b['code']}: ${b['remaining']} / ${b['annual_quota']} left',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
         const SizedBox(height: 8),
         if (leaves.isEmpty)
           const EduFlowCard(
@@ -469,6 +634,14 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
         else
           ...leaves.map((lv) {
             final status = (lv['status'] ?? 'pending').toString();
+            final isApiLeave = lv.containsKey('start_date');
+            final titleName =
+                lv['applicant_name'] ?? lv['faculty_name'] ?? 'Staff';
+            final dateText = isApiLeave
+                ? '${lv['start_date']} to ${lv['end_date']} (${lv['total_days']}d · Step ${lv['current_step']}/${lv['required_steps']})'
+                : '${lv['date_range']}';
+            final canAct = (status == 'pending' || status == 'in_review') &&
+                canApproveLeave;
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: EduFlowCard(
@@ -481,7 +654,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            '${lv['faculty_name']} · ${lv['leave_type']}',
+                            '$titleName · ${lv['leave_type']}',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
@@ -498,20 +671,32 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${lv['date_range']} — ${lv['reason']}',
+                      '$dateText — ${lv['reason']}',
                       style: TextStyle(
                         fontSize: 12,
                         color: TierPalette.textSecondary(isDark),
                       ),
                     ),
-                    if (status == 'pending' &&
-                        auth.hasPermission('teachers.manage')) ...[
+                    if (canAct) ...[
                       const SizedBox(height: 10),
-                      Row(
+                      Wrap(
+                        spacing: 8,
                         children: [
+                          if (isApiLeave &&
+                              (lv['required_steps'] ?? 1) == 2 &&
+                              (lv['current_step'] ?? 1) == 1)
+                            TextButton.icon(
+                              onPressed: () =>
+                                  _actOnStaffLeave(lv['id'] as int, 'forward'),
+                              icon: const Icon(Icons.forward_rounded, size: 16),
+                              label: const Text('Forward'),
+                            ),
                           TextButton.icon(
                             onPressed: () async {
-                              if (hierarchy != null) {
+                              if (isApiLeave) {
+                                await _actOnStaffLeave(
+                                    lv['id'] as int, 'approve');
+                              } else if (hierarchy != null) {
                                 await hierarchy.updateLeaveStatus(
                                     lv['id'] as int, 'approved');
                               } else {
@@ -523,7 +708,10 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                           ),
                           TextButton.icon(
                             onPressed: () async {
-                              if (hierarchy != null) {
+                              if (isApiLeave) {
+                                await _actOnStaffLeave(
+                                    lv['id'] as int, 'reject');
+                              } else if (hierarchy != null) {
                                 await hierarchy.updateLeaveStatus(
                                     lv['id'] as int, 'rejected');
                               } else {
@@ -545,11 +733,287 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     );
   }
 
+  Future<void> _actOnStaffLeave(int leaveId, String action) async {
+    try {
+      await ApiService().post('/leaves/requests/$leaveId/action', {
+        'action': action,
+        'remarks': 'Processed via Staff Operations',
+      });
+      await _loadData();
+      if (mounted) {
+        EduFlowToast.showSuccess(context, 'Leave $action processed.');
+      }
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    }
+  }
+
+  Future<void> _openSupportStaffSheet() async {
+    final nameCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final passCtrl = TextEditingController(text: 'Welcome@123');
+    final phoneCtrl = TextEditingController();
+    final desigCtrl = TextEditingController(text: 'Support Staff');
+    String roleKey = 'support_staff';
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Onboard Support Staff',
+          icon: Icons.support_agent_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Full Name *'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: emailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'Work Email *'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: passCtrl,
+                obscureText: true,
+                decoration:
+                    const InputDecoration(labelText: 'Initial Password *'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: phoneCtrl,
+                decoration: const InputDecoration(labelText: 'Phone'),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: roleKey,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Role'),
+                items: const [
+                  DropdownMenuItem(
+                      value: 'support_staff', child: Text('Support Staff')),
+                  DropdownMenuItem(
+                      value: 'accountant', child: Text('Accountant / Bursar')),
+                  DropdownMenuItem(
+                      value: 'librarian', child: Text('Librarian')),
+                ],
+                onChanged: (v) =>
+                    setModal(() => roleKey = v ?? 'support_staff'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: desigCtrl,
+                decoration: const InputDecoration(labelText: 'Designation'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await ApiService().post('/staff-attendance/support-staff', {
+                    'full_name': nameCtrl.text.trim(),
+                    'email': emailCtrl.text.trim(),
+                    'password': passCtrl.text.trim(),
+                    'phone': phoneCtrl.text.trim().isEmpty
+                        ? null
+                        : phoneCtrl.text.trim(),
+                    'role_key': roleKey,
+                    'designation': desigCtrl.text.trim(),
+                  });
+                  if (mounted) {
+                    Navigator.pop(ctx);
+                    EduFlowToast.showSuccess(
+                        context, 'Support staff account created.');
+                    await _loadData();
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    EduFlowToast.showError(context, friendlyError(e));
+                  }
+                }
+              },
+              child: const Text('Create Staff'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openBatchStaffAttendanceSheet() async {
+    final statusMap = <int, String>{
+      for (final s in _staffDirectory)
+        if (s is Map && s['id'] != null) s['id'] as int: 'present',
+    };
+    final today = DateTime.now().toIso8601String().split('T').first;
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Batch Mark Staff Attendance ($today)',
+          icon: Icons.fact_check_rounded,
+          body: SizedBox(
+            height: 320,
+            width: 460,
+            child: ListView(
+              children: _staffDirectory.whereType<Map>().map((s) {
+                final uid = s['id'] as int;
+                return ListTile(
+                  dense: true,
+                  title: Text('${s['full_name']}'),
+                  subtitle: Text('${s['staff_category']} · ${s['role_name']}'),
+                  trailing: DropdownButton<String>(
+                    value: statusMap[uid] ?? 'present',
+                    items: const [
+                      DropdownMenuItem(value: 'present', child: Text('Present')),
+                      DropdownMenuItem(value: 'absent', child: Text('Absent')),
+                      DropdownMenuItem(
+                          value: 'half_day', child: Text('Half Day')),
+                      DropdownMenuItem(value: 'late', child: Text('Late')),
+                      DropdownMenuItem(value: 'on_duty', child: Text('On Duty')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setModal(() => statusMap[uid] = v);
+                    },
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await ApiService().post('/staff-attendance/batch', {
+                    'att_date': today,
+                    'items': statusMap.entries
+                        .map((e) => {'user_id': e.key, 'status': e.value})
+                        .toList(),
+                  });
+                  if (mounted) {
+                    Navigator.pop(ctx);
+                    EduFlowToast.showSuccess(
+                        context, 'Staff attendance recorded.');
+                    await _loadData();
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    EduFlowToast.showError(context, friendlyError(e));
+                  }
+                }
+              },
+              child: const Text('Save Attendance'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openLeavePolicySheet() async {
+    final nameCtrl = TextEditingController(text: 'Casual Leave');
+    final codeCtrl = TextEditingController(text: 'CL');
+    final quotaCtrl = TextEditingController(text: '12');
+    String appliesTo = 'all';
+    int levels = 1;
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Create Leave Policy',
+          icon: Icons.tune_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Policy Name'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: codeCtrl,
+                decoration: const InputDecoration(labelText: 'Code (e.g. CL, SL)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: quotaCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Annual Quota Days'),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: appliesTo,
+                decoration: const InputDecoration(labelText: 'Applies To'),
+                items: const [
+                  DropdownMenuItem(value: 'all', child: Text('All')),
+                  DropdownMenuItem(value: 'staff', child: Text('Staff Only')),
+                  DropdownMenuItem(value: 'student', child: Text('Students Only')),
+                ],
+                onChanged: (v) => setModal(() => appliesTo = v ?? 'all'),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<int>(
+                value: levels,
+                decoration:
+                    const InputDecoration(labelText: 'Approval Workflow Steps'),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('1-Step Direct')),
+                  DropdownMenuItem(
+                      value: 2, child: Text('2-Step (Forward + Final)')),
+                ],
+                onChanged: (v) => setModal(() => levels = v ?? 1),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await ApiService().post('/leaves/policies', {
+                    'name': nameCtrl.text.trim(),
+                    'code': codeCtrl.text.trim().toUpperCase(),
+                    'applies_to': appliesTo,
+                    'annual_quota': int.tryParse(quotaCtrl.text.trim()) ?? 12,
+                    'requires_approval_levels': levels,
+                    'is_paid': true,
+                  });
+                  if (mounted) {
+                    Navigator.pop(ctx);
+                    EduFlowToast.showSuccess(context, 'Leave policy saved.');
+                    await _loadData();
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    EduFlowToast.showError(context, friendlyError(e));
+                  }
+                }
+              },
+              child: const Text('Create Policy'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _openLeaveRequestSheet(
       AuthProvider auth, HierarchyProvider? hierarchy) async {
-    final rangeCtrl = TextEditingController(text: '2026-12-20 to 2026-12-21');
+    final today = DateTime.now().toIso8601String().split('T').first;
+    final startCtrl = TextEditingController(text: today);
+    final endCtrl = TextEditingController(text: today);
     final reasonCtrl = TextEditingController();
-    String leaveType = 'Casual Leave';
+    String leaveCode = _leavePolicies.isNotEmpty
+        ? '${_leavePolicies.first['code']}'
+        : 'CL';
     await showEduFlowModal<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -560,24 +1024,37 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
-                value: leaveType,
+                value: leaveCode,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Leave Category'),
-                items: const [
-                  DropdownMenuItem(
-                      value: 'Casual Leave', child: Text('Casual Leave')),
-                  DropdownMenuItem(
-                      value: 'Medical Leave', child: Text('Medical Leave')),
-                  DropdownMenuItem(
-                      value: 'Academic Duty', child: Text('Academic Duty')),
-                ],
-                onChanged: (v) =>
-                    setModal(() => leaveType = v ?? 'Casual Leave'),
+                items: (_leavePolicies.isNotEmpty
+                        ? _leavePolicies
+                            .map((p) => DropdownMenuItem<String>(
+                                  value: '${p['code']}',
+                                  child: Text('${p['name']} (${p['code']})'),
+                                ))
+                            .toList()
+                        : const [
+                            DropdownMenuItem(
+                                value: 'CL', child: Text('Casual Leave (CL)')),
+                            DropdownMenuItem(
+                                value: 'ML', child: Text('Medical Leave (ML)')),
+                            DropdownMenuItem(
+                                value: 'OD', child: Text('Academic Duty (OD)')),
+                          ]),
+                onChanged: (v) => setModal(() => leaveCode = v ?? 'CL'),
               ),
               const SizedBox(height: 12),
               TextField(
-                controller: rangeCtrl,
-                decoration: const InputDecoration(labelText: 'Date Range'),
+                controller: startCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'Start Date (YYYY-MM-DD)'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: endCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'End Date (YYYY-MM-DD)'),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -594,28 +1071,42 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             FilledButton(
               onPressed: () async {
                 final name = auth.user?.fullName ?? 'Faculty Member';
-                if (hierarchy != null) {
-                  await hierarchy.submitLeaveRequest(
-                    facultyName: name,
-                    leaveType: leaveType,
-                    dateRange: rangeCtrl.text.trim(),
-                    reason: reasonCtrl.text.trim().isEmpty
-                        ? 'Personal request'
-                        : reasonCtrl.text.trim(),
-                  );
-                } else {
-                  setState(() {
-                    _localLeaves.insert(0, {
-                      'id': DateTime.now().millisecondsSinceEpoch,
-                      'faculty_name': name,
-                      'leave_type': leaveType,
-                      'date_range': rangeCtrl.text.trim(),
-                      'reason': reasonCtrl.text.trim().isEmpty
-                          ? 'Personal request'
-                          : reasonCtrl.text.trim(),
-                      'status': 'pending',
-                    });
+                final reasonText = reasonCtrl.text.trim().isEmpty
+                    ? 'Personal request'
+                    : reasonCtrl.text.trim();
+                bool apiOk = false;
+                try {
+                  await ApiService().post('/leaves/requests', {
+                    'leave_type': leaveCode,
+                    'start_date': startCtrl.text.trim(),
+                    'end_date': endCtrl.text.trim(),
+                    'reason': reasonText,
                   });
+                  apiOk = true;
+                } catch (_) {}
+                if (!apiOk) {
+                  if (hierarchy != null) {
+                    await hierarchy.submitLeaveRequest(
+                      facultyName: name,
+                      leaveType: leaveCode,
+                      dateRange: '${startCtrl.text.trim()} to ${endCtrl.text.trim()}',
+                      reason: reasonText,
+                    );
+                  } else {
+                    setState(() {
+                      _localLeaves.insert(0, {
+                        'id': DateTime.now().millisecondsSinceEpoch,
+                        'faculty_name': name,
+                        'leave_type': leaveCode,
+                        'date_range':
+                            '${startCtrl.text.trim()} to ${endCtrl.text.trim()}',
+                        'reason': reasonText,
+                        'status': 'pending',
+                      });
+                    });
+                  }
+                } else {
+                  await _loadData();
                 }
                 if (mounted) {
                   Navigator.pop(ctx);
@@ -647,29 +1138,172 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
       selectedProfile = matches.isNotEmpty ? matches.first : faculty.first;
     }
 
+    final canManagePayroll = auth.hasPermission('payroll.manage') ||
+        auth.hasPermission('teachers.manage');
+    final canApprovePayroll = auth.hasPermission('payroll.approve') ||
+        auth.hasPermission('teachers.manage');
+
     final rosterSection = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Expanded(
-              child: Text(
-                'Monthly Payroll & Pay Slips',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15.5,
-                  color: TierPalette.textPrimary(isDark),
-                ),
+            Text(
+              'Monthly Payroll & Pay Slips ($_payrollMonth)',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 15.5,
+                color: TierPalette.textPrimary(isDark),
               ),
             ),
-            OutlinedButton.icon(
-              onPressed: () => _openReimbursementSheet(auth, hierarchy),
-              icon: const Icon(Icons.receipt_outlined, size: 16),
-              label: const Text('New Claim'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (canManagePayroll) ...[
+                  FilledButton.icon(
+                    onPressed: _openGeneratePayrollSheet,
+                    icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                    label: const Text('Run Payroll'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _openSalaryStructureSheet(
+                        selectedProfile?.userId ?? _selectedPayrollUserId),
+                    icon: const Icon(Icons.account_balance_wallet_outlined,
+                        size: 16),
+                    label: const Text('Set Salary'),
+                  ),
+                ],
+                OutlinedButton.icon(
+                  onPressed: () => _openReimbursementSheet(auth, hierarchy),
+                  icon: const Icon(Icons.receipt_outlined, size: 16),
+                  label: const Text('New Claim'),
+                ),
+              ],
             ),
           ],
         ),
+        if (_payslips.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Generated Payslips (${_payslips.length})',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+              color: TierPalette.textSecondary(isDark),
+            ),
+          ),
+          const SizedBox(height: 6),
+          ..._payslips.map((ps) {
+            final status = (ps['status'] ?? 'draft').toString();
+            final pid = ps['id'] as int;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: EduFlowCard(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${ps['staff_name'] ?? 'Staff'} · ${ps['month']} (${(ps['staff_category'] ?? 'teaching').toString().toUpperCase()})',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: TierPalette.textPrimary(isDark),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '$currency ${ps['net_salary']}',
+                          style: TierPalette.tabular(
+                            const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
+                              color: Color(0xFF10B981),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Present: ${ps['present_days']}/${ps['working_days']}d · Unpaid Leave: ${ps['unpaid_leave_days']}d · Leave Deduction: $currency ${ps['leave_deduction']} · Status: ${status.toUpperCase()}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: TierPalette.textSecondary(isDark),
+                      ),
+                    ),
+                    if (canApprovePayroll && status != 'paid') ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          if (status == 'draft')
+                            TextButton.icon(
+                              onPressed: () => _approvePayslip(pid),
+                              icon: const Icon(Icons.verified_outlined, size: 16),
+                              label: const Text('Approve'),
+                            ),
+                          TextButton.icon(
+                            onPressed: () => _payPayslipDialog(pid),
+                            icon: const Icon(Icons.payments_outlined, size: 16),
+                            label: const Text('Disburse / Mark Paid'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
+        if (_salaryStructures.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Configured Salary Structures (${_salaryStructures.length})',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+              color: TierPalette.textSecondary(isDark),
+            ),
+          ),
+          const SizedBox(height: 6),
+          ..._salaryStructures.map((st) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: EduFlowCard(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${st['staff_name']} (${st['designation'] ?? st['staff_category']}) · Net: $currency ${st['net_monthly']}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                            color: TierPalette.textPrimary(isDark),
+                          ),
+                        ),
+                      ),
+                      if (canManagePayroll)
+                        TextButton(
+                          onPressed: () => _openSalaryStructureSheet(
+                              st['user_id'] as int?, existing: st),
+                          child: const Text('Edit'),
+                        ),
+                    ],
+                  ),
+                ),
+              )),
+        ],
         const SizedBox(height: 10),
         if (faculty.isEmpty)
           const EduFlowCard(
@@ -2244,6 +2878,264 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _openSalaryStructureSheet(int? defaultUserId,
+      {Map<String, dynamic>? existing}) async {
+    final roster = _staffDirectory.isNotEmpty
+        ? _staffDirectory.whereType<Map>().toList()
+        : _teachers
+            .whereType<Map>()
+            .map((t) => {
+                  'id': t['user_id'] ?? t['id'],
+                  'full_name': t['full_name'],
+                  'staff_category': 'teaching',
+                })
+            .toList();
+    int? selectedUserId = existing != null
+        ? HierarchyAdapter.asInt(existing['user_id'])
+        : (defaultUserId ??
+            (roster.isNotEmpty ? HierarchyAdapter.asInt(roster.first['id']) : null));
+    if (selectedUserId == null) {
+      EduFlowToast.showError(context, 'Add teaching or support staff first.');
+      return;
+    }
+    String category =
+        (existing?['staff_category'] ?? 'teaching').toString();
+    final desigCtrl = TextEditingController(
+        text: (existing?['designation'] ?? 'Faculty / Staff').toString());
+    final basicCtrl = TextEditingController(
+        text: '${existing?['basic_salary'] ?? 25000}');
+    final hraCtrl =
+        TextEditingController(text: '${existing?['hra'] ?? 8000}');
+    final allowCtrl = TextEditingController(text: '2000');
+    final deductCtrl = TextEditingController(text: '1800');
+    final bankCtrl =
+        TextEditingController(text: '${existing?['bank_name'] ?? ''}');
+    final last4Ctrl = TextEditingController(
+        text: '${existing?['bank_account_last4'] ?? ''}');
+
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Configure Staff Salary Structure',
+          icon: Icons.account_balance_wallet_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (roster.isNotEmpty)
+                DropdownButtonFormField<int>(
+                  value: roster.any((r) =>
+                          HierarchyAdapter.asInt(r['id']) == selectedUserId)
+                      ? selectedUserId
+                      : HierarchyAdapter.asInt(roster.first['id']),
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Staff Member'),
+                  items: roster
+                      .map((r) => DropdownMenuItem<int>(
+                            value: HierarchyAdapter.asInt(r['id']),
+                            child: Text(
+                                '${r['full_name']} (${r['staff_category'] ?? 'staff'})'),
+                          ))
+                      .toList(),
+                  onChanged: (v) => setModal(() => selectedUserId = v),
+                ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: category,
+                decoration: const InputDecoration(labelText: 'Staff Category'),
+                items: const [
+                  DropdownMenuItem(value: 'teaching', child: Text('Teaching')),
+                  DropdownMenuItem(value: 'support', child: Text('Support')),
+                ],
+                onChanged: (v) => setModal(() => category = v ?? 'teaching'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                  controller: desigCtrl,
+                  decoration: const InputDecoration(labelText: 'Designation')),
+              const SizedBox(height: 10),
+              TextField(
+                controller: basicCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Basic Salary'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: hraCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'HRA'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: allowCtrl,
+                keyboardType: TextInputType.number,
+                decoration:
+                    const InputDecoration(labelText: 'Special Allowances'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: deductCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'PF / Tax Deductions'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                  controller: bankCtrl,
+                  decoration: const InputDecoration(labelText: 'Bank Name')),
+              const SizedBox(height: 10),
+              TextField(
+                  controller: last4Ctrl,
+                  decoration:
+                      const InputDecoration(labelText: 'Account Last 4 Digits')),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await ApiService().put('/payroll/structures/$selectedUserId', {
+                    'staff_category': category,
+                    'designation': desigCtrl.text.trim(),
+                    'basic_salary':
+                        double.tryParse(basicCtrl.text.trim()) ?? 0.0,
+                    'hra': double.tryParse(hraCtrl.text.trim()) ?? 0.0,
+                    'allowances': {
+                      'special': double.tryParse(allowCtrl.text.trim()) ?? 0.0
+                    },
+                    'deductions': {
+                      'pf_tax': double.tryParse(deductCtrl.text.trim()) ?? 0.0
+                    },
+                    'bank_name': bankCtrl.text.trim().isEmpty
+                        ? null
+                        : bankCtrl.text.trim(),
+                    'bank_account_last4': last4Ctrl.text.trim().isEmpty
+                        ? null
+                        : last4Ctrl.text.trim(),
+                  });
+                  if (mounted) {
+                    Navigator.pop(ctx);
+                    EduFlowToast.showSuccess(
+                        context, 'Salary structure saved.');
+                    await _loadData();
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    EduFlowToast.showError(context, friendlyError(e));
+                  }
+                }
+              },
+              child: const Text('Save Salary'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openGeneratePayrollSheet() async {
+    final monthCtrl = TextEditingController(text: _payrollMonth);
+    final daysCtrl = TextEditingController(text: '26');
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => EduFlowFormSheet(
+        title: 'Generate Monthly Payroll',
+        icon: Icons.calculate_rounded,
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: monthCtrl,
+              decoration: const InputDecoration(labelText: 'Month (YYYY-MM)'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: daysCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Working Days'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              try {
+                final m = monthCtrl.text.trim();
+                await ApiService().post('/payroll/generate', {
+                  'month': m,
+                  'working_days': int.tryParse(daysCtrl.text.trim()) ?? 26,
+                });
+                if (mounted) {
+                  setState(() => _payrollMonth = m);
+                  Navigator.pop(ctx);
+                  EduFlowToast.showSuccess(
+                      context, 'Payroll generated for $m.');
+                  await _loadData();
+                }
+              } catch (e) {
+                if (mounted) EduFlowToast.showError(context, friendlyError(e));
+              }
+            },
+            child: const Text('Generate'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _approvePayslip(int id) async {
+    try {
+      await ApiService().post('/payroll/payslips/$id/approve', {});
+      await _loadData();
+      if (mounted) EduFlowToast.showSuccess(context, 'Payslip approved.');
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    }
+  }
+
+  Future<void> _payPayslipDialog(int id) async {
+    final refCtrl = TextEditingController(
+        text: 'UTR-${DateTime.now().millisecondsSinceEpoch}');
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => EduFlowFormSheet(
+        title: 'Disburse Salary Payment',
+        icon: Icons.payments_rounded,
+        body: TextField(
+          controller: refCtrl,
+          decoration:
+              const InputDecoration(labelText: 'Bank / UTR Reference'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await ApiService().post('/payroll/payslips/$id/pay', {
+                  'payment_reference': refCtrl.text.trim(),
+                  'notify_staff': true,
+                });
+                if (mounted) {
+                  Navigator.pop(ctx);
+                  EduFlowToast.showSuccess(
+                      context, 'Salary disbursed & staff notified.');
+                  await _loadData();
+                }
+              } catch (e) {
+                if (mounted) EduFlowToast.showError(context, friendlyError(e));
+              }
+            },
+            child: const Text('Confirm Paid'),
+          ),
+        ],
       ),
     );
   }

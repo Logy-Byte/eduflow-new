@@ -29,8 +29,13 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
   List<dynamic> _classes = [];
   List<dynamic> _exams = [];
   List<dynamic> _examGrades = [];
+  List<dynamic> _apiCertificates = [];
   Map<String, dynamic>? _attSummary;
   Map<String, dynamic>? _dashOverview;
+  Map<String, dynamic>? _reportAtt;
+  Map<String, dynamic>? _reportFees;
+  Map<String, dynamic>? _reportAcademics;
+  Map<String, dynamic>? _reportPayroll;
 
   int? _selectedStudentId;
   int? _selectedExamId;
@@ -75,6 +80,11 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
       ApiService().get('/exams').catchError((_) => const []),
       ApiService().get('/attendance/summary').catchError((_) => null),
       ApiService().get('/dashboard/overview').catchError((_) => null),
+      ApiService().get('/certificates').catchError((_) => const []),
+      ApiService().get('/reports/attendance').catchError((_) => null),
+      ApiService().get('/reports/fees').catchError((_) => null),
+      ApiService().get('/reports/academics').catchError((_) => null),
+      ApiService().get('/reports/payroll').catchError((_) => null),
     ]);
     if (!mounted) return;
     final examsList = results[2] is List ? results[2] as List : const [];
@@ -91,6 +101,15 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
           results[3] is Map ? Map<String, dynamic>.from(results[3] as Map) : null;
       _dashOverview =
           results[4] is Map ? Map<String, dynamic>.from(results[4] as Map) : null;
+      _apiCertificates = results[5] is List ? results[5] as List : [];
+      _reportAtt =
+          results[6] is Map ? Map<String, dynamic>.from(results[6] as Map) : null;
+      _reportFees =
+          results[7] is Map ? Map<String, dynamic>.from(results[7] as Map) : null;
+      _reportAcademics =
+          results[8] is Map ? Map<String, dynamic>.from(results[8] as Map) : null;
+      _reportPayroll =
+          results[9] is Map ? Map<String, dynamic>.from(results[9] as Map) : null;
       if (_students.isNotEmpty && _selectedStudentId == null) {
         _selectedStudentId = HierarchyAdapter.asInt(_students.first['id']);
       }
@@ -770,6 +789,41 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                       ),
                     )),
               Divider(color: TierPalette.hairlineBorder(isDark)),
+              if (_reportAtt != null ||
+                  _reportFees != null ||
+                  _reportAcademics != null ||
+                  _reportPayroll != null) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (_reportFees != null)
+                        Chip(
+                          label: Text(
+                            'Fee Collection: ${_reportFees!['collection_rate_percent'] ?? 0}%',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      if (_reportAcademics != null)
+                        Chip(
+                          label: Text(
+                            'Exam Pass Rate: ${_reportAcademics!['overall_pass_rate_percent'] ?? 0}%',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      if (_reportPayroll != null)
+                        Chip(
+                          label: Text(
+                            'Payroll Net: ${auth.org?.currency ?? 'INR'} ${_reportPayroll!['total_net'] ?? 0}',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
               ...summaries.map((w) => Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
@@ -1064,36 +1118,73 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        FilledButton.icon(
-          onPressed: () async {
-            final name = s != null ? '${s['full_name']}' : 'Sample Student';
-            final cls =
-                s != null ? '${s['class_name'] ?? 'Class'}' : 'Grade 10 - A';
-            if (hierarchy != null) {
-              await hierarchy.recordCredential(
-                studentName: name,
-                classLabel: cls,
-                type: _certType,
-                serial: serial,
-              );
-            } else {
-              setState(() {
-                _localIssued.insert(0, {
-                  'student_name': name,
-                  'class_label': cls,
-                  'type': _certType,
-                  'serial': serial,
-                });
-              });
-            }
-            if (mounted) {
-              EduFlowToast.showSuccess(context, 'Credential $serial issued.');
-            }
-          },
-          icon: const Icon(Icons.verified_rounded, size: 18),
-          label: const Text('Issue & Log Verifiable Credential'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: () async {
+                final name = s != null ? '${s['full_name']}' : 'Sample Student';
+                final cls =
+                    s != null ? '${s['class_name'] ?? 'Class'}' : 'Grade 10 - A';
+                final apiCertType = _certType == 'tc'
+                    ? 'transfer_certificate'
+                    : (_certType == 'graduation'
+                        ? 'study'
+                        : (_certType == 'badge' ? 'achievement' : 'id_card'));
+                String issuedNumber = serial;
+                bool apiOk = false;
+                if (s != null && s['id'] != null) {
+                  try {
+                    final resp = await ApiService().post('/certificates/issue', {
+                      'student_id': s['id'],
+                      'certificate_type': apiCertType,
+                      'purpose': 'Issued from Student Services',
+                      'notify_recipient': true,
+                    });
+                    if (resp is Map && resp['certificate_number'] != null) {
+                      issuedNumber = '${resp['certificate_number']}';
+                    }
+                    apiOk = true;
+                  } catch (_) {}
+                }
+                if (!apiOk) {
+                  if (hierarchy != null) {
+                    await hierarchy.recordCredential(
+                      studentName: name,
+                      classLabel: cls,
+                      type: _certType,
+                      serial: issuedNumber,
+                    );
+                  } else {
+                    setState(() {
+                      _localIssued.insert(0, {
+                        'student_name': name,
+                        'class_label': cls,
+                        'type': _certType,
+                        'serial': issuedNumber,
+                      });
+                    });
+                  }
+                } else {
+                  await _loadData();
+                }
+                if (mounted) {
+                  EduFlowToast.showSuccess(
+                      context, 'Credential $issuedNumber issued.');
+                }
+              },
+              icon: const Icon(Icons.verified_rounded, size: 18),
+              label: const Text('Issue & Log Verifiable Credential'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _openVerifyCertificateDialog,
+              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+              label: const Text('Verify Certificate'),
+            ),
+          ],
         ),
-        if (issued.isNotEmpty) ...[
+        if (_apiCertificates.isNotEmpty || issued.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(
             'Issued Credentials Log',
@@ -1104,6 +1195,65 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
             ),
           ),
           const SizedBox(height: 8),
+          ..._apiCertificates.take(8).map((c) {
+            final revoked = c['status'] == 'revoked';
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: EduFlowCard(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${c['recipient_name'] ?? 'Student'} · ${(c['certificate_type'] ?? '').toString().toUpperCase()}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                              color: TierPalette.textPrimary(isDark),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${c['certificate_number']}',
+                          style: TierPalette.tabular(
+                            TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: revoked
+                                  ? const Color(0xFFEF4444)
+                                  : AppConstants.primaryIndigo,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Code: ${c['verification_code']} · ${revoked ? 'REVOKED' : 'VALID'}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: TierPalette.textSecondary(isDark),
+                          ),
+                        ),
+                        if (!revoked && auth.hasPermission('certificates.manage'))
+                          TextButton(
+                            onPressed: () => _revokeCertificate(c['id'] as int),
+                            child: const Text('Revoke'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
           ...issued.take(6).map((c) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: EduFlowCard(
@@ -1157,6 +1307,88 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
         const SizedBox(height: 14),
         previewCard,
       ],
+    );
+  }
+
+  Future<void> _revokeCertificate(int certId) async {
+    try {
+      await ApiService().post('/certificates/$certId/revoke', {
+        'reason': 'Revoked by administrator',
+      });
+      if (mounted) {
+        EduFlowToast.showSuccess(context, 'Certificate revoked.');
+        await _loadData();
+      }
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    }
+  }
+
+  Future<void> _openVerifyCertificateDialog() async {
+    final codeCtrl = TextEditingController();
+    Map<String, dynamic>? result;
+    String? errText;
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Verify Certificate Authenticity',
+          icon: Icons.qr_code_scanner_rounded,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: codeCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'Verification Code'),
+              ),
+              if (errText != null) ...[
+                const SizedBox(height: 8),
+                Text(errText!, style: const TextStyle(color: Colors.red)),
+              ],
+              if (result != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  result!['valid'] == true
+                      ? 'VALID · ${result!['title']} (${result!['recipient_name']})'
+                      : 'INVALID / REVOKED (${result!['status']})',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: result!['valid'] == true
+                        ? const Color(0xFF10B981)
+                        : const Color(0xFFEF4444),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            FilledButton(
+              onPressed: () async {
+                final code = codeCtrl.text.trim();
+                if (code.isEmpty) return;
+                try {
+                  final res =
+                      await ApiService().get('/certificates/verify/$code');
+                  setModal(() {
+                    result = res is Map ? Map<String, dynamic>.from(res) : null;
+                    errText = null;
+                  });
+                } catch (e) {
+                  setModal(() {
+                    result = null;
+                    errText = friendlyError(e);
+                  });
+                }
+              },
+              child: const Text('Verify'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

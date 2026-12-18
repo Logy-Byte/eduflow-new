@@ -689,7 +689,7 @@ class BentoKpiTile extends StatelessWidget {
     final resolvedBg = iconBg ?? TierPalette.softTint(iconColor, isDark);
 
     final card = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: TierPalette.surfaceCard(isDark),
         borderRadius: BorderRadius.circular(18),
@@ -742,7 +742,7 @@ class BentoKpiTile extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

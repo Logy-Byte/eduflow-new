@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     # Internal platform admin: comma-separated emails allowed to use /api/platform.
     # Empty means nobody, whatever the is_platform_admin flag says in the database.
     PLATFORM_ADMIN_EMAILS: Union[List[str], str] = []
+    # Optional shared service key for central AdminFlow control plane (X-Platform-Admin-Key)
+    PLATFORM_ADMIN_API_KEY: str = ""
 
     # Frontend & CORS
     FRONTEND_URL: str = "http://localhost:5175"

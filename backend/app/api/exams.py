@@ -347,3 +347,144 @@ async def batch_enter_grades(
 
     await db.commit()
     return {"status": "success", "message": f"Entered grades for {len(data.grades)} students"}
+
+
+def _grade_from_pct(pct: float) -> str:
+    if pct >= 90:
+        return "A+"
+    if pct >= 80:
+        return "A"
+    if pct >= 70:
+        return "B+"
+    if pct >= 60:
+        return "B"
+    if pct >= 50:
+        return "C"
+    if pct >= 35:
+        return "D"
+    return "F"
+
+
+@router.post("/{exam_id}/publish")
+async def publish_exam_results(
+    exam_id: int,
+    published: bool = True,
+    user: User = Depends(require_permission("exams.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Publish or unpublish examination results for students and parents."""
+    exam = await _get_own_exam(db, user, exam_id)
+    exam.is_published = published
+    await db.commit()
+    await db.refresh(exam)
+    return {"id": exam.id, "name": exam.name, "is_published": bool(exam.is_published)}
+
+
+@router.get("/{exam_id}/results")
+async def get_exam_results(
+    exam_id: int,
+    class_id: Optional[int] = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Computed exam result sheet with totals, percentages, grades, pass/fail, and rank."""
+    exam = await _get_own_exam(db, user, exam_id)
+    can_view_all = has_any_permission(user, "exams.grade", "exams.manage", "reports.view")
+    if not can_view_all and not exam.is_published:
+        return {"exam_id": exam.id, "exam_name": exam.name, "is_published": False, "results": []}
+
+    q = (
+        select(StudentGrade)
+        .options(
+            selectinload(StudentGrade.exam_schedule).selectinload(ExamSchedule.subject),
+            selectinload(StudentGrade.student).selectinload(StudentProfile.user),
+        )
+        .join(ExamSchedule, StudentGrade.exam_schedule_id == ExamSchedule.id)
+        .where(ExamSchedule.exam_id == exam.id)
+    )
+    if class_id is not None:
+        q = q.where(ExamSchedule.class_id == class_id)
+
+    grades = (await db.execute(q)).scalars().all()
+    by_student = {}
+    for g in grades:
+        sch = g.exam_schedule
+        st = g.student
+        if not sch or not st:
+            continue
+        bucket = by_student.setdefault(
+            st.id,
+            {
+                "student_id": st.id,
+                "student_name": st.user.full_name if st.user else None,
+                "roll_number": st.roll_number,
+                "class_id": sch.class_id,
+                "total_obtained": 0.0,
+                "total_max": 0.0,
+                "passed_all": True,
+                "subjects": [],
+            },
+        )
+        bucket["total_obtained"] += float(g.marks_obtained or 0.0)
+        bucket["total_max"] += float(sch.max_marks or 0.0)
+        passed_sub = float(g.marks_obtained or 0.0) >= float(sch.passing_marks or 0.0)
+        if not passed_sub:
+            bucket["passed_all"] = False
+        bucket["subjects"].append({
+            "subject_id": sch.subject_id,
+            "subject_name": sch.subject.name if sch.subject else None,
+            "marks_obtained": g.marks_obtained,
+            "max_marks": sch.max_marks,
+            "passing_marks": sch.passing_marks,
+            "grade_letter": g.grade_letter,
+            "passed": passed_sub,
+            "remarks": g.remarks,
+        })
+
+    rows = list(by_student.values())
+    for r in rows:
+        pct = round((r["total_obtained"] / r["total_max"] * 100.0), 2) if r["total_max"] > 0 else 0.0
+        r["percentage"] = pct
+        r["overall_grade"] = _grade_from_pct(pct)
+        r["result"] = "PASS" if (r["passed_all"] and r["subjects"]) else "FAIL"
+
+    rows.sort(key=lambda x: (-x["percentage"], -x["total_obtained"]))
+    for idx, r in enumerate(rows, start=1):
+        r["rank"] = idx
+
+    if not can_view_all:
+        own = await own_student_ids(db, user)
+        rows = [r for r in rows if r["student_id"] in own]
+
+    return {
+        "exam_id": exam.id,
+        "exam_name": exam.name,
+        "is_published": bool(exam.is_published),
+        "results": rows,
+    }
+
+
+@router.get("/{exam_id}/report-card/{student_id}")
+async def get_student_report_card(
+    exam_id: int,
+    student_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Structured student report card / marksheet for an exam."""
+    can_view_all = has_any_permission(user, "exams.grade", "exams.manage", "reports.view")
+    if not can_view_all:
+        own = await own_student_ids(db, user)
+        if student_id not in own:
+            raise HTTPException(status_code=403, detail="You may only view your own report card")
+
+    data = await get_exam_results(exam_id=exam_id, class_id=None, user=user, db=db)
+    match = next((r for r in data["results"] if r["student_id"] == student_id), None)
+    if not match:
+        raise HTTPException(status_code=404, detail="Report card not found or results not published yet")
+    return {
+        "institution": user.organization.name if user.organization else "EduFlow",
+        "exam_id": data["exam_id"],
+        "exam_name": data["exam_name"],
+        "report_card": match,
+    }

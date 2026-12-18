@@ -251,9 +251,9 @@ void main() {
       expect(liveAlert.minutesDelta, 30);
       expect(liveAlert.headline, contains('LIVE NOW'));
 
-      // Monday at 09:50 -> Period 2 (10:00-10:45) is UP NEXT IN 10M
+      // Monday at 09:50 on Dr. Priya Nair's classes -> Period 2 (10:00-10:45) is UP NEXT IN 10M
       final nextAlert = HierarchyAdapter.findActiveOrNextPeriod(
-        timetable,
+        timetable.where((s) => s['teacher_id'] == 100).toList(),
         now: DateTime(2026, 12, 14, 9, 50),
       );
       expect(nextAlert, isNotNull);

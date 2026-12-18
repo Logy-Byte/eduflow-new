@@ -8,7 +8,7 @@ import hashlib
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Tuple
+from typing import Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
@@ -48,7 +48,7 @@ def invite_url(token: str) -> str:
     return f"{settings.public_scheme}://{host}/api/invite#{token}"
 
 
-async def issue_invite(db: AsyncSession, org: Organization, user: User, created_by: int, hours: int) -> Tuple[str, int]:
+async def issue_invite(db: AsyncSession, org: Organization, user: User, created_by: Optional[int], hours: int) -> Tuple[str, int]:
     """Create a new invite and end any earlier unused ones. Returns (raw token, invite id)."""
     now = datetime.now(timezone.utc)
     await db.execute(
