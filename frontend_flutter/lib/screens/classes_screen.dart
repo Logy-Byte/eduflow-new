@@ -392,7 +392,7 @@ class _ClassesScreenState extends State<ClassesScreen> {
                                           '${c['name'] ?? ''} - ${c['section'] ?? ''}',
                                     ),
                                   ),
-                                ).then((_) => _loadData()),
+                                ).then((_) => _loadClasses()),
                         child: Padding(
                           padding: const EdgeInsets.all(14),
                         child: Column(
