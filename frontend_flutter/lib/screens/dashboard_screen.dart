@@ -73,15 +73,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final results = await Future.wait<dynamic>([
           ApiService().get('/assignments').catchError((_) => const []),
           ApiService().get('/timetable').catchError((_) => const []),
-          ApiService().get('/attendance/summary').catchError((_) => null),
+          ApiService().get('/students').catchError((_) => const []),
         ]);
+        if (!mounted) return;
+        final kids = results[2] is List ? results[2] as List : [];
+        Map<String, dynamic>? attSummary;
+        if (kids.isNotEmpty && kids.first is Map) {
+          final firstId = HierarchyAdapter.asInt((kids.first as Map)['id']);
+          if (firstId != null) {
+            final ov = await ApiService()
+                .get('/students/$firstId/overview')
+                .catchError((_) => null);
+            if (ov is Map && ov['attendance'] is Map) {
+              attSummary = {
+                'attendance_rate_percent': ov['attendance']['rate_percent'],
+              };
+            }
+          }
+        }
         if (!mounted) return;
         setState(() {
           _studentAssignments = results[0] is List ? results[0] as List : [];
           _liveTimetable = results[1] is List ? results[1] as List : [];
-          _studentAttendanceSummary = results[2] is Map
-              ? Map<String, dynamic>.from(results[2] as Map)
-              : null;
+          _linkedChildren = kids;
+          _studentAttendanceSummary = attSummary;
         });
       } catch (_) {}
       return;
@@ -90,12 +105,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (auth.isAuthenticated) {
       await HierarchyProvider.maybeOf(context, listen: false)?.refreshAll();
       if (!mounted) return;
-      if (userType == 'parent') {
-        final kids = await ApiService().get('/students').catchError((_) => const []);
-        if (mounted && kids is List) {
-          setState(() => _linkedChildren = kids);
-        }
-      }
       final slots =
           HierarchyProvider.maybeOf(context, listen: false)?.timetableSlots ??
               const [];
