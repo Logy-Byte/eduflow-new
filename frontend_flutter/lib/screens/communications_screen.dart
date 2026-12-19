@@ -24,15 +24,18 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
   String _channel = 'email'; // email, sms, call, whatsapp
   String _category = 'general';
   String _audience = 'parents'; // manual, all, students, parents, teachers, support_staff
+  String _callMode = 'one_way_tts'; // one_way_tts, one_way_audio, interactive_ai
   int? _classId;
 
   Map<String, dynamic> _categoriesMap = {};
+  List<dynamic> _presets = [];
   List<dynamic> _classes = [];
   List<dynamic> _logs = [];
 
   final _recipientsCtrl = TextEditingController();
   final _subjectCtrl = TextEditingController();
   final _messageCtrl = TextEditingController();
+  final _audioUrlCtrl = TextEditingController();
   final _consentCtrl = TextEditingController(text: 'Institution portal opt-in');
 
   static const Map<String, String> _fallbackCategories = {
@@ -60,6 +63,7 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
     _recipientsCtrl.dispose();
     _subjectCtrl.dispose();
     _messageCtrl.dispose();
+    _audioUrlCtrl.dispose();
     _consentCtrl.dispose();
     super.dispose();
   }
@@ -76,6 +80,9 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
       final catRes = results[0];
       if (catRes is Map && catRes['categories'] is Map) {
         _categoriesMap = Map<String, dynamic>.from(catRes['categories'] as Map);
+      }
+      if (catRes is Map && catRes['presets'] is List) {
+        _presets = catRes['presets'] as List;
       }
       _classes = results[1] is List ? results[1] as List : [];
       _logs = results[2] is List ? results[2] as List : [];
@@ -97,8 +104,17 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
       );
       return;
     }
-    if (_channel != 'email' && _messageCtrl.text.trim().isEmpty) {
-      EduFlowToast.showError(context, 'Enter a message to send.');
+    if (_channel != 'email' &&
+        _messageCtrl.text.trim().isEmpty &&
+        !(_channel == 'call' &&
+            _callMode == 'one_way_audio' &&
+            _audioUrlCtrl.text.trim().isNotEmpty)) {
+      EduFlowToast.showError(
+        context,
+        _channel == 'call' && _callMode == 'one_way_audio'
+            ? 'Provide an audio URL or a fallback message.'
+            : 'Enter a message to send.',
+      );
       return;
     }
 
@@ -129,7 +145,13 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
           'to_phones': manualList,
           if (_audience != 'manual') 'audience': _audience,
           if (_classId != null) 'class_id': _classId,
-          'text': _messageCtrl.text.trim(),
+          if (_messageCtrl.text.trim().isNotEmpty)
+            'text': _messageCtrl.text.trim(),
+          if (_channel == 'call') 'call_mode': _callMode,
+          if (_channel == 'call' &&
+              _callMode == 'one_way_audio' &&
+              _audioUrlCtrl.text.trim().isNotEmpty)
+            'audio_url': _audioUrlCtrl.text.trim(),
           if (_channel == 'call') 'consent': _consentCtrl.text.trim(),
         });
       }
@@ -238,6 +260,37 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
             onSelected: (c) => setState(() => _channel = c),
           ),
           const SizedBox(height: 14),
+          if (_presets.isNotEmpty) ...[
+            Text(
+              'Quick Reason Templates (Holiday, Performance, Absentee, PTM)',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: TierPalette.textSecondary(isDark),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: _presets.whereType<Map>().map((p) {
+                return ActionChip(
+                  label: Text('${p['label'] ?? p['key']}',
+                      style: const TextStyle(fontSize: 12)),
+                  onPressed: () {
+                    setState(() {
+                      if (p['category'] != null) {
+                        _category = p['category'].toString();
+                      }
+                      _subjectCtrl.text = (p['subject'] ?? '').toString();
+                      _messageCtrl.text = (p['text'] ?? '').toString();
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 14),
+          ],
           DropdownButtonFormField<String>(
             value: categoryEntries.any((e) => e.key == _category)
                 ? _category
@@ -307,6 +360,41 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
             decoration: const InputDecoration(labelText: 'Message Content'),
           ),
           if (_channel == 'call') ...[
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _callMode,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Voice Call Mode',
+                prefixIcon: Icon(Icons.phone_in_talk_outlined, size: 20),
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 'one_way_tts',
+                  child: Text('Play Message Only (One-Way TTS · No Input)'),
+                ),
+                DropdownMenuItem(
+                  value: 'one_way_audio',
+                  child: Text('Play Audio Recording Only (One-Way · No Input)'),
+                ),
+                DropdownMenuItem(
+                  value: 'interactive_ai',
+                  child: Text('Two-Way Interactive AI Voice Call'),
+                ),
+              ],
+              onChanged: (v) => setState(() => _callMode = v ?? 'one_way_tts'),
+            ),
+            if (_callMode == 'one_way_audio') ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _audioUrlCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Audio Recording URL (.mp3 / .wav)',
+                  hintText: 'https://cdn.example.com/holiday-announcement.mp3',
+                  prefixIcon: Icon(Icons.audiotrack_rounded, size: 20),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             TextField(
               controller: _consentCtrl,

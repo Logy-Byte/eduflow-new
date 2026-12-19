@@ -465,15 +465,66 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 ],
               ),
               if (_canMark)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text(
-                    'Notify absent parents (Email & SMS)',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                  ),
-                  value: _notifyAbsentParents,
-                  onChanged: (v) => setState(() => _notifyAbsentParents = v),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text(
+                        'Notify absent parents (Call, SMS, WhatsApp & Email)',
+                        style: TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                      value: _notifyAbsentParents,
+                      onChanged: (v) =>
+                          setState(() => _notifyAbsentParents = v),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        onPressed: _isSaving
+                            ? null
+                            : () async {
+                                try {
+                                  final d = _selectedDate
+                                      .toIso8601String()
+                                      .split('T')
+                                      .first;
+                                  final res = await ApiService().post(
+                                    '/attendance/notify-absentees',
+                                    {
+                                      'att_date': d,
+                                      if (_selectedClassId != null)
+                                        'class_id': _selectedClassId,
+                                      'channels': [
+                                        'call',
+                                        'sms',
+                                        'whatsapp',
+                                        'email'
+                                      ],
+                                    },
+                                  );
+                                  if (!mounted) return;
+                                  final n = res is Map
+                                      ? (res['notified_students'] ?? 0)
+                                      : 0;
+                                  EduFlowToast.showSuccess(
+                                    context,
+                                    'Absentee Call/SMS/WhatsApp/Email sent for $n student(s).',
+                                  );
+                                } catch (e) {
+                                  if (mounted) {
+                                    EduFlowToast.showError(
+                                        context, friendlyError(e));
+                                  }
+                                }
+                              },
+                        icon: const Icon(Icons.call_outlined, size: 16),
+                        label: const Text('Call / Notify Absent Parents Now'),
+                      ),
+                    ),
+                  ],
                 ),
               const SizedBox(height: 10),
               ListView.separated(

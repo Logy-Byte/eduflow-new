@@ -31,8 +31,49 @@ class HubMessageRequest(BaseModel):
     template_key: Optional[str] = None
     channel_id: Optional[str] = None
     text: Optional[str] = None
+    audio_url: Optional[str] = None
+    call_mode: Literal["one_way_tts", "one_way_audio", "interactive_ai"] = "one_way_tts"
     context: Dict[str, Any] = Field(default_factory=dict)
     consent: Optional[str] = None
+
+
+BROADCAST_PRESETS = [
+    {
+        "key": "holiday_reason",
+        "label": "Holiday Announcement",
+        "category": "general",
+        "subject": "Holiday Notice — {{school_name}}",
+        "text": "Dear Parent, please note that {{school_name}} is declared a holiday today due to {{reason}}. Regular classes will resume as scheduled.",
+    },
+    {
+        "key": "low_performance",
+        "label": "Student Performance Alert",
+        "category": "academic",
+        "subject": "Academic Progress Update — {{school_name}}",
+        "text": "Dear Parent, this is an academic update from {{school_name}}: your child needs extra attention in recent assessments/classwork. Please connect with the class teacher.",
+    },
+    {
+        "key": "absentee_alert",
+        "label": "Absentee Intimation",
+        "category": "attendance",
+        "subject": "Absence Alert — {{school_name}}",
+        "text": "Dear Parent, your child was marked absent today at {{school_name}}. Please inform the school office with the reason.",
+    },
+    {
+        "key": "ptm_reminder",
+        "label": "Parent-Teacher Meeting",
+        "category": "general",
+        "subject": "Parent-Teacher Meeting Reminder",
+        "text": "Dear Parent, you are invited to the Parent-Teacher Meeting at {{school_name}} to discuss your child's progress.",
+    },
+    {
+        "key": "emergency_alert",
+        "label": "Emergency / Urgent Circular",
+        "category": "general",
+        "subject": "Urgent Notice from {{school_name}}",
+        "text": "Urgent notice from {{school_name}}: please check the parent portal or contact the school office immediately.",
+    },
+]
 
 
 async def _resolve_audience_targets(
@@ -89,6 +130,8 @@ async def list_communication_categories(
         "categories": COMMUNICATION_CATEGORIES,
         "available_email_templates": sorted(email_service.templates.keys()),
         "channels": ["email", "sms", "call", "whatsapp"],
+        "call_modes": ["one_way_tts", "one_way_audio", "interactive_ai"],
+        "presets": BROADCAST_PRESETS,
     }
 
 
@@ -170,6 +213,8 @@ async def _dispatch_phone_channel(
             template_key=body.template_key,
             channel_id=body.channel_id,
             text=body.text,
+            audio_url=body.audio_url,
+            call_mode=body.call_mode if channel == "call" else None,
             context=ctx,
             consent=body.consent,
             db=db,

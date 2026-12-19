@@ -1,12 +1,14 @@
 from datetime import date
 from typing import List, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
 from app.core.db import get_db
+from app.core.notifications.absentee_scheduler import dispatch_absentee_notifications, scheduler_config
 from app.core.notifications.comms_service import comms_service
 from app.models import SchoolClass, StudentAttendance, StudentProfile, User
 from app.schemas.schemas import BatchAttendanceRequest, StudentAttendanceOut
@@ -244,3 +246,53 @@ async def attendance_summary(
         "total_marked": total_marked,
         "attendance_rate_percent": rate,
     }
+
+
+class NotifyAbsenteesRequest(BaseModel):
+    att_date: Optional[date] = None
+    class_id: Optional[int] = None
+    channels: List[str] = Field(default_factory=lambda: ["call", "sms", "whatsapp", "email"])
+    include_staff: bool = False
+
+
+@router.get("/scheduler-status")
+async def get_absentee_scheduler_status(
+    user: User = Depends(require_permission("attendance.mark")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return daily absentee scheduler configuration and today's absent student count."""
+    today = date.today()
+    absent_count = (
+        await db.execute(
+            select(func.count(StudentAttendance.id)).where(
+                StudentAttendance.organization_id == user.organization_id,
+                StudentAttendance.date == today,
+                StudentAttendance.status == "absent",
+            )
+        )
+    ).scalar() or 0
+    return {
+        **scheduler_config(),
+        "today_absent_count": absent_count,
+    }
+
+
+@router.post("/notify-absentees")
+async def trigger_absentee_notifications(
+    body: Optional[NotifyAbsenteesRequest] = None,
+    user: User = Depends(require_permission("attendance.mark")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Manually trigger parent Call/SMS/WhatsApp/Email notifications for absent students (and optionally staff)."""
+    req = body or NotifyAbsenteesRequest()
+    if req.class_id is not None and not await _class_in_org(db, req.class_id, user.organization_id):
+        raise HTTPException(status_code=404, detail="Class not found")
+    return await dispatch_absentee_notifications(
+        db,
+        org_id=user.organization_id,
+        target_date=req.att_date,
+        class_id=req.class_id,
+        channels=req.channels,
+        include_staff=req.include_staff,
+        triggered_by_user_id=user.id,
+    )

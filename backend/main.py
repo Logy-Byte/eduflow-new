@@ -73,8 +73,19 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[EduFlow Startup] Plans notice: {e}")
 
-    yield
-    await engine.dispose()
+    # 4. Start daily absentee call/message scheduler
+    from app.core.notifications.absentee_scheduler import absentee_scheduler_loop
+    scheduler_task = asyncio.create_task(absentee_scheduler_loop())
+
+    try:
+        yield
+    finally:
+        scheduler_task.cancel()
+        try:
+            await scheduler_task
+        except asyncio.CancelledError:
+            pass
+        await engine.dispose()
 
 
 app = FastAPI(

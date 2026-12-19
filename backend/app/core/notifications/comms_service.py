@@ -192,6 +192,8 @@ class CommsService:
         template_key: Optional[str] = None,
         channel_id: Optional[str] = None,
         text: Optional[str] = None,
+        audio_url: Optional[str] = None,
+        call_mode: Optional[str] = None,
         context: Optional[Dict[str, Any]] = None,
         consent: Optional[str] = None,
         idempotency_key: Optional[str] = None,
@@ -205,10 +207,18 @@ class CommsService:
 
         resolved_channel_id = self._channel_id_for(channel, channel_id)
         idem = idempotency_key or str(uuid.uuid4())
+        ctx_payload = dict(context or {})
+        if channel == "call":
+            effective_mode = call_mode or ("one_way_audio" if audio_url else "one_way_tts")
+            ctx_payload["call_mode"] = effective_mode
+            ctx_payload["wait_for_input"] = effective_mode == "interactive_ai"
+            if audio_url:
+                ctx_payload["audio_url"] = audio_url.strip()
+
         payload: Dict[str, Any] = {
             "channel": channel,
             "to": clean_phone,
-            "context": dict(context or {}),
+            "context": ctx_payload,
             "category": "transactional",
             "idempotency_key": idem[:200],
         }
@@ -218,6 +228,8 @@ class CommsService:
             payload["channel_id"] = resolved_channel_id
         if text:
             payload["text"] = text
+        if audio_url:
+            payload["audio_url"] = audio_url.strip()
         if consent:
             payload["consent"] = consent
         elif channel == "call":
