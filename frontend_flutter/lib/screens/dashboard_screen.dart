@@ -11,6 +11,7 @@ import '../widgets/api_error_notice.dart';
 import '../widgets/eduflow_illustrations.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/tier_architecture_widgets.dart';
+import 'student_detail_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   final ValueChanged<int> onNavigate;
@@ -30,6 +31,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Student / Faculty live timetable & LMS cockpit state
   List<dynamic> _studentAssignments = [];
   List<dynamic> _liveTimetable = [];
+  List<dynamic> _linkedChildren = [];
   Map<String, dynamic>? _studentAttendanceSummary;
 
   @override
@@ -88,6 +90,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (auth.isAuthenticated) {
       await HierarchyProvider.maybeOf(context, listen: false)?.refreshAll();
       if (!mounted) return;
+      if (userType == 'parent') {
+        final kids = await ApiService().get('/students').catchError((_) => const []);
+        if (mounted && kids is List) {
+          setState(() => _linkedChildren = kids);
+        }
+      }
       final slots =
           HierarchyProvider.maybeOf(context, listen: false)?.timetableSlots ??
               const [];
@@ -370,6 +378,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ],
                 ),
                 const SizedBox(height: 22),
+                if ((HierarchyAdapter.asInt(kpis['total_classes']) == 0) ||
+                    (HierarchyAdapter.asInt(kpis['total_teachers']) == 0) ||
+                    (HierarchyAdapter.asInt(kpis['total_students']) == 0)) ...[
+                  _buildOnboardingChecklist(kpis, isDark),
+                  const SizedBox(height: 20),
+                ],
               ],
 
               // Tier 3 Campus Leadership — 3 Academic Wings
@@ -774,11 +788,78 @@ class _DashboardScreenState extends State<DashboardScreen> {
         .where((s) => HierarchyAdapter.asInt(s['day_of_week']) == todayIndex)
         .toList();
 
+    final auth = context.read<AuthProvider>();
+    final isParent = auth.user?.userType == 'parent';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (isParent) ...[
+          Text(
+            'My Children (${_linkedChildren.length})',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: TierPalette.textPrimary(isDark),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (_linkedChildren.isEmpty)
+            const EduFlowCard(
+              child: Text(
+                  'No children linked yet. Ask school admin to add your parent email on your child profile.'),
+            )
+          else
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: _linkedChildren.whereType<Map>().map((kid) {
+                final kidId = HierarchyAdapter.asInt(kid['id']);
+                return SizedBox(
+                  width: 260,
+                  child: EduFlowCard(
+                    onTap: kidId == null
+                        ? null
+                        : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => StudentDetailScreen(
+                                  studentId: kidId,
+                                  title: '${kid['full_name'] ?? 'Student'}',
+                                ),
+                              ),
+                            ),
+                    child: Row(
+                      children: [
+                        const CircleAvatar(child: Icon(Icons.school_rounded)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${kid['full_name'] ?? ''}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                              Text(
+                                '${kid['class_name'] ?? 'Registered'}${kid['roll_number'] != null ? ' · Roll ${kid['roll_number']}' : ''}',
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: TierPalette.textSecondary(isDark)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          const SizedBox(height: 18),
+        ],
         Text(
-          'Student Academic Cockpit',
+          isParent ? 'Parent Academic Cockpit' : 'Student Academic Cockpit',
           style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.bold,
@@ -869,6 +950,66 @@ class _DashboardScreenState extends State<DashboardScreen> {
             overflow: TextOverflow.ellipsis,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildOnboardingChecklist(Map<dynamic, dynamic> kpis, bool isDark) {
+    final hasClasses = HierarchyAdapter.asInt(kpis['total_classes']) > 0;
+    final hasTeachers = HierarchyAdapter.asInt(kpis['total_teachers']) > 0;
+    final hasStudents = HierarchyAdapter.asInt(kpis['total_students']) > 0;
+    return EduFlowCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Quick Institution Setup Checklist',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+          ),
+          const SizedBox(height: 8),
+          _checkStep('1. Create Classes & Subjects', hasClasses,
+              () => widget.onNavigate(3), isDark),
+          _checkStep('2. Add Faculty / Lecturers', hasTeachers,
+              () => widget.onNavigate(2), isDark),
+          _checkStep('3. Add Students & Parent Contacts', hasStudents,
+              () => widget.onNavigate(1), isDark),
+          _checkStep('4. Schedule Timetable & Take Attendance', false,
+              () => widget.onNavigate(4), isDark),
+        ],
+      ),
+    );
+  }
+
+  Widget _checkStep(
+      String title, bool done, VoidCallback onTap, bool isDark) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+        child: Row(
+          children: [
+            Icon(
+              done ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+              size: 18,
+              color: done
+                  ? const Color(0xFF10B981)
+                  : TierPalette.textSecondary(isDark),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  decoration: done ? TextDecoration.lineThrough : null,
+                ),
+              ),
+            ),
+            const Icon(Icons.arrow_forward_ios_rounded, size: 13),
+          ],
+        ),
       ),
     );
   }

@@ -783,3 +783,39 @@ class CommunicationLog(Base):
     sent_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
+
+class CommunicationCampaign(Base):
+    """Scheduled or recurring broadcast/calling campaign with calling hours & retry rules."""
+    __tablename__ = "communication_campaigns"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(160), nullable=False)
+    channel = Column(String(20), nullable=False, default="call")  # call, sms, whatsapp, email
+    category = Column(String(40), nullable=False, default="general")
+    audience = Column(String(40), nullable=False, default="parents")
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True)
+    call_mode = Column(String(30), default="one_way_tts")  # one_way_tts, one_way_audio, interactive_ai
+    audio_url = Column(String(500), nullable=True)
+    message_text = Column(Text, nullable=True)
+    calling_hours_start = Column(String(10), default="09:00")
+    calling_hours_end = Column(String(10), default="19:00")
+    max_retries = Column(Integer, default=2)
+    retry_interval_minutes = Column(Integer, default=30)
+    status = Column(String(20), default="active")  # active, paused, cancelled, completed
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class CommunicationOptOut(Base):
+    """Do-Not-Call / Do-Not-Disturb opt-out registry per institution."""
+    __tablename__ = "communication_opt_outs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    target = Column(String(255), nullable=False, index=True)  # phone or email
+    channel = Column(String(20), default="all")  # all, call, sms, whatsapp, email
+    reason = Column(String(255), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+

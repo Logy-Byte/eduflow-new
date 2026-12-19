@@ -38,6 +38,8 @@ from app.models.models import (
     LeaveApprovalLog,
     IssuedCertificate,
     CommunicationLog,
+    CommunicationCampaign,
+    CommunicationOptOut,
 )
 
 __all__ = [
@@ -80,4 +82,6 @@ __all__ = [
     "LeaveApprovalLog",
     "IssuedCertificate",
     "CommunicationLog",
+    "CommunicationCampaign",
+    "CommunicationOptOut",
 ]

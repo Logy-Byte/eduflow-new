@@ -81,6 +81,75 @@ class _StudentsScreenState extends State<StudentsScreen> {
         ?.refreshAll(force: true);
   }
 
+  Future<void> _showBulkImportDialog() async {
+    final csvCtrl = TextEditingController(
+      text:
+          'full_name,email,password,class_name,roll_number,phone,parent_name,parent_email,parent_phone\n'
+          'Aarav Kumar,aarav@school.edu,Welcome@123,Grade1 - A,1A-01,+919876543210,Ramesh Kumar,ramesh@parent.com,+919876543211',
+    );
+    bool importing = false;
+    String? err;
+    await showEduFlowModal<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Bulk Student & Parent Import (CSV)',
+          subtitle:
+              'Paste CSV rows; auto-matches classes and links/creates parent accounts',
+          icon: Icons.upload_file_rounded,
+          error: err,
+          body: TextField(
+            controller: csvCtrl,
+            maxLines: 7,
+            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+            decoration: const InputDecoration(
+              labelText: 'CSV Data (header + rows)',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: importing ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: importing
+                  ? null
+                  : () async {
+                      setModal(() {
+                        importing = true;
+                        err = null;
+                      });
+                      try {
+                        final res = await ApiService().post(
+                          '/students/bulk-import',
+                          {'csv_text': csvCtrl.text},
+                        );
+                        if (!mounted) return;
+                        Navigator.pop(ctx);
+                        final imported = res is Map ? (res['imported'] ?? 0) : 0;
+                        final skipped = res is Map ? (res['skipped'] ?? 0) : 0;
+                        EduFlowToast.showSuccess(
+                          context,
+                          'Imported $imported student(s) ($skipped skipped).',
+                        );
+                        await _loadData();
+                      } catch (e) {
+                        setModal(() {
+                          importing = false;
+                          err = friendlyError(e);
+                        });
+                      }
+                    },
+              icon: const Icon(Icons.cloud_upload_outlined, size: 17),
+              label: Text(importing ? 'Importing...' : 'Import Students'),
+            ),
+          ],
+        ),
+      ),
+    );
+    csvCtrl.dispose();
+  }
+
   Future<void> _editStudent(Map<String, dynamic> s) async {
     final data =
         await showStudentEditForm(context, student: s, classes: _classes);
@@ -259,6 +328,17 @@ class _StudentsScreenState extends State<StudentsScreen> {
                 requiresSignIn: _requiresSignIn,
               ),
               const SizedBox(height: 12),
+            ],
+            if (canManage) ...[
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed: _showBulkImportDialog,
+                  icon: const Icon(Icons.upload_file_rounded, size: 16),
+                  label: const Text('Bulk Import (CSV)'),
+                ),
+              ),
+              const SizedBox(height: 8),
             ],
             Container(
               decoration: BoxDecoration(

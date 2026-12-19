@@ -652,3 +652,110 @@ async def student_overview(
         "library_issues": library_issues,
         "activity": activity,
     }
+
+
+@router.post("/bulk-import")
+async def bulk_import_students(
+    payload: dict,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Bulk import students from CSV text or JSON rows, auto-linking parent logins and matching classes."""
+    import csv
+    import io
+
+    rows = payload.get("rows")
+    if not isinstance(rows, list):
+        csv_text = (payload.get("csv_text") or "").strip()
+        if not csv_text:
+            raise HTTPException(status_code=422, detail="Provide 'rows' list or 'csv_text'")
+        reader = csv.DictReader(io.StringIO(csv_text))
+        rows = [dict(r) for r in reader]
+
+    student_role = (
+        await db.execute(select(Role).where(Role.organization_id == user.organization_id, Role.key == "student"))
+    ).scalar_one_or_none()
+    if not student_role:
+        raise HTTPException(status_code=400, detail="Student role not configured")
+
+    classes_list = (
+        await db.execute(select(SchoolClass).where(SchoolClass.organization_id == user.organization_id))
+    ).scalars().all()
+    class_lookup = {f"{c.name} - {c.section}".strip().lower(): c for c in classes_list}
+    class_name_only = {c.name.strip().lower(): c for c in classes_list}
+
+    imported = 0
+    skipped = 0
+    errors: List[str] = []
+
+    for idx, row in enumerate(rows, start=1):
+        full_name = (row.get("full_name") or "").strip()
+        email = (row.get("email") or "").strip().lower()
+        password = (row.get("password") or "Welcome@123").strip()
+        if not full_name or not email:
+            skipped += 1
+            errors.append(f"Row {idx}: missing full_name or email")
+            continue
+
+        dup = (
+            await db.execute(
+                select(User.id).where(User.organization_id == user.organization_id, func.lower(User.email) == email)
+            )
+        ).scalar_one_or_none()
+        if dup:
+            skipped += 1
+            errors.append(f"Row {idx}: duplicate email {email}")
+            continue
+
+        cls_key = (row.get("class_name") or "").strip().lower()
+        matched_cls = class_lookup.get(cls_key) or class_name_only.get(cls_key)
+
+        new_user = User(
+            organization_id=user.organization_id,
+            campus_id=user.campus_id,
+            role_id=student_role.id,
+            email=email,
+            hashed_password=get_password_hash(password if len(password) >= 6 else "Welcome@123"),
+            full_name=full_name,
+            phone=(row.get("phone") or "").strip() or None,
+            user_type="student",
+            is_active=True,
+        )
+        db.add(new_user)
+        await db.flush()
+
+        p_email = (row.get("parent_email") or "").strip() or None
+        p_name = (row.get("parent_name") or "").strip() or None
+        p_phone = (row.get("parent_phone") or "").strip() or None
+        parent_uid = await _resolve_or_create_parent_user(
+            db,
+            org_id=user.organization_id,
+            campus_id=user.campus_id,
+            parent_email=p_email,
+            parent_name=p_name,
+            parent_phone=p_phone,
+            parent_password=None,
+            fallback_password=password,
+        )
+
+        db.add(
+            StudentProfile(
+                user_id=new_user.id,
+                organization_id=user.organization_id,
+                campus_id=user.campus_id,
+                class_id=matched_cls.id if matched_cls else None,
+                shift_id=matched_cls.shift_id if matched_cls else None,
+                roll_number=(row.get("roll_number") or "").strip() or None,
+                admission_number=f"ADM-{new_user.id:04d}",
+                emergency_contact=(row.get("phone") or "").strip() or None,
+                parent_user_id=parent_uid,
+                parent_name=p_name,
+                parent_phone=p_phone,
+                parent_email=p_email,
+                status="active" if matched_cls else "registered",
+            )
+        )
+        imported += 1
+
+    await db.commit()
+    return {"imported": imported, "skipped": skipped, "errors": errors[:20]}

@@ -17,7 +17,7 @@ class CommunicationsScreen extends StatefulWidget {
 }
 
 class _CommunicationsScreenState extends State<CommunicationsScreen> {
-  int _tab = 0; // 0: Compose, 1: Delivery Logs
+  int _tab = 0; // 0: Compose, 1: Delivery Logs, 2: Campaigns & DND
   bool _loading = true;
   bool _sending = false;
 
@@ -25,12 +25,15 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
   String _category = 'general';
   String _audience = 'parents'; // manual, all, students, parents, teachers, support_staff
   String _callMode = 'one_way_tts'; // one_way_tts, one_way_audio, interactive_ai
+  String _logFilterChannel = 'all';
   int? _classId;
 
   Map<String, dynamic> _categoriesMap = {};
   List<dynamic> _presets = [];
   List<dynamic> _classes = [];
   List<dynamic> _logs = [];
+  List<dynamic> _campaigns = [];
+  List<dynamic> _optOuts = [];
 
   final _recipientsCtrl = TextEditingController();
   final _subjectCtrl = TextEditingController();
@@ -74,6 +77,8 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
       ApiService().get('/communications/categories').catchError((_) => null),
       ApiService().get('/classes').catchError((_) => const []),
       ApiService().get('/communications/logs').catchError((_) => const []),
+      ApiService().get('/communications/campaigns').catchError((_) => const []),
+      ApiService().get('/communications/opt-out').catchError((_) => const []),
     ]);
     if (!mounted) return;
     setState(() {
@@ -86,6 +91,8 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
       }
       _classes = results[1] is List ? results[1] as List : [];
       _logs = results[2] is List ? results[2] as List : [];
+      _campaigns = results[3] is List ? results[3] as List : [];
+      _optOuts = results[4] is List ? results[4] as List : [];
       _loading = false;
     });
   }
@@ -201,9 +208,13 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
             child: EduFlowFilterTabs<int>(
-              items: const [0, 1],
+              items: const [0, 1, 2],
               selectedItem: _tab,
-              labelBuilder: (i) => i == 0 ? 'Multi-Channel Dispatch' : 'Delivery Logs (${_logs.length})',
+              labelBuilder: (i) {
+                if (i == 0) return 'Multi-Channel Dispatch';
+                if (i == 1) return 'Delivery Logs (${_logs.length})';
+                return 'Campaigns & DND (${_campaigns.length})';
+              },
               onSelected: (i) => setState(() => _tab = i),
             ),
           ),
@@ -212,7 +223,9 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
               padding: const EdgeInsets.all(16),
               child: _tab == 0
                   ? _buildComposeCard(canSend, isDark)
-                  : _buildLogsList(isDark),
+                  : (_tab == 1
+                      ? _buildLogsList(isDark)
+                      : _buildCampaignsAndDnd(canSend, isDark)),
             ),
           ),
         ],
@@ -416,13 +429,29 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
   }
 
   Widget _buildLogsList(bool isDark) {
-    if (_logs.isEmpty) {
-      return const EduFlowCard(
-        child: Text('No Email, SMS, Voice Call, or WhatsApp dispatches logged yet.'),
-      );
-    }
+    final filtered = _logFilterChannel == 'all'
+        ? _logs
+        : _logs
+            .where((r) =>
+                (r['channel'] ?? '').toString().toLowerCase() ==
+                _logFilterChannel)
+            .toList();
     return Column(
-      children: _logs.map((row) {
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        EduFlowFilterTabs<String>(
+          items: const ['all', 'call', 'sms', 'whatsapp', 'email'],
+          selectedItem: _logFilterChannel,
+          labelBuilder: (c) => c == 'all' ? 'All Channels' : c.toUpperCase(),
+          onSelected: (c) => setState(() => _logFilterChannel = c),
+        ),
+        const SizedBox(height: 12),
+        if (filtered.isEmpty)
+          const EduFlowCard(
+            child: Text('No Email, SMS, Voice Call, or WhatsApp dispatches logged yet.'),
+          )
+        else
+          ...filtered.map((row) {
         final ok = row['status'] == 'sent' || row['status'] == 'queued';
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
@@ -465,7 +494,172 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
             ),
           ),
         );
-      }).toList(),
+      }),
+      ],
+    );
+  }
+
+  Widget _buildCampaignsAndDnd(bool canSend, bool isDark) {
+    final dndCtrl = TextEditingController();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        EduFlowCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Automated Calling & Broadcast Campaigns',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                  if (canSend)
+                    FilledButton.icon(
+                      onPressed: () async {
+                        await ApiService().post('/communications/campaigns', {
+                          'name':
+                              'Daily ${_category.toUpperCase()} (${_channel.toUpperCase()})',
+                          'channel': _channel,
+                          'category': _category,
+                          'audience':
+                              _audience == 'manual' ? 'parents' : _audience,
+                          if (_classId != null) 'class_id': _classId,
+                          'call_mode': _callMode,
+                          if (_audioUrlCtrl.text.trim().isNotEmpty)
+                            'audio_url': _audioUrlCtrl.text.trim(),
+                          if (_messageCtrl.text.trim().isNotEmpty)
+                            'message_text': _messageCtrl.text.trim(),
+                        });
+                        if (mounted) {
+                          EduFlowToast.showSuccess(context, 'Campaign created.');
+                          _loadData();
+                        }
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Save Current as Campaign'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (_campaigns.isEmpty)
+                const Text('No campaigns saved yet.')
+              else
+                ..._campaigns.whereType<Map>().map((c) {
+                  final st = '${c['status'] ?? 'active'}';
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${c['name']}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                              Text(
+                                '${c['channel']} · ${c['calling_hours_start']}-${c['calling_hours_end']} · Retries: ${c['max_retries']} · Status: ${st.toUpperCase()}',
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: TierPalette.textSecondary(isDark)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (canSend)
+                          Wrap(
+                            spacing: 4,
+                            children: [
+                              if (st == 'active')
+                                TextButton(
+                                  onPressed: () async {
+                                    await ApiService().post(
+                                        '/communications/campaigns/${c['id']}/status',
+                                        {'status': 'paused'});
+                                    _loadData();
+                                  },
+                                  child: const Text('Pause'),
+                                )
+                              else if (st == 'paused')
+                                TextButton(
+                                  onPressed: () async {
+                                    await ApiService().post(
+                                        '/communications/campaigns/${c['id']}/status',
+                                        {'status': 'active'});
+                                    _loadData();
+                                  },
+                                  child: const Text('Resume'),
+                                ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        EduFlowCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Do-Not-Call / Opt-Out Registry (DND)',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+              const SizedBox(height: 8),
+              if (canSend)
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: dndCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Phone or Email to Opt-Out',
+                          hintText: '+919876543210',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: () async {
+                        if (dndCtrl.text.trim().isEmpty) return;
+                        await ApiService().post('/communications/opt-out', {
+                          'target': dndCtrl.text.trim(),
+                          'channel': 'all',
+                        });
+                        dndCtrl.clear();
+                        _loadData();
+                      },
+                      child: const Text('Add DND'),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 10),
+              if (_optOuts.isEmpty)
+                const Text('No opted-out contacts.')
+              else
+                ..._optOuts.whereType<Map>().map((o) => ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('${o['target']} (${o['channel']})'),
+                      subtitle: Text('${o['reason'] ?? ''}'),
+                      trailing: canSend
+                          ? IconButton(
+                              icon: const Icon(Icons.delete_outline,
+                                  color: Colors.red),
+                              onPressed: () async {
+                                await ApiService()
+                                    .delete('/communications/opt-out/${o['id']}');
+                                _loadData();
+                              },
+                            )
+                          : null,
+                    )),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
