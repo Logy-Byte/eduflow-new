@@ -123,37 +123,16 @@ async def batch_mark_attendance(
     await db.commit()
 
     if notify_absent:
-        school_name = user.organization.name if user.organization else "EduFlow"
-        channels = {c.strip().lower() for c in (notify_channels or "email,sms,whatsapp,call").split(",") if c.strip()}
-        for item in data.attendances:
-            if item.status == "absent":
-                sp = students_map.get(item.student_id)
-                if not sp:
-                    continue
-                student_name = sp.user.full_name if sp.user else "Student"
-                recipient_name = sp.parent_name or student_name
-                alert_text = f"Absence Alert from {school_name}: {student_name} was marked absent on {data.date}."
-                target_phone = sp.parent_phone or sp.emergency_contact or (sp.user.phone if sp.user else None)
-                if target_phone:
-                    for ch in ("sms", "whatsapp", "call"):
-                        if ch in channels:
-                            background_tasks.add_task(
-                                comms_service.send_hub_message,
-                                channel=ch,
-                                to_phone=target_phone,
-                                category="attendance",
-                                recipient_name=recipient_name,
-                                text=alert_text,
-                            )
-                target_email = sp.parent_email or (sp.user.email if sp.user else None)
-                if target_email and "email" in channels:
-                    background_tasks.add_task(
-                        comms_service.send_categorized_email,
-                        category="attendance",
-                        to_email=target_email,
-                        recipient_name=recipient_name,
-                        context={"student_name": student_name, "date": str(data.date), "school_name": school_name},
-                    )
+        channels = [c.strip().lower() for c in (notify_channels or "email,sms,whatsapp,call").split(",") if c.strip()]
+        await dispatch_absentee_notifications(
+            db,
+            org_id=user.organization_id,
+            target_date=data.date,
+            class_id=data.class_id,
+            channels=channels,
+            include_staff=False,
+            triggered_by_user_id=user.id,
+        )
 
     return {"status": "success", "message": f"Attendance marked for {len(data.attendances)} students."}
 

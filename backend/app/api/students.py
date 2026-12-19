@@ -253,6 +253,8 @@ async def admit_student(
         "phone": profile.emergency_contact,
         "parent_name": profile.parent_name,
         "parent_phone": profile.parent_phone,
+        "parent_email": profile.parent_email,
+        "parent_user_id": profile.parent_user_id,
         "status": profile.status,
     }
 
@@ -326,6 +328,8 @@ async def update_student(
         "phone": profile.emergency_contact,
         "parent_name": profile.parent_name,
         "parent_phone": profile.parent_phone,
+        "parent_email": profile.parent_email,
+        "parent_user_id": profile.parent_user_id,
         "status": profile.status,
     }
 

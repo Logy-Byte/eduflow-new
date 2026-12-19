@@ -365,33 +365,16 @@ async def batch_mark_staff_attendance(
             )
     await db.commit()
     if notify_absent:
-        school_name = user.organization.name if user.organization else "EduFlow"
-        channels = {c.strip().lower() for c in (notify_channels or "email,sms,whatsapp,call").split(",") if c.strip()}
-        for item in body.items:
-            if item.status == "absent":
-                target_u = users_by_id.get(item.user_id)
-                if not target_u:
-                    continue
-                alert_text = f"Staff Absence Alert from {school_name}: {target_u.full_name} was marked absent on {target_date}."
-                if target_u.phone:
-                    for ch in ("sms", "whatsapp", "call"):
-                        if ch in channels:
-                            background_tasks.add_task(
-                                comms_service.send_hub_message,
-                                channel=ch,
-                                to_phone=target_u.phone,
-                                category="attendance",
-                                recipient_name=target_u.full_name,
-                                text=alert_text,
-                            )
-                if target_u.email and "email" in channels:
-                    background_tasks.add_task(
-                        comms_service.send_categorized_email,
-                        category="attendance",
-                        to_email=target_u.email,
-                        recipient_name=target_u.full_name,
-                        context={"student_name": target_u.full_name, "date": str(target_date), "school_name": school_name},
-                    )
+        from app.core.notifications.absentee_scheduler import dispatch_absentee_notifications
+        channels = [c.strip().lower() for c in (notify_channels or "email,sms,whatsapp,call").split(",") if c.strip()]
+        await dispatch_absentee_notifications(
+            db,
+            org_id=user.organization_id,
+            target_date=target_date,
+            channels=channels,
+            include_staff=True,
+            triggered_by_user_id=user.id,
+        )
     return {"status": "success", "date": str(target_date), "marked_count": len(body.items)}
 
 
