@@ -56,7 +56,8 @@ class _FeesScreenState extends State<FeesScreen> {
 
   Future<void> _checkOnlinePayment() async {
     try {
-      final status = await ApiService().get('/payments/status');
+      final raw = await ApiService().get('/payments/status');
+      final status = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
       final ready = status['enabled'] == true && status['keys_configured'] == true;
       if (mounted && ready != _onlinePaymentReady) {
         setState(() => _onlinePaymentReady = ready);
@@ -169,7 +170,12 @@ class _FeesScreenState extends State<FeesScreen> {
                     ),
                   ),
                   FutureBuilder<Map<String, dynamic>>(
-                    future: ApiService().get('/payments/status').catchError((_) => <String, dynamic>{}),
+                    future: ApiService()
+                        .get('/payments/status')
+                        .then<Map<String, dynamic>>(
+                          (v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{},
+                        )
+                        .catchError((_) => <String, dynamic>{}),
                     builder: (context, snap) {
                       final st = snap.data;
                       if (st == null || st.isEmpty) return const SizedBox.shrink();
