@@ -11,10 +11,21 @@ from app.core.attendance_stats import summarize
 from app.core.db import get_db
 from app.core.notifications.absentee_scheduler import dispatch_absentee_notifications, scheduler_config
 from app.core.notifications.comms_service import comms_service
-from app.models import SchoolClass, StudentAttendance, StudentProfile, User
+from app.models import InstitutionSettings, SchoolClass, StudentAttendance, StudentProfile, User
 from app.schemas.schemas import BatchAttendanceRequest, StudentAttendanceOut
 
 router = APIRouter(prefix="/attendance", tags=["Attendance Hub"])
+
+
+async def _attendance_mode(db: AsyncSession, org_id: int) -> str:
+    """daily (one mark a day) or period (a mark per timetable period)."""
+    res = await db.execute(
+        select(InstitutionSettings.attendance_mode).where(
+            InstitutionSettings.organization_id == org_id
+        )
+    )
+    mode = res.scalar_one_or_none()
+    return mode or "daily"
 
 
 async def _class_in_org(db: AsyncSession, class_id: int, org_id: int) -> bool:
@@ -28,6 +39,7 @@ async def _class_in_org(db: AsyncSession, class_id: int, org_id: int) -> bool:
 async def get_class_attendance(
     class_id: int,
     att_date: Optional[date] = None,
+    period: Optional[int] = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -45,6 +57,9 @@ async def get_class_attendance(
             StudentAttendance.organization_id == user.organization_id,
             StudentAttendance.class_id == class_id,
             StudentAttendance.date == target_date,
+            (StudentAttendance.period == period)
+            if period is not None
+            else StudentAttendance.period.is_(None),
         )
     )
     records = res.scalars().all()
@@ -62,6 +77,7 @@ async def get_class_attendance(
             "roll_number": r.student.roll_number if r.student else None,
             "class_id": r.class_id,
             "date": r.date,
+            "period": r.period,
             "status": r.status,
             "remarks": r.remarks,
         }
@@ -81,6 +97,13 @@ async def batch_mark_attendance(
     """Batch marks attendance for all students in a class for a given date."""
     if not await _class_in_org(db, data.class_id, user.organization_id):
         raise HTTPException(status_code=404, detail="Class not found")
+    mode = await _attendance_mode(db, user.organization_id)
+    period = data.period if mode == "period" else None
+    if mode == "period" and period is None:
+        raise HTTPException(
+            status_code=422,
+            detail="This institution marks attendance per period. Choose the period first.",
+        )
     student_ids = {item.student_id for item in data.attendances}
     students_map = {}
     if student_ids:
@@ -102,6 +125,9 @@ async def batch_mark_attendance(
                 StudentAttendance.organization_id == user.organization_id,
                 StudentAttendance.student_id == item.student_id,
                 StudentAttendance.date == data.date,
+                (StudentAttendance.period == period)
+                if period is not None
+                else StudentAttendance.period.is_(None),
             )
         )
         rec = existing.scalar_one_or_none()
@@ -115,6 +141,7 @@ async def batch_mark_attendance(
                 student_id=item.student_id,
                 class_id=data.class_id,
                 date=data.date,
+                period=period,
                 status=item.status,
                 remarks=item.remarks,
                 marked_by=user.id,

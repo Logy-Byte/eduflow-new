@@ -30,7 +30,8 @@ async def init_db_schema():
         )
         # Ensure extended StaffAttendance & Exam columns exist on existing databases
         await conn.exec_driver_sql(
-            "ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS staff_category VARCHAR(30) DEFAULT 'teaching'"
+            "ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS staff_category VARCHAR(30) DEFAULT 'teaching'",
+            "ALTER TABLE student_attendances ADD COLUMN IF NOT EXISTS period INTEGER"
         )
         await conn.exec_driver_sql(
             "ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS shift_name VARCHAR(80)"
