@@ -9,6 +9,7 @@ import '../widgets/api_error_notice.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/student_edit_form.dart';
+import '../widgets/student_documents_card.dart';
 import '../widgets/student_registration_wizard.dart';
 import '../widgets/tier_architecture_widgets.dart';
 
@@ -465,6 +466,8 @@ class _StudentDetailScreenState extends State<StudentDetailScreen>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        StudentDocumentsCard(studentId: widget.studentId),
+        const SizedBox(height: 12),
         EduFlowCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
