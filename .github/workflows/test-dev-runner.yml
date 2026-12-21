@@ -1,0 +1,101 @@
+name: Backend suite on the dev runner
+
+# Dispatch only. This never runs on a push, so nothing happens by surprise.
+# It exists because hosted runners are blocked for this account and the test suite
+# needs somewhere to execute. It is pinned to the dev runner and refuses to run on
+# production, and it works in a throwaway database it creates and drops itself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type run to execute the backend suite on the dev runner'
+        required: true
+        default: ''
+      database_host:
+        description: 'Postgres host as seen from the dev runner'
+        required: false
+        default: '127.0.0.1'
+      database_user:
+        description: 'Postgres superuser that can create and drop the throwaway database'
+        required: false
+        default: 'postgres'
+
+jobs:
+  backend-suite:
+    name: Backend suite (throwaway database)
+    runs-on: [self-hosted, dev]
+    timeout-minutes: 30
+
+    steps:
+      - name: Refuse to run without the confirmation word
+        if: ${{ github.event.inputs.confirm != 'run' }}
+        run: |
+          echo "confirm input was not 'run'; stopping without touching anything"
+          exit 1
+
+      - name: Refuse to run on the production runner
+        run: |
+          echo "runner name: ${RUNNER_NAME}"
+          case "${RUNNER_NAME}" in
+            *prod*) echo "this is a production runner; the suite must not run here"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v4
+
+      - name: Create the throwaway database
+        id: db
+        env:
+          PGHOST: ${{ github.event.inputs.database_host }}
+          PGUSER: ${{ github.event.inputs.database_user }}
+        run: |
+          set -euo pipefail
+          DB="eduflow_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          case "$DB" in
+            eduflow_ci_*) : ;;
+            *) echo "refusing to use database name $DB"; exit 1 ;;
+          esac
+          if ! command -v psql >/dev/null 2>&1; then
+            echo "psql is not installed on this runner"; exit 1
+          fi
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ${DB};"
+          echo "created ${DB}"
+          echo "db_name=${DB}" >> "$GITHUB_OUTPUT"
+          echo "Using DATABASE_URL=postgresql+asyncpg://${PGUSER}@${PGHOST}:5432/${DB}"
+
+      - name: Install the backend requirements
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/eduflow-ci-venv
+          /tmp/eduflow-ci-venv/bin/pip install --quiet --upgrade pip
+          /tmp/eduflow-ci-venv/bin/pip install --quiet -r backend/requirements.txt pytest pytest-asyncio
+
+      - name: Run the backend suite
+        env:
+          PGHOST: ${{ github.event.inputs.database_host }}
+          PGUSER: ${{ github.event.inputs.database_user }}
+          DB_NAME: ${{ steps.db.outputs.db_name }}
+        run: |
+          set -euo pipefail
+          export DATABASE_URL="postgresql+asyncpg://${PGUSER}@${PGHOST}:5432/${DB_NAME}"
+          export TEST_DATABASE_URL="postgresql+asyncpg://${PGUSER}@${PGHOST}:5432/${DB_NAME}"
+          export SECRET_KEY="ci-only-secret-key-not-used-anywhere-else"
+          echo "command: DATABASE_URL=${DATABASE_URL} /tmp/eduflow-ci-venv/bin/python -m pytest backend/tests -q"
+          cd backend
+          /tmp/eduflow-ci-venv/bin/python -m pytest tests -q --maxfail=50 2>&1 | tail -200
+
+      - name: Drop the throwaway database
+        if: ${{ always() }}
+        env:
+          PGHOST: ${{ github.event.inputs.database_host }}
+          PGUSER: ${{ github.event.inputs.database_user }}
+          DB_NAME: ${{ steps.db.outputs.db_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DB_NAME:-}" ]; then echo "no database was created"; exit 0; fi
+          case "$DB_NAME" in
+            eduflow_ci_*) : ;;
+            *) echo "refusing to drop $DB_NAME"; exit 1 ;;
+          esac
+          psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS ${DB_NAME};"
+          echo "dropped ${DB_NAME}"
