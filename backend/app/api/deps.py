@@ -42,7 +42,7 @@ async def get_current_user(
     token: Optional[str] = Depends(oauth2_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    payload = decode_token(token)
+    payload = decode_token(token) if token else None
     if not payload and request.headers.get("x-api-key"):
         # A school's own integration can present an API key instead of a login. The key
         # acts as the person who created it, so its reach is their permissions.
