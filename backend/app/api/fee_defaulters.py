@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, has_any_permission, record_activity
 from app.core.db import get_db
+from app.core.notifications.email_context import build_context as build_email_context
 from app.models import (
     FeeInvoice,
     FeeReminderLog,
@@ -181,11 +182,15 @@ async def _email_reminder(invoice: FeeInvoice, profile: StudentProfile) -> None:
         await email_service.send_email(
             template_key="fee_reminder",
             to_email=profile.parent_email,
-            context={
-                "invoice_id": invoice.invoice_number,
-                "amount": f"{float(invoice.total_amount or 0) - float(invoice.paid_amount or 0):.2f}",
-                "due_date": invoice.due_date.isoformat() if invoice.due_date else "",
-            },
+            context=build_email_context(
+                "fee_reminder",
+                student_name=getattr(profile, "full_name", None) or None,
+                recipient_name=profile.parent_name,
+                fee_amount=f"{float(invoice.total_amount or 0) - float(invoice.paid_amount or 0):.2f}",
+                fee_head=invoice.title,
+                invoice_number=invoice.invoice_number,
+                due_date=invoice.due_date.isoformat() if invoice.due_date else "",
+            ),
         )
     except Exception:
         return

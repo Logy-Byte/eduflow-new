@@ -184,7 +184,10 @@ class CommsService:
 
         cat_info = COMMUNICATION_CATEGORIES.get(category, COMMUNICATION_CATEGORIES["general"])
         chosen_template = template_key or cat_info["default_email_template"]
-        ctx = dict(context or {})
+        # Fill every name this template might use, so no field arrives blank.
+        from app.core.notifications.email_context import fill as fill_template_context
+
+        ctx = fill_template_context(chosen_template, context)
 
         # Never send a different mail than the one asked for. If the template is
         # not mapped to a Mailflow template id, say so and log it as failed

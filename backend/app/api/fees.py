@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_any_permission, is_own_records_only, own_student_ids, require_permission
 from app.core.db import get_db
+from app.core.notifications.email_context import build_context as build_email_context
 from app.models import (
     FeeCategory,
     FeeConcession,
@@ -160,15 +161,17 @@ async def create_invoice(
                 email_service.send_email,
                 template_key="fee_reminder",
                 to_email=u.email,
-                context={
-                    "student_name": u.full_name or "Student",
-                    "parent_name": "Parent / Guardian",
-                    "school_name": "EduFlow Academy",
-                    "fee_type": invoice.title,
-                    "amount_due": str(invoice.total_amount),
-                    "due_date": str(invoice.due_date),
-                    "payment_portal_url": "/fees",
-                },
+                context=build_email_context(
+                    "fee_reminder",
+                    student_name=u.full_name or "Student",
+                    recipient_name="Parent / Guardian",
+                    school_name=u.organization.name if getattr(u, "organization", None) else "EduFlow Academy",
+                    fee_amount=f"{float(invoice.total_amount or 0):.2f}",
+                    fee_head=invoice.title,
+                    invoice_number=invoice.invoice_number,
+                    due_date=str(invoice.due_date),
+                    login_url="/fees",
+                ),
             )
     except Exception as e:
         print(f"[EduFlow Fees] Fee reminder email failed: {e}", flush=True)
