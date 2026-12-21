@@ -463,3 +463,137 @@ async def remove_assignment(
     await db.delete(row)
     await db.commit()
     return {"id": assignment_id, "removed": True}
+
+
+@router.delete("/routes/{route_id}")
+async def delete_route(
+    route_id: int,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Removes a route and its stops. Refused while a bus or a rider still uses it."""
+    route = await _route(db, user.organization_id, route_id)
+    buses = (
+        await db.execute(
+            select(func.count(TransportVehicle.id)).where(
+                TransportVehicle.route_id == route_id,
+                TransportVehicle.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one()
+    if buses:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{buses} bus(es) are on this route. Move or delete them first.",
+        )
+    riders = (
+        await db.execute(
+            select(func.count(TransportAssignment.id)).where(
+                TransportAssignment.route_id == route_id,
+                TransportAssignment.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one()
+    if riders:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{riders} student(s) ride this route. Move them first.",
+        )
+    stops = (
+        await db.execute(
+            select(TransportStop).where(TransportStop.route_id == route_id)
+        )
+    ).scalars().all()
+    for stop in stops:
+        await db.delete(stop)
+    from app.api.deps import record_activity
+
+    await record_activity(
+        db, user.organization_id, user.id, "transport.route_deleted",
+        entity_type="transport_route", entity_id=route.id,
+        details={"name": route.name, "stops": len(stops)},
+    )
+    await db.delete(route)
+    await db.commit()
+    return {"id": route_id, "deleted": True, "stops_removed": len(stops)}
+
+
+@router.delete("/vehicles/{vehicle_id}")
+async def delete_vehicle(
+    vehicle_id: int,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Removes a bus, its trackers and their fixes. Refused while a rider is on it."""
+    vehicle = await _vehicle(db, user.organization_id, vehicle_id)
+    riders = (
+        await db.execute(
+            select(func.count(TransportAssignment.id)).where(
+                TransportAssignment.vehicle_id == vehicle_id,
+                TransportAssignment.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one()
+    if riders:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{riders} student(s) are on this bus. Move them first.",
+        )
+    from app.api.deps import record_activity
+    from app.models import TransportDevice, TransportPosition
+
+    devices = (
+        await db.execute(
+            select(TransportDevice).where(TransportDevice.vehicle_id == vehicle_id)
+        )
+    ).scalars().all()
+    for device in devices:
+        await db.delete(device)
+    positions = (
+        await db.execute(
+            select(TransportPosition).where(TransportPosition.vehicle_id == vehicle_id)
+        )
+    ).scalars().all()
+    for position in positions:
+        await db.delete(position)
+    await record_activity(
+        db, user.organization_id, user.id, "transport.vehicle_deleted",
+        entity_type="transport_vehicle", entity_id=vehicle.id,
+        details={"registration": vehicle.registration, "devices": len(devices),
+                 "positions": len(positions)},
+    )
+    await db.delete(vehicle)
+    await db.commit()
+    return {"id": vehicle_id, "deleted": True, "devices_removed": len(devices),
+            "positions_removed": len(positions)}
+
+
+@router.delete("/devices/{device_id}")
+async def delete_device(
+    device_id: int,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Removes a tracker or gate reader. Its token stops working at once."""
+    from app.models import TransportDevice
+
+    row = (
+        await db.execute(
+            select(TransportDevice).where(
+                TransportDevice.id == device_id,
+                TransportDevice.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Device not found")
+    from app.api.deps import record_activity
+
+    await record_activity(
+        db, user.organization_id, user.id, "transport.device_deleted",
+        entity_type="transport_device", entity_id=row.id,
+        details={"label": row.label, "kind": row.kind},
+    )
+    await db.delete(row)
+    await db.commit()
+    return {"id": device_id, "deleted": True}
