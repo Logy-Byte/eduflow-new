@@ -27,6 +27,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<dynamic> _years = [];
   List<dynamic> _shifts = [];
   Map<String, dynamic>? _feeSummary;
+  Map<String, dynamic>? _institutionSettings;
   List<dynamic> _workload = [];
   String? _setupError;
   bool _isLoading = true;
@@ -62,12 +63,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final workload = await ApiService()
           .get('/timetable/workload')
           .catchError((_) => const []);
+      final inst = await ApiService()
+          .get('/institution-settings')
+          .catchError((_) => null);
       if (!mounted) return;
       setState(() {
         _years = years is List ? years : [];
         _shifts = shifts is List ? shifts : [];
         _feeSummary = fees is Map ? Map<String, dynamic>.from(fees) : null;
         _workload = workload is List ? workload : [];
+        _institutionSettings =
+            inst is Map ? Map<String, dynamic>.from(inst) : null;
         _setupError = null;
       });
     } catch (e) {
@@ -334,6 +340,102 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _saveInstitutionSetting(String key, String? value) async {
+    if (value == null) return;
+    try {
+      final res = await ApiService().patch('/institution-settings', {key: value});
+      if (!mounted) return;
+      setState(() {
+        if (res is Map) {
+          _institutionSettings = Map<String, dynamic>.from(res);
+        }
+      });
+      _toast('Saved');
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
+  Widget _institutionSettingsCard(bool isDark) {
+    final s = _institutionSettings;
+    if (s == null) return const SizedBox.shrink();
+    final allowed = (s['allowed'] as Map?) ?? const {};
+    Widget dropdown(String key, String label, Map<String, String> labels) {
+      final raw = allowed[key];
+      final options = raw is List
+          ? raw.map((e) => e.toString()).toList()
+          : labels.keys.toList();
+      if (options.isEmpty) return const SizedBox.shrink();
+      final current = (s[key] ?? options.first).toString();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(label, style: const TextStyle(fontSize: 13.5)),
+            ),
+            DropdownButton<String>(
+              value: options.contains(current) ? current : options.first,
+              underline: const SizedBox.shrink(),
+              items: options
+                  .map((o) => DropdownMenuItem<String>(
+                        value: o,
+                        child: Text(labels[o] ?? o,
+                            style: const TextStyle(fontSize: 13)),
+                      ))
+                  .toList(),
+              onChanged: (v) => _saveInstitutionSetting(key, v),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('How this institution runs',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 4),
+            const Text(
+              'These apply to this institution only. Each one is set to how the platform behaves today until you change it.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            ),
+            const SizedBox(height: 14),
+            dropdown('attendance_mode', 'Attendance', {
+              'daily': 'One mark per day',
+              'period': 'Mark each period',
+            }),
+            dropdown('grading_scheme', 'Grading', {
+              'percentage': 'Marks and percentage',
+              'letter': 'Letter grades',
+              'gpa': 'Grade points',
+            }),
+            dropdown('fee_cycle', 'Fee cycle', {
+              'monthly': 'Monthly',
+              'quarterly': 'Quarterly',
+              'term': 'Per term',
+              'annual': 'Annual',
+            }),
+            dropdown('academic_year_structure', 'Academic year', {
+              'two_term': 'Two terms',
+              'three_term': 'Three terms',
+              'annual': 'One annual session',
+            }),
+            dropdown('marks_visibility', 'Marks visible to parents', {
+              'after_publish': 'After results are published',
+              'always': 'As soon as they are entered',
+              'hidden': 'Never',
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -369,6 +471,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  _institutionSettingsCard(isDark),
+                  const SizedBox(height: 16),
                   // Tier 2 Organization Admins Console & All 3 Institution Models
                   Card(
                     child: Padding(
