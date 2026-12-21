@@ -48,7 +48,7 @@ def sent(monkeypatch):
         return None
 
     monkeypatch.setattr(error_alerts.asyncio, "sleep", no_sleep)
-    monkeypatch.setattr("app.core.db.SessionLocal", lambda: _FakeSession())
+    monkeypatch.setattr("app.core.db.AsyncSessionLocal", lambda: _FakeSession())
     monkeypatch.setattr(
         "app.core.notifications.comms_service.comms_service.send_categorized_email",
         fake_send,

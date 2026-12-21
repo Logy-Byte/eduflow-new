@@ -90,11 +90,11 @@ async def _flush_one(sig):
     if not group:
         return
     try:
-        from app.core.db import SessionLocal
+        from app.core.db import AsyncSessionLocal
         from app.core.notifications.comms_service import comms_service
 
         recipient = os.environ.get("EDUFLOW_ERROR_ALERT_EMAIL", DEFAULT_RECIPIENT)
-        async with SessionLocal() as db:
+        async with AsyncSessionLocal() as db:
             context = {
                 "subject": f"[EduFlow] {group['exception']} on {group['method']} {group['route']}",
                 "message": (
