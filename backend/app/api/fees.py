@@ -404,6 +404,98 @@ async def fee_summary(
         "currency": user.organization.currency,
         }
 
+@router.get("/payments")
+async def list_payments(
+    invoice_id: Optional[int] = None,
+    student_id: Optional[int] = None,
+    start: Optional[date] = None,
+    end: Optional[date] = None,
+    method: Optional[str] = None,
+    voided: str = "live",
+    limit: int = 500,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The payments register: every rupee collected, in one list.
+
+    Voided payments are kept as the record, so they are asked for explicitly:
+    `voided=live` (the default) lists only live payments, `voided=voided` only the
+    voided ones, `voided=all` both. A deleted invoice no longer holds its voided
+    payments, which is why the student and invoice number are read from the payment
+    row when the invoice is gone.
+    """
+    from sqlalchemy import or_
+
+    want = (voided or "live").strip().lower()
+    if want not in ("live", "voided", "all"):
+        raise HTTPException(
+            status_code=422, detail="voided must be one of live, voided or all"
+        )
+
+    effective_student = func.coalesce(FeeInvoice.student_id, FeePayment.student_id)
+    query = (
+        select(FeePayment, FeeInvoice, StudentProfile, User)
+        .outerjoin(FeeInvoice, FeePayment.invoice_id == FeeInvoice.id)
+        .outerjoin(StudentProfile, effective_student == StudentProfile.id)
+        .outerjoin(User, StudentProfile.user_id == User.id)
+        .where(FeePayment.organization_id == user.organization_id)
+    )
+    if invoice_id:
+        query = query.where(FeePayment.invoice_id == invoice_id)
+    if student_id:
+        query = query.where(effective_student == student_id)
+    if start:
+        query = query.where(FeePayment.paid_at >= datetime.combine(start, datetime.min.time()))
+    if end:
+        query = query.where(FeePayment.paid_at <= datetime.combine(end, datetime.max.time()))
+    if method:
+        query = query.where(func.lower(FeePayment.payment_method) == method.strip().lower())
+    if want == "live":
+        query = query.where(FeePayment.voided_at.is_(None))
+    elif want == "voided":
+        query = query.where(FeePayment.voided_at.isnot(None))
+
+    rows = (
+        await db.execute(
+            query.order_by(FeePayment.paid_at.desc(), FeePayment.id.desc())
+            .limit(max(1, min(limit, 2000)))
+        )
+    ).all()
+
+    # Staff who bill or collect fees see every payment. Everyone else sees only their own.
+    if is_own_records_only(user) or not has_any_permission(
+        user, "fees.manage", "fees.collect", "reports.view"
+    ):
+        own = await own_student_ids(db, user)
+        rows = [
+            r for r in rows
+            if (r[1].student_id if r[1] is not None else r[0].student_id) in own
+        ]
+
+    return [
+        {
+            "id": payment.id,
+            "invoice_id": payment.invoice_id,
+            "invoice_number": (invoice.invoice_number if invoice is not None else payment.invoice_number),
+            "invoice_title": invoice.title if invoice is not None else None,
+            "invoice_deleted": invoice is None,
+            "student_id": invoice.student_id if invoice is not None else payment.student_id,
+            "student_name": student_user.full_name if student_user is not None else None,
+            "roll_number": profile.roll_number if profile is not None else None,
+            "admission_number": profile.admission_number if profile is not None else None,
+            "amount": payment.amount,
+            "payment_method": payment.payment_method,
+            "transaction_reference": payment.transaction_reference,
+            "receipt_number": payment.receipt_number,
+            "paid_at": payment.paid_at,
+            "voided": payment.voided_at is not None,
+            "voided_at": payment.voided_at,
+            "void_reason": payment.void_reason,
+        }
+        for payment, invoice, profile, student_user in rows
+    ]
+
+
 @router.get("/receipt/{payment_id}")
 async def fee_receipt(
     payment_id: int,
@@ -535,6 +627,74 @@ async def _installment_rows(db: AsyncSession, invoice_id: int):
         }
         for r in rows
     ]
+
+
+@router.get("/invoices/{invoice_id}")
+async def invoice_detail(
+    invoice_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """One invoice with the payments recorded against it, so the fees screen can show
+    the whole story in a single read."""
+    row = (
+        await db.execute(
+            select(FeeInvoice, StudentProfile, User)
+            .outerjoin(StudentProfile, FeeInvoice.student_id == StudentProfile.id)
+            .outerjoin(User, StudentProfile.user_id == User.id)
+            .where(
+                FeeInvoice.id == invoice_id,
+                FeeInvoice.organization_id == user.organization_id,
+            )
+        )
+    ).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    invoice, profile, student_user = row
+    if not await _may_see_invoice(db, user, invoice):
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    payments = (
+        await db.execute(
+            select(FeePayment)
+            .where(FeePayment.invoice_id == invoice.id)
+            .order_by(FeePayment.paid_at.desc(), FeePayment.id.desc())
+        )
+    ).scalars().all()
+
+    return {
+        "id": invoice.id,
+        "student_id": invoice.student_id,
+        "student_name": student_user.full_name if student_user is not None else None,
+        "roll_number": profile.roll_number if profile is not None else None,
+        "invoice_number": invoice.invoice_number,
+        "title": invoice.title,
+        "total_amount": invoice.total_amount,
+        "paid_amount": invoice.paid_amount,
+        "balance": _money(max(invoice.total_amount - invoice.paid_amount, 0)),
+        "tax_rate": invoice.tax_rate or 0.0,
+        "tax_amount": invoice.tax_amount or 0.0,
+        "gstin": invoice.gstin,
+        "place_of_supply": invoice.place_of_supply,
+        "due_date": invoice.due_date,
+        "status": invoice.status,
+        "created_at": invoice.created_at,
+        "installments": await _installment_rows(db, invoice.id),
+        "payments": [
+            {
+                "id": p.id,
+                "amount": p.amount,
+                "payment_method": p.payment_method,
+                "transaction_reference": p.transaction_reference,
+                "receipt_number": p.receipt_number,
+                "paid_at": p.paid_at,
+                "voided": p.voided_at is not None,
+                "voided_at": p.voided_at,
+                "void_reason": p.void_reason,
+            }
+            for p in payments
+        ],
+    }
 
 
 @router.post("/invoices/{invoice_id}/installments")
