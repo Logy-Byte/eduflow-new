@@ -105,7 +105,7 @@ async def _flush_one(sig):
                     f"Count: {group['count']}\n"
                     f"First seen: {group['first'].isoformat()}\n"
                     f"Last seen: {group['last'].isoformat()}\n\n"
-                    "Traceback and request details are in the server logs under this request id."
+                    "Diagnostics are in the server logs under this request id."
                 ),
                 "school_name": "EduFlow",
                 "recipient_name": "EduFlow alerts",
