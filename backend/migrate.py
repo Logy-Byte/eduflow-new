@@ -14,6 +14,18 @@ async def init_db_schema():
         await conn.run_sync(Base.metadata.create_all)
         # Ensure new DNS columns exist on existing databases
         await conn.exec_driver_sql(
+            "ALTER TABLE fee_invoices ADD COLUMN IF NOT EXISTS tax_rate DOUBLE PRECISION DEFAULT 0"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE fee_invoices ADD COLUMN IF NOT EXISTS tax_amount DOUBLE PRECISION DEFAULT 0"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE fee_invoices ADD COLUMN IF NOT EXISTS gstin VARCHAR(20)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE fee_invoices ADD COLUMN IF NOT EXISTS place_of_supply VARCHAR(80)"
+        )
+        await conn.exec_driver_sql(
             "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS custom_domain VARCHAR(255)"
         )
         await conn.exec_driver_sql(

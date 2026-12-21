@@ -561,6 +561,40 @@ class FeeInvoiceCreate(BaseModel):
     title: str = "Term Fee Invoice"
     total_amount: float
     due_date: date
+    tax_rate: float = 0.0
+    gstin: Optional[str] = None
+    place_of_supply: Optional[str] = None
+
+
+class FeeInstallmentIn(BaseModel):
+    due_date: date
+    amount: float = Field(gt=0)
+
+
+class FeeInstallmentPlan(BaseModel):
+    installments: List[FeeInstallmentIn]
+
+
+class FeeConcessionCreate(BaseModel):
+    student_id: int
+    invoice_id: Optional[int] = None
+    kind: str = "amount"  # amount or percent
+    value: float = Field(gt=0)
+    reason: Optional[str] = None
+
+
+class FeeRefundCreate(BaseModel):
+    payment_id: int
+    amount: float = Field(gt=0)
+    reason: Optional[str] = None
+
+
+class LateFeeRuleIn(BaseModel):
+    grace_days: int = Field(default=7, ge=0, le=365)
+    kind: str = "amount"  # amount or percent
+    value: float = Field(default=0.0, ge=0)
+    max_amount: Optional[float] = Field(default=None, ge=0)
+    is_active: bool = True
 
 
 class FeePaymentCreate(BaseModel):
@@ -579,6 +613,10 @@ class FeeInvoiceOut(BaseModel):
     title: str
     total_amount: float
     paid_amount: float
+    late_fee: Optional[float] = 0.0
+    days_overdue: Optional[int] = 0
+    tax_rate: Optional[float] = 0.0
+    tax_amount: Optional[float] = 0.0
     due_date: date
     status: str
     created_at: datetime

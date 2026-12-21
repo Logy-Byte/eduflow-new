@@ -497,6 +497,10 @@ class FeeInvoice(Base):
     paid_amount = Column(Float, default=0.0)
     due_date = Column(Date, nullable=False)
     status = Column(String(30), default="unpaid")  # unpaid, partial, paid, overdue
+    tax_rate = Column(Float, default=0.0)          # GST percent, 0 when the fee is exempt
+    tax_amount = Column(Float, default=0.0)
+    gstin = Column(String(20), nullable=True)      # the institution's GSTIN at the time of billing
+    place_of_supply = Column(String(80), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     student = relationship("StudentProfile")
@@ -516,6 +520,69 @@ class FeePayment(Base):
     paid_at = Column(DateTime(timezone=True), default=utcnow)
 
     invoice = relationship("FeeInvoice")
+
+
+class FeeInstallment(Base):
+    """One scheduled instalment of an invoice. The invoice stays the source of truth
+    for what is owed; instalments say when each part falls due."""
+    __tablename__ = "fee_installments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    invoice_id = Column(Integer, ForeignKey("fee_invoices.id"), nullable=False, index=True)
+    seq = Column(Integer, nullable=False, default=1)
+    due_date = Column(Date, nullable=False)
+    amount = Column(Float, nullable=False)
+    status = Column(String(20), default="pending")  # pending, paid
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+
+    invoice = relationship("FeeInvoice")
+
+
+class FeeConcession(Base):
+    """A scholarship, discount or waiver. Approved concessions reduce the invoice
+    they are attached to, and stay on record with who approved them."""
+    __tablename__ = "fee_concessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    invoice_id = Column(Integer, ForeignKey("fee_invoices.id"), nullable=True)
+    kind = Column(String(20), nullable=False, default="amount")  # amount, percent
+    value = Column(Float, nullable=False)
+    reason = Column(String(250), nullable=True)
+    status = Column(String(20), default="approved")  # pending, approved, rejected
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    applied_amount = Column(Float, default=0.0)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class FeeRefund(Base):
+    """Money given back against a recorded payment. The payment stays; the refund
+    says how much came back and why."""
+    __tablename__ = "fee_refunds"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    payment_id = Column(Integer, ForeignKey("fee_payments.id"), nullable=False, index=True)
+    invoice_id = Column(Integer, ForeignKey("fee_invoices.id"), nullable=False)
+    amount = Column(Float, nullable=False)
+    reason = Column(String(250), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class LateFeeRule(Base):
+    """One rule per institution: what an overdue invoice is charged, and after how long."""
+    __tablename__ = "late_fee_rules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, unique=True)
+    grace_days = Column(Integer, default=7)
+    kind = Column(String(20), default="amount")  # amount, percent
+    value = Column(Float, default=0.0)
+    max_amount = Column(Float, nullable=True)
+    is_active = Column(Boolean, default=True)
 
 
 class LibraryBook(Base):
