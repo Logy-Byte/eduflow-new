@@ -165,7 +165,25 @@ async def init_db_schema():
         )
         await conn.exec_driver_sql(
             "ALTER TABLE institution_settings ADD COLUMN IF NOT EXISTS custom_roles_enabled "
-            "BOOLEAN NOT NULL DEFAULT FALSE"
+            "BOOLEAN NOT NULL DEFAULT TRUE"
+        )
+        # One-time backfill: role editing is on for every existing school. The guard on the
+        # old default makes this run once, so a school that later turns it off stays off.
+        await conn.exec_driver_sql(
+            """
+            DO $$
+            BEGIN
+              IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'institution_settings'
+                  AND column_name = 'custom_roles_enabled'
+                  AND column_default LIKE 'false%'
+              ) THEN
+                UPDATE institution_settings SET custom_roles_enabled = TRUE;
+                ALTER TABLE institution_settings ALTER COLUMN custom_roles_enabled SET DEFAULT TRUE;
+              END IF;
+            END $$;
+            """
         )
         await conn.exec_driver_sql(
             "ALTER TABLE timetable_slots ALTER COLUMN subject_id DROP NOT NULL"

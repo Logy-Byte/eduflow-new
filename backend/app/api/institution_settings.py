@@ -26,7 +26,7 @@ DEFAULTS = {
     "fee_cycle": "monthly",
     "academic_year_structure": "two_term",
     "marks_visibility": "after_publish",
-    "custom_roles_enabled": False,
+    "custom_roles_enabled": True,
 }
 
 ALLOWED = {
@@ -54,7 +54,7 @@ class SettingsUpdate(BaseModel):
     razorpay_key_id: Optional[str] = None
     razorpay_key_secret: Optional[str] = None
     razorpay_webhook_secret: Optional[str] = None
-    # Off by default: the school owner asked for roles to stay view-only.
+    # On by default; the owner reversed the view-only decision on 22 December.
     custom_roles_enabled: Optional[bool] = None
 
 

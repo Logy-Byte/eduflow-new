@@ -1,6 +1,5 @@
-"""Custom roles: read-only until the school's switch is turned on, and never a change to a
-built-in role. The switch is off by default, so the first test is the state every school
-is in today."""
+"""Custom roles: role editing is on by default, a school can turn it off for itself, and a
+built-in role is never edited or deleted."""
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
@@ -41,7 +40,7 @@ async def _school(ac):
     return {"Authorization": f"Bearer {login.json()['access_token']}", "X-Tenant-Slug": SLUG}
 
 
-async def _switch_on():
+async def _switch(db=None, on=True):
     async with AsyncSessionLocal() as db:
         org = (await db.execute(
             select(Organization).where(Organization.slug == SLUG))).scalar_one()
@@ -51,7 +50,7 @@ async def _switch_on():
         if row is None:
             row = InstitutionSettings(organization_id=org.id)
             db.add(row)
-        row.custom_roles_enabled = True
+        row.custom_roles_enabled = on
         await db.commit()
 
 
@@ -66,14 +65,24 @@ async def test_roles_read_but_cannot_change_until_the_school_turns_it_on():
         assert "owner" in keys and "teacher" in keys
 
         state = (await ac.get("/api/users/roles/state", headers=h)).json()
-        assert state["custom_roles_enabled"] is False
-        assert "switched off" in state["message"]
+        assert state["custom_roles_enabled"] is True
+        assert state["message"] is None
 
         made = await ac.post("/api/users/roles", json={
             "name": "Exam Coordinator", "key": "exam_coordinator",
             "permissions": ["exams.view"]}, headers=h)
-        assert made.status_code == 403, made.text
-        assert "switched off" in made.json()["detail"]
+        assert made.status_code == 200, made.text
+
+        # A school that turns it off goes back to read-only, and reads still work.
+        await _switch(on=False)
+        state = (await ac.get("/api/users/roles/state", headers=h)).json()
+        assert state["custom_roles_enabled"] is False
+        assert "switched off" in state["message"]
+        refused = await ac.post("/api/users/roles", json={
+            "name": "Another", "key": "another", "permissions": []}, headers=h)
+        assert refused.status_code == 403, refused.text
+        assert "switched off" in refused.json()["detail"]
+        assert (await ac.get("/api/users/roles", headers=h)).status_code == 200
 
         catalog = await ac.get("/api/users/permissions/catalog", headers=h)
         assert catalog.status_code == 200
@@ -85,7 +94,6 @@ async def test_roles_read_but_cannot_change_until_the_school_turns_it_on():
 async def test_with_the_switch_on_a_role_can_be_made_used_and_removed():
     async with _client() as ac:
         h = await _school(ac)
-        await _switch_on()
 
         made = await ac.post("/api/users/roles", json={
             "name": "Exam Coordinator", "key": "exam_coordinator",
