@@ -184,8 +184,11 @@ class ClassRoomOut(BaseModel):
 
 
 class SchoolClassCreate(BaseModel):
-    name: str  # Grade 10
+    name: str  # Grade 10, or BSc Computer Science - Sem 1
     section: str = "A"
+    programme_id: Optional[int] = None
+    semester_number: Optional[int] = None
+    wing: str = "school"
     campus_id: Optional[int] = None
     shift_id: Optional[int] = None
     academic_year_id: Optional[int] = None
@@ -198,6 +201,9 @@ class SchoolClassOut(BaseModel):
     id: int
     name: str
     section: str
+    programme_id: Optional[int] = None
+    semester_number: Optional[int] = None
+    wing: Optional[str] = "school"
     campus_id: Optional[int]
     academic_year_id: Optional[int] = None
     shift_id: Optional[int] = None

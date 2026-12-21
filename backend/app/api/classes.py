@@ -19,6 +19,9 @@ router = APIRouter(prefix="/classes", tags=["Classes, Batches & Rooms"])
 
 class SchoolClassUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=80)
+    programme_id: Optional[int] = None
+    semester_number: Optional[int] = None
+    wing: Optional[str] = None
     section: Optional[str] = Field(None, min_length=1, max_length=20)
     campus_id: Optional[int] = None
     shift_id: Optional[int] = None
@@ -128,6 +131,9 @@ async def create_class(
         room_id=data.room_id,
         class_teacher_id=data.class_teacher_id,
         capacity=data.capacity,
+        programme_id=data.programme_id,
+        semester_number=data.semester_number,
+        wing=data.wing or "school",
     )
     db.add(c)
     await db.commit()

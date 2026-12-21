@@ -29,6 +29,7 @@ from app.models import (
     SchoolClass,
     StudentProfile,
     StudentPromotion,
+    StudentTermResult,
     User,
 )
 
@@ -272,6 +273,9 @@ class SinglePromotionIn(BaseModel):
     exam_id: Optional[int] = None
     reason: Optional[str] = Field(None, max_length=255)
     remarks: Optional[str] = None
+    # Moving a failed or debarred student up is a deliberate act: it must be forced
+    # and it must carry a reason.
+    force: bool = False
 
 
 class TransferIn(BaseModel):
@@ -305,6 +309,141 @@ class RolloverIn(BaseModel):
 # --------------------------------------------------------------------------- #
 # Reads
 # --------------------------------------------------------------------------- #
+
+# --------------------------------------------------------------------------- #
+# Term results: who passed, who failed, who was debarred
+# --------------------------------------------------------------------------- #
+TERM_RESULTS = {"pass", "fail", "debarred"}
+
+
+class TermResultIn(BaseModel):
+    student_id: int
+    academic_year: Optional[str] = None
+    term_label: Optional[str] = None
+    result: str
+    reason: Optional[str] = None
+
+
+@router.post("/term-results")
+async def record_term_result(
+    data: TermResultIn,
+    user: User = Depends(require_permission("promotions.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Record one student's outcome for a term or year. Re-recording the same student
+    and term replaces it, so a correction does not leave two answers behind."""
+    if data.result not in TERM_RESULTS:
+        raise HTTPException(status_code=422, detail=f"result must be one of {sorted(TERM_RESULTS)}")
+    profile = (
+        await db.execute(
+            select(StudentProfile).where(
+                StudentProfile.id == data.student_id,
+                StudentProfile.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Student not found")
+    row = (
+        await db.execute(
+            select(StudentTermResult).where(
+                StudentTermResult.student_id == data.student_id,
+                StudentTermResult.organization_id == user.organization_id,
+                StudentTermResult.academic_year == data.academic_year,
+                StudentTermResult.term_label == data.term_label,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        row = StudentTermResult(
+            organization_id=user.organization_id,
+            student_id=data.student_id,
+            academic_year=data.academic_year,
+            term_label=data.term_label,
+        )
+        db.add(row)
+    row.result = data.result
+    row.reason = data.reason
+    row.recorded_by = user.id
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "id": row.id,
+        "student_id": row.student_id,
+        "academic_year": row.academic_year,
+        "term_label": row.term_label,
+        "result": row.result,
+        "reason": row.reason,
+        "held_back": row.result in ("fail", "debarred"),
+    }
+
+
+@router.get("/term-results")
+async def list_term_results(
+    student_id: Optional[int] = None,
+    academic_year: Optional[str] = None,
+    user: User = Depends(require_permission("promotions.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    query = select(StudentTermResult).where(
+        StudentTermResult.organization_id == user.organization_id
+    )
+    if student_id:
+        query = query.where(StudentTermResult.student_id == student_id)
+    if academic_year:
+        query = query.where(StudentTermResult.academic_year == academic_year)
+    rows = (
+        await db.execute(query.order_by(StudentTermResult.created_at.desc()))
+    ).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "student_id": r.student_id,
+            "academic_year": r.academic_year,
+            "term_label": r.term_label,
+            "result": r.result,
+            "reason": r.reason,
+            "held_back": r.result in ("fail", "debarred"),
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
+
+
+async def _year_name(db: AsyncSession, org_id: int, year_id: Optional[int]) -> Optional[str]:
+    if not year_id:
+        return None
+    row = (
+        await db.execute(
+            select(AcademicYear).where(
+                AcademicYear.id == year_id, AcademicYear.organization_id == org_id
+            )
+        )
+    ).scalar_one_or_none()
+    return row.name if row else None
+
+
+async def _held_back_map(db: AsyncSession, org_id: int, student_ids: List[int], academic_year: Optional[str]):
+    """student_id -> (result, reason) for everyone held back for this year. With no
+    year given, the newest result on record decides."""
+    if not student_ids:
+        return {}
+    query = select(StudentTermResult).where(
+        StudentTermResult.organization_id == org_id,
+        StudentTermResult.student_id.in_(student_ids),
+        StudentTermResult.result.in_(("fail", "debarred")),
+    )
+    if academic_year:
+        query = query.where(StudentTermResult.academic_year == academic_year)
+    rows = (
+        await db.execute(query.order_by(StudentTermResult.created_at.desc()))
+    ).scalars().all()
+    held = {}
+    for r in rows:
+        if r.student_id not in held:
+            held[r.student_id] = (r.result, r.reason)
+    return held
+
 @router.get("")
 async def list_promotions(
     student_id: Optional[int] = None,
@@ -503,10 +642,21 @@ async def preview_promotion(
         wanted = set(data.student_ids)
         students = [s for s in students if s.id in wanted]
 
-    eligible, skipped = [], []
+    leaving_year = await _year_name(db, org_id, from_class.academic_year_id)
+    held_back = await _held_back_map(db, org_id, [s.id for s in students], leaving_year)
+    eligible, skipped, held_rows = [], [], []
     for profile in students:
         if (profile.status or "active") != "active":
             skipped.append({**_student_row(profile), "skip_reason": f"Student is {profile.status}"})
+            continue
+        if profile.id in held_back:
+            result, why = held_back[profile.id]
+            row = {
+                **_student_row(profile),
+                "skip_reason": f"{result.capitalize()} this term" + (f": {why}" if why else ""),
+            }
+            skipped.append(row)
+            held_rows.append(row)
             continue
         eligible.append(_student_row(profile))
 
@@ -532,6 +682,8 @@ async def preview_promotion(
         "student_count": len(eligible),
         "students": eligible,
         "skipped": skipped,
+        "held_back": held_rows,
+        "held_back_count": len(held_rows),
         "seat_warning": seat_warning,
     }
 
@@ -622,6 +774,27 @@ async def promote_class(
     if not students:
         raise HTTPException(status_code=400, detail="No active students in this class to promote")
 
+    leaving_year = await _year_name(db, org_id, from_class.academic_year_id)
+    held_back = await _held_back_map(db, org_id, [s.id for s in students], leaving_year)
+    held_rows, moving = [], []
+    for profile in students:
+        if profile.id in held_back:
+            result, why = held_back[profile.id]
+            held_rows.append({
+                **_student_row(profile),
+                "result": result,
+                "reason": why,
+                "skip_reason": f"{result.capitalize()} this term" + (f": {why}" if why else ""),
+            })
+            continue
+        moving.append(profile)
+    if not moving:
+        raise HTTPException(
+            status_code=400,
+            detail="Every student in this class is held back this term. Record a pass first, or move them one by one.",
+        )
+    students = moving
+
     batch_id = uuid.uuid4().hex
     created = await _apply_moves(
         db, user,
@@ -655,6 +828,8 @@ async def promote_class(
         "from_class": class_label(from_class),
         "to_class": class_label(to_class),
         "promoted_count": len(created),
+        "held_back_count": len(held_rows),
+        "held_back": held_rows,
         "promotions": rows,
     }
 
@@ -727,7 +902,18 @@ async def promote_student(
     user: User = Depends(require_permission("promotions.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    """Promote one student on their own (typically into the next class)."""
+    """Promote one student on their own. A student who failed or was debarred is
+    refused unless the operator forces it, so nobody is moved up silently."""
+    held = await _held_back_map(db, user.organization_id, [student_id], None)
+    if student_id in held:
+        result, why = held[student_id]
+        if not bool(getattr(data, "force", False)):
+            raise HTTPException(
+                status_code=409,
+                detail=f"This student is {result} this term"
+                + (f" ({why})" if why else "")
+                + ". Record a pass first, or force the promotion with a reason.",
+            )
     return await _single_move(
         db, user, request,
         student_id=student_id,

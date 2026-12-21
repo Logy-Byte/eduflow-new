@@ -92,6 +92,9 @@ class Campus(Base):
     phone = Column(String(40), nullable=True)
     is_main = Column(Boolean, default=False)
     is_active = Column(Boolean, default=True)
+    # Which wing this campus runs: school (classes, sections, academic year) or
+    # college (programmes, semesters, sections optional). An institution can run both.
+    wing = Column(String(20), default="school")
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     organization = relationship("Organization", back_populates="campuses")
@@ -188,6 +191,11 @@ class SchoolClass(Base):
     shift_id = Column(Integer, ForeignKey("shifts.id"), nullable=True)
     class_teacher_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     capacity = Column(Integer, default=45)
+    # College wing only: the programme this class belongs to and its semester.
+    # Both stay null for a school class, which is what keeps the school path identical.
+    programme_id = Column(Integer, ForeignKey("programmes.id"), nullable=True)
+    semester_number = Column(Integer, nullable=True)
+    wing = Column(String(20), default="school")
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     shift = relationship("Shift")
@@ -565,6 +573,37 @@ class AdmissionApplication(Base):
     enquiry_id = Column(Integer, ForeignKey("admission_enquiries.id"), nullable=True)
     student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+class Programme(Base):
+    """A college programme (course of study) with its semesters. School wings never use this."""
+    __tablename__ = "programmes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    name = Column(String(150), nullable=False)
+    code = Column(String(30), nullable=True)
+    degree_type = Column(String(40), nullable=True)
+    duration_semesters = Column(Integer, default=6)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class StudentTermResult(Base):
+    """The pass/fail/debarred outcome for one student for one term or year. A student
+    held back here is not promoted, and the promotion run says why."""
+    __tablename__ = "student_term_results"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    academic_year = Column(String(30), nullable=True)
+    term_label = Column(String(40), nullable=True)
+    result = Column(String(20), nullable=False, default="pass")
+    reason = Column(String(300), nullable=True)
+    recorded_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
 
 class FeeInstallment(Base):
     """One scheduled instalment of an invoice. The invoice stays the source of truth
@@ -1000,6 +1039,12 @@ class InstitutionSettings(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, unique=True, index=True)
+    # Which wings this institution runs. School only by default, so today's
+    # institutions keep exactly the behaviour they have.
+    school_wing_enabled = Column(Boolean, default=True, nullable=False)
+    college_wing_enabled = Column(Boolean, default=False, nullable=False)
+    # year: classes and an academic year (school). semester: programmes and semesters (college).
+    term_model = Column(String(20), default="year", nullable=False)
     # daily: one mark per student per day (today's behaviour). period: a mark per timetable period.
     attendance_mode = Column(String(20), default="daily", nullable=False)
     # percentage: marks out of the exam total (today). letter: letter grades. gpa: grade points.
