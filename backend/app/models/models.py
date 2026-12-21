@@ -872,3 +872,29 @@ class SchoolEvent(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     updated_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class InstitutionSettings(Base):
+    """Per-institution switches.
+
+    Every column defaults to how EduFlow behaves today, so an institution that
+    never opens this screen keeps exactly the behaviour it already had.
+    """
+    __tablename__ = "institution_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, unique=True, index=True)
+    # daily: one mark per student per day (today's behaviour). period: a mark per timetable period.
+    attendance_mode = Column(String(20), default="daily", nullable=False)
+    # percentage: marks out of the exam total (today). letter: letter grades. gpa: grade points.
+    grading_scheme = Column(String(20), default="percentage", nullable=False)
+    # monthly: invoices raised month by month (today). quarterly, term, annual.
+    fee_cycle = Column(String(20), default="monthly", nullable=False)
+    # two_term: today's default. three_term, annual.
+    academic_year_structure = Column(String(20), default="two_term", nullable=False)
+    # after_publish: marks are visible once results are published (today). always, hidden.
+    marks_visibility = Column(String(20), default="after_publish", nullable=False)
+    # One switch per major action for the notification matrix: {"fee_invoice_raised": true, ...}
+    notification_toggles = Column(JSON, default=dict)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)

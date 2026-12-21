@@ -1,0 +1,101 @@
+"""Per-institution settings: attendance mode, grading scheme, fee cycle,
+academic-year structure, marks visibility and the notification switches.
+
+Nothing here changes a default: a school that never saves anything keeps the
+behaviour it has today.
+"""
+from typing import Dict, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, require_permission
+from app.core.db import get_db
+from app.models import InstitutionSettings, User
+
+router = APIRouter(prefix="/institution-settings", tags=["Institution Settings"])
+
+DEFAULTS = {
+    "attendance_mode": "daily",
+    "grading_scheme": "percentage",
+    "fee_cycle": "monthly",
+    "academic_year_structure": "two_term",
+    "marks_visibility": "after_publish",
+}
+
+ALLOWED = {
+    "attendance_mode": {"daily", "period"},
+    "grading_scheme": {"percentage", "letter", "gpa"},
+    "fee_cycle": {"monthly", "quarterly", "term", "annual"},
+    "academic_year_structure": {"two_term", "three_term", "annual"},
+    "marks_visibility": {"after_publish", "always", "hidden"},
+}
+
+
+class SettingsUpdate(BaseModel):
+    attendance_mode: Optional[str] = None
+    grading_scheme: Optional[str] = None
+    fee_cycle: Optional[str] = None
+    academic_year_structure: Optional[str] = None
+    marks_visibility: Optional[str] = None
+    notification_toggles: Optional[Dict[str, bool]] = None
+
+
+def _payload(row: Optional[InstitutionSettings]) -> dict:
+    data = dict(DEFAULTS)
+    data["notification_toggles"] = {}
+    if row is not None:
+        for key in DEFAULTS:
+            value = getattr(row, key, None)
+            if value:
+                data[key] = value
+        data["notification_toggles"] = dict(row.notification_toggles or {})
+        data["updated_at"] = row.updated_at.isoformat() if row.updated_at else None
+    else:
+        data["updated_at"] = None
+    data["allowed"] = {k: sorted(v) for k, v in ALLOWED.items()}
+    return data
+
+
+async def _row(db: AsyncSession, org_id: int) -> Optional[InstitutionSettings]:
+    res = await db.execute(
+        select(InstitutionSettings).where(InstitutionSettings.organization_id == org_id)
+    )
+    return res.scalar_one_or_none()
+
+
+@router.get("")
+async def get_settings(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return _payload(await _row(db, user.organization_id))
+
+
+@router.patch("")
+async def update_settings(
+    data: SettingsUpdate,
+    user: User = Depends(require_permission("settings.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    changes = data.model_dump(exclude_unset=True)
+    for key, allowed in ALLOWED.items():
+        if key in changes and changes[key] is not None and changes[key] not in allowed:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{key} must be one of {', '.join(sorted(allowed))}",
+            )
+    row = await _row(db, user.organization_id)
+    if row is None:
+        row = InstitutionSettings(organization_id=user.organization_id, **DEFAULTS)
+        db.add(row)
+    for key, value in changes.items():
+        if value is None:
+            continue
+        setattr(row, key, value)
+    row.updated_by = user.id
+    await db.commit()
+    await db.refresh(row)
+    return _payload(row)

@@ -109,6 +109,18 @@ class ApiService {
     return _handleResponse(res, path);
   }
 
+  Future<dynamic> patch(String path,
+      [dynamic body, Map<String, dynamic>? queryParams]) async {
+    final res = await http
+        .patch(
+          _buildUri(path, queryParams),
+          headers: _headers,
+          body: body != null ? jsonEncode(body) : null,
+        )
+        .timeout(_requestTimeout);
+    return _handleResponse(res, path);
+  }
+
   Future<dynamic> delete(String path) async {
     final res = await http
         .delete(_buildUri(path), headers: _headers)
