@@ -47,6 +47,7 @@ from app.api.admissions import router as admissions_router
 from app.api.programmes import router as programmes_router
 from app.api.houses import router as houses_router
 from app.api.transport import router as transport_router
+from app.api.hostel import router as hostel_router
 from app.api.events import router as events_router
 from app.api.payments import router as payments_router
 from app.api.institution_settings import router as institution_settings_router
@@ -213,6 +214,7 @@ for r in (
     staff_att_router, payroll_router, leaves_router, reports_router,
     certificates_router, certificates_public_router, communications_router,
     promotions_router, events_router, admissions_router, payments_router, programmes_router, houses_router, transport_router,
+    promotions_router, events_router, admissions_router, payments_router, programmes_router, houses_router, hostel_router,
     institution_settings_router, notification_matrix_router, notification_policy_router,
 ):
     app.include_router(r, prefix="/api")
