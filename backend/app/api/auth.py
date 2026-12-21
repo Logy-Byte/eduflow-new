@@ -1,7 +1,7 @@
 from datetime import datetime, date, timedelta, timezone
 from typing import List, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -13,6 +13,8 @@ from app.core.security import (
     create_access_token,
     create_handoff_token,
     create_refresh_token,
+    create_reset_token,
+    decode_reset_token,
     password_fingerprint,
     decode_token,
     get_password_hash,
@@ -28,6 +30,8 @@ from app.core.dns import (
 from app.models import AcademicYear, Campus, Organization, Plan, Role, User
 from app.schemas.schemas import (
     ChangePasswordRequest,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
     LoginRequest,
     RegisterSchoolRequest,
     SwitchCampusRequest,
@@ -595,3 +599,79 @@ async def me(user: User = Depends(get_current_user)):
             "subscription_status": user.organization.subscription_status,
         }
     }
+
+# --- Self-service password reset -------------------------------------------------
+# The reset link carries a short-lived token bound to the current password hash
+# (`pv`), so it works once: changing the password makes the token stale.
+
+RESET_TOKEN_MINUTES = 30
+
+
+def _reset_link(slug: Optional[str], token: str) -> str:
+    base = settings.tenant_url(slug) if slug else f"{settings.public_scheme}://{settings.base_domain}"
+    return f"{base}/?reset_token={token}"
+
+
+async def _find_user_for_reset(db: AsyncSession, email: str, slug: Optional[str]):
+    normalized = (email or "").strip().lower()
+    stmt = select(User).where(func.lower(User.email) == normalized)
+    if slug:
+        stmt = stmt.join(Organization, User.organization_id == Organization.id).where(
+            Organization.slug == slug
+        )
+    return (await db.execute(stmt.limit(1))).scalar_one_or_none()
+
+
+@public_router.post("/forgot-password")
+async def forgot_password(
+    req: ForgotPasswordRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Send a reset link. The answer is the same whether or not the address exists,
+    so the screen cannot be used to discover who has an account."""
+    slug = extract_tenant_slug(request)
+    user = await _find_user_for_reset(db, req.email, slug)
+    if user and user.is_active:
+        token = create_reset_token(user)
+        org = await db.get(Organization, user.organization_id)
+        first = (user.full_name or "").strip().split()[0] if (user.full_name or "").strip() else "there"
+        try:
+            from app.core.notifications.email_service import email_service
+            await email_service.send_email(
+                template_key="password_reset",
+                to_email=user.email,
+                context={
+                    "name": user.full_name,
+                    "first_name": first,
+                    "username": user.email,
+                    "email": user.email,
+                    "reset_url": _reset_link(slug or (org.slug if org else None), token),
+                    "reset_link": _reset_link(slug or (org.slug if org else None), token),
+                    "valid_minutes": RESET_TOKEN_MINUTES,
+                    "expires_minutes": RESET_TOKEN_MINUTES,
+                    "platform_name": "EduFlow",
+                    "school_name": org.name if org else "",
+                },
+                idempotency_key=email_service.new_idempotency_key("password-reset", user.id),
+            )
+        except Exception as exc:  # the request itself must not fail on a mail problem
+            print(f"[EduFlow Auth] Password reset email failed: {type(exc).__name__}", flush=True)
+    return {"status": "sent", "message": "If that address has an account, a reset link is on its way."}
+
+
+@public_router.post("/reset-password")
+async def reset_password(req: ResetPasswordRequest, db: AsyncSession = Depends(get_db)):
+    payload = decode_reset_token(req.token)
+    if not payload:
+        raise HTTPException(status_code=400, detail="This reset link is invalid or has expired. Ask for a new one.")
+    user = await db.get(User, int(payload.get("sub") or 0))
+    if not user or not user.is_active:
+        raise HTTPException(status_code=400, detail="This reset link is invalid or has expired. Ask for a new one.")
+    if payload.get("pv") != password_fingerprint(user.hashed_password):
+        raise HTTPException(status_code=400, detail="This reset link has already been used. Ask for a new one.")
+    if len(req.new_password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    user.hashed_password = get_password_hash(req.new_password)
+    await db.commit()
+    return {"status": "success", "message": "Password changed. Sign in with the new password."}

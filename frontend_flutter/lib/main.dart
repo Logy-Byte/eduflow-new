@@ -6,6 +6,7 @@ import 'state/hierarchy_provider.dart';
 import 'widgets/app_shell.dart';
 import 'screens/welcome_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/reset_password_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/students_screen.dart';
 import 'screens/teachers_screen.dart';
@@ -78,10 +79,19 @@ class AppStartupScreen extends StatefulWidget {
 class _AppStartupScreenState extends State<AppStartupScreen> {
   bool _showDashboard = false;
   bool _wasAuthenticated = false;
+  bool _resetHandled = false;
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+
+    final resetToken = Uri.base.queryParameters['reset_token'];
+    if (resetToken != null && resetToken.isNotEmpty && !_resetHandled) {
+      return ResetPasswordScreen(
+        token: resetToken,
+        onDone: () => setState(() => _resetHandled = true),
+      );
+    }
 
     if (auth.isAuthenticated) {
       _wasAuthenticated = true;
