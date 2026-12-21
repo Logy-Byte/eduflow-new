@@ -190,6 +190,7 @@ class SchoolClassOut(BaseModel):
     name: str
     section: str
     campus_id: Optional[int]
+    academic_year_id: Optional[int] = None
     shift_id: Optional[int] = None
     shift_name: Optional[str] = None
     room_id: Optional[int]

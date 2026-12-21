@@ -23,6 +23,8 @@ import 'screens/staff_operations_screen.dart';
 import 'screens/student_services_screen.dart';
 import 'screens/platform_governance_screen.dart';
 import 'screens/communications_screen.dart';
+import 'screens/promotions_screen.dart';
+import 'screens/holidays_events_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -177,6 +179,10 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const PlatformGovernanceScreen();
       case 16:
         return const CommunicationsScreen();
+      case 17:
+        return const PromotionsScreen();
+      case 18:
+        return const HolidaysEventsScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }

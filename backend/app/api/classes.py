@@ -63,6 +63,7 @@ async def _get_own_class(db: AsyncSession, user: User, class_id: int) -> SchoolC
 def _class_out(c: SchoolClass) -> dict:
     return {
         "id": c.id,
+        "academic_year_id": c.academic_year_id,
         "name": c.name,
         "section": c.section,
         "campus_id": c.campus_id,
@@ -96,6 +97,7 @@ async def list_classes(
     return [
         {
             "id": c.id,
+        "academic_year_id": c.academic_year_id,
             "name": c.name,
             "section": c.section,
             "campus_id": c.campus_id,
@@ -139,6 +141,7 @@ async def create_class(
 
     return {
         "id": c.id,
+        "academic_year_id": c.academic_year_id,
         "name": c.name,
         "section": c.section,
         "campus_id": c.campus_id,
@@ -531,6 +534,7 @@ async def class_overview(
     return {
         "class_info": {
             "id": c.id,
+        "academic_year_id": c.academic_year_id,
             "name": c.name,
             "section": c.section,
             "capacity": c.capacity,

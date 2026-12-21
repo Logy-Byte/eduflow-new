@@ -40,6 +40,8 @@ from app.models.models import (
     CommunicationLog,
     CommunicationCampaign,
     CommunicationOptOut,
+    StudentPromotion,
+    SchoolEvent,
 )
 
 __all__ = [
@@ -84,4 +86,6 @@ __all__ = [
     "CommunicationLog",
     "CommunicationCampaign",
     "CommunicationOptOut",
+    "StudentPromotion",
+    "SchoolEvent",
 ]
