@@ -69,6 +69,7 @@ from app.api.programmes import router as programmes_router
 from app.api.houses import router as houses_router
 from app.api.transport import router as transport_router
 from app.api.transport_live import router as transport_live_router
+from app.api.lesson_plans import router as lesson_plans_router
 from app.api.hostel import router as hostel_router
 from app.api.campus_ops import router as campus_ops_router
 from app.api.events import router as events_router
@@ -239,7 +240,7 @@ for r in (
     promotions_router, events_router, admissions_router, payments_router, programmes_router, houses_router,
     transport_router, hostel_router, campus_ops_router,
     institution_settings_router, notification_matrix_router, notification_policy_router,
-    saved_reports_router, mfa_router, api_keys_router, uploads_router, push_router, bell_schedules_router, id_cards_router, chat_direct_router, achievements_router, health_records_router, campaign_schedule_router, revaluation_router, transcript_router, grade_scales_router, fee_defaulters_router, attendance_corrections_router, fee_statement_router, public_admissions_router, transport_billing_router, inventory_router, billing_router, transport_live_router,
+    saved_reports_router, mfa_router, api_keys_router, uploads_router, push_router, bell_schedules_router, id_cards_router, chat_direct_router, achievements_router, health_records_router, campaign_schedule_router, revaluation_router, transcript_router, grade_scales_router, fee_defaulters_router, attendance_corrections_router, fee_statement_router, public_admissions_router, transport_billing_router, inventory_router, billing_router, transport_live_router, lesson_plans_router,
 ):
     app.include_router(r, prefix="/api")
 

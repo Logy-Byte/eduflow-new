@@ -46,6 +46,7 @@ from app.models.models import (
     MessPlan,
     MessSubscription,
     MessReader,
+    LessonChapter,
     MessMealAttendance,
     House,
     HouseMembership,
@@ -164,5 +165,6 @@ __all__ = [
     "TransportPosition",
     "TransportBoarding",
     "MessReader",
+    "LessonChapter",
     "MessMealAttendance",
 ]

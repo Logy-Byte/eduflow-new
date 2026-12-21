@@ -880,6 +880,27 @@ class MessMealAttendance(Base):
     )
 
 
+class LessonChapter(Base):
+    """One chapter of a subject in a class, with where it sits and how far it has got."""
+    __tablename__ = "lesson_plans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False, index=True)
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True, index=True)
+    teacher_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    chapter = Column(String(200), nullable=False)
+    sequence = Column(Integer, default=1)
+    target_week = Column(Integer, nullable=True)  # week of the term this chapter is due
+    status = Column(String(20), default="planned")  # planned, in_progress, completed
+    completed_on = Column(Date, nullable=True)
+    notes = Column(Text, nullable=True)
+    review_status = Column(String(20), default="none")  # none, approved, changes_asked
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class DisciplineIncident(Base):
     """A behaviour or discipline record against a student, with what was done about it."""
     __tablename__ = "discipline_incidents"
