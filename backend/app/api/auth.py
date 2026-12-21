@@ -395,6 +395,19 @@ async def login(req: LoginRequest, request: Request, db: AsyncSession = Depends(
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    if user.mfa_enabled:
+        from app.core.totp import use_recovery_code, verify_code
+
+        if not req.mfa_code:
+            # A correct password is not a session when two-factor is on.
+            raise HTTPException(status_code=401, detail="mfa_required")
+        if not verify_code(user.mfa_secret, req.mfa_code):
+            ok, left = use_recovery_code(req.mfa_code, user.mfa_recovery_codes)
+            if not ok:
+                raise HTTPException(status_code=401, detail="Invalid code")
+            user.mfa_recovery_codes = left
+            await db.commit()
+
     org = user.organization
     if not org.is_active:
         raise HTTPException(status_code=403, detail="School account is suspended")

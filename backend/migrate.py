@@ -14,6 +14,18 @@ async def init_db_schema():
         await conn.run_sync(Base.metadata.create_all)
         # Ensure new DNS columns exist on existing databases
         await conn.exec_driver_sql(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret VARCHAR(64)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN DEFAULT FALSE"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_recovery_codes JSONB DEFAULT '[]'::jsonb"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled_at TIMESTAMPTZ"
+        )
+        await conn.exec_driver_sql(
             "ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ"
         )
         await conn.exec_driver_sql(

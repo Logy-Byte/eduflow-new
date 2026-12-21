@@ -220,6 +220,12 @@ class User(Base):
     user_type = Column(String(30), default="staff")  # owner, principal, teacher, student, parent, staff
     is_platform_admin = Column(Boolean, default=False)
     is_active = Column(Boolean, default=True)
+    # Two-factor sign-in: the shared secret an authenticator app holds, and one-time
+    # recovery codes kept as hashes. Enforced only once the first code is confirmed.
+    mfa_secret = Column(String(64), nullable=True)
+    mfa_enabled = Column(Boolean, default=False)
+    mfa_recovery_codes = Column(JSON, default=list)
+    mfa_enabled_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     organization = relationship("Organization")
