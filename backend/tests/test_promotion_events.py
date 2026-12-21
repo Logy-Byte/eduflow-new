@@ -153,8 +153,8 @@ async def test_single_promotion_and_transfer_to_any_class():
         assert same.status_code == 400, same.text
 
         # history is append-only: no edit or delete route exists
-        for method in (ac.put, ac.delete):
-            res = await method(f"/api/promotions/{single.json()['id']}", json={}, headers=h)
+        for method in ("PUT", "DELETE"):
+            res = await ac.request(method, f"/api/promotions/{single.json()['id']}", headers=h)
             assert res.status_code in (404, 405), res.text
 
         history = (await ac.get(f"/api/promotions/history/{s2}", headers=h)).json()

@@ -208,7 +208,7 @@ async def _enrich(db: AsyncSession, org_id: int, rows: List[StudentPromotion]) -
             select(Exam).where(Exam.organization_id == org_id, Exam.id.in_(exam_ids))
         )
         for e in res.scalars().all():
-            exams[e.id] = e.title
+            exams[e.id] = e.name
 
     people = {}
     if user_ids:
