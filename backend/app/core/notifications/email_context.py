@@ -63,6 +63,8 @@ LINK_VARIABLES: Dict[str, str] = {
     "sport_notification": "rsvp_url",
     "welcome_email": "login_url",
     "password_reset": "reset_link",
+    "task_assignment": "portal_url",
+    "task_update": "portal_url",
 }
 
 
