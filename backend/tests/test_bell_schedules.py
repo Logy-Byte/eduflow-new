@@ -106,3 +106,15 @@ async def test_bell_schedule_and_rotation_week():
         h2 = {"Authorization": f"Bearer {login.json()['access_token']}", "X-Tenant-Slug": "bells2"}
         assert (await ac.get("/api/bells/schedules", headers=h2)).json() == []
         assert (await ac.get("/api/bells/for-date?day=2030-01-07", headers=h2)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_rotation_can_be_deleted():
+    async with _client() as ac:
+        h = await _school(ac)
+        made = await ac.post("/api/bells/rotations", json={
+            "name": "Temp", "weeks": ["A", "B"], "starts_on": "2030-01-07"}, headers=h)
+        rid = made.json()["id"]
+        assert (await ac.delete(f"/api/bells/rotations/{rid}", headers=h)).status_code == 200
+        assert (await ac.get("/api/bells/rotations", headers=h)).json() == []
+        assert (await ac.delete(f"/api/bells/rotations/{rid}", headers=h)).status_code == 404

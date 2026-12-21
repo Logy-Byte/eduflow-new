@@ -211,6 +211,29 @@ async def schedule_for_date(
     }
 
 
+@router.delete("/rotations/{rotation_id}")
+async def delete_rotation(
+    rotation_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not has_any_permission(user, "settings.manage"):
+        raise HTTPException(status_code=403, detail="You cannot set a rotation")
+    row = (
+        await db.execute(
+            select(RotationCycle).where(
+                RotationCycle.id == rotation_id,
+                RotationCycle.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Rotation not found")
+    await db.delete(row)
+    await db.commit()
+    return {"id": rotation_id, "deleted": True}
+
+
 @router.get("/rotations")
 async def list_rotations(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)

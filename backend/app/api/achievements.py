@@ -221,6 +221,34 @@ async def list_matches(
     return [_match_out(r) for r in rows]
 
 
+@router.delete("/matches/{match_id}")
+async def delete_match(
+    match_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not has_any_permission(user, "students.manage", "settings.manage"):
+        raise HTTPException(status_code=403, detail="You cannot remove a match")
+    row = (
+        await db.execute(
+            select(SportsMatch).where(
+                SportsMatch.id == match_id,
+                SportsMatch.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Match not found")
+    await db.delete(row)
+    await record_activity(
+        db, user.organization_id, user.id, "students.match_deleted",
+        entity_type="sports_match", entity_id=match_id,
+        details={"sport": row.sport, "opponent": row.opponent},
+    )
+    await db.commit()
+    return {"id": match_id, "deleted": True}
+
+
 @router.put("/matches/{match_id}/squad")
 async def set_squad(
     match_id: int,
