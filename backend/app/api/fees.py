@@ -230,6 +230,22 @@ async def record_payment(
     await db.commit()
     await db.refresh(payment)
 
+    # Tell any webhook the school set up, after our own commit so a slow endpoint
+    # cannot hold up the payment.
+    try:
+        from app.api.api_keys import dispatch_event
+
+        await dispatch_event(db, user.organization_id, "fees.payment_recorded", {
+            "payment_id": payment.id,
+            "receipt_number": payment.receipt_number,
+            "invoice_number": invoice.invoice_number,
+            "student_id": invoice.student_id,
+            "amount": payment.amount,
+            "payment_method": payment.payment_method,
+        })
+    except Exception:
+        pass
+
     # Queue payment_recorded email to student/parent
     try:
         from app.core.notifications.email_service import email_service

@@ -76,6 +76,8 @@ from app.models.models import (
     StudentPromotion,
     SchoolEvent,
     SavedReport,
+    ApiKey,
+    Webhook,
 )
 
 __all__ = [
@@ -123,4 +125,6 @@ __all__ = [
     "StudentPromotion",
     "SchoolEvent",
     "SavedReport",
+    "ApiKey",
+    "Webhook",
 ]

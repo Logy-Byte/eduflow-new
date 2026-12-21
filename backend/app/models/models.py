@@ -1444,3 +1444,38 @@ class SavedReport(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ApiKey(Base):
+    """A key a school's own integration uses instead of a person's login.
+
+    Only the hash is stored; the key itself is shown once when it is created. A key
+    acts as the person who created it, so its reach is their permissions.
+    """
+    __tablename__ = "api_keys"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    prefix = Column(String(24), nullable=False)      # the first few characters, for recognition
+    key_hash = Column(String(64), nullable=False, index=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class Webhook(Base):
+    """An endpoint the school wants told when something happens."""
+    __tablename__ = "webhooks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    url = Column(String(500), nullable=False)
+    events = Column(JSON, default=list)
+    secret = Column(String(80), nullable=True)       # signs each request
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    last_fired_at = Column(DateTime(timezone=True), nullable=True)
+    last_status = Column(Integer, nullable=True)
+    last_error = Column(String(300), nullable=True)
