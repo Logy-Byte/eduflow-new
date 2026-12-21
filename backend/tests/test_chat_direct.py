@@ -51,6 +51,8 @@ async def test_the_directory_lists_people_you_may_message_and_receipts_work():
         assert directory.status_code == 200, directory.text
         names = [p["name"] for p in directory.json()]
         assert "Chat Child" in names  # staff can reach a student
+        assert all(p["user_type"] in ("owner", "principal", "teacher", "staff", "admin",
+                                      "parent", "student") for p in directory.json())
 
         searched = (await ac.get("/api/chat/directory?search=Chat Child", headers=h)).json()
         assert [p["name"] for p in searched] == ["Chat Child"]
