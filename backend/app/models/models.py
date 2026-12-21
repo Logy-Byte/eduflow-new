@@ -1354,6 +1354,8 @@ class InstitutionSettings(Base):
     razorpay_key_id = Column(String(120), nullable=True)
     razorpay_key_secret = Column(String(255), nullable=True)
     razorpay_webhook_secret = Column(String(255), nullable=True)
+    # Custom roles stay off until a platform administrator turns them on for the school.
+    custom_roles_enabled = Column(Boolean, default=False, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 

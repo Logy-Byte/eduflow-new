@@ -37,6 +37,14 @@ async def _setup(ac):
     return {"Authorization": f"Bearer {login.json()['access_token']}", "X-Tenant-Slug": SLUG}
 
 
+async def _enable_custom_roles(ac, h):
+    """Roles are read-only until the school turns the switch on; these tests exercise the
+    guards that hold once it is on."""
+    r = await ac.patch("/api/institution-settings", json={"custom_roles_enabled": True}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["custom_roles_enabled"] is True
+
+
 def _client():
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8020")
 
@@ -51,6 +59,7 @@ async def _role_id(ac, h, key):
 async def test_create_role_valid_unknown_and_duplicate():
     async with _client() as ac:
         h = await _setup(ac)
+        await _enable_custom_roles(ac, h)
         ok = await ac.post("/api/users/roles", json={"name": "Desk", "key": "desk", "permissions": ["students.view"]}, headers=h)
         assert ok.status_code == 200, ok.text
         assert ok.json()["permissions"] == ["students.view"]
@@ -68,6 +77,7 @@ async def test_create_role_valid_unknown_and_duplicate():
 async def test_update_role_rejects_new_unknown_keeps_valid_and_owner_protected():
     async with _client() as ac:
         h = await _setup(ac)
+        await _enable_custom_roles(ac, h)
         rid = await _role_id(ac, h, "librarian")
         ok = await ac.put(f"/api/users/roles/{rid}", json={"permissions": ["dashboard.view", "students.view"]}, headers=h)
         assert ok.status_code == 200 and ok.json()["permissions"] == ["dashboard.view", "students.view"]
@@ -83,6 +93,7 @@ async def test_update_role_rejects_new_unknown_keeps_valid_and_owner_protected()
 async def test_update_keeps_a_key_the_role_already_stores():
     async with _client() as ac:
         h = await _setup(ac)
+        await _enable_custom_roles(ac, h)
         from app.core.db import AsyncSessionLocal
         from app.models import Role
         from sqlalchemy import select
@@ -99,6 +110,7 @@ async def test_update_keeps_a_key_the_role_already_stores():
 async def test_role_routes_need_settings_manage_and_stay_in_tenant():
     async with _client() as ac:
         h = await _setup(ac)
+        await _enable_custom_roles(ac, h)
         t = await ac.post("/api/teachers", json={"full_name": "T", "email": "t@rolflow.example.com", "password": "teacher-long-pass"}, headers=h)
         assert t.status_code == 200, t.text
         lg = await _login(ac, "t@rolflow.example.com", "teacher-long-pass")

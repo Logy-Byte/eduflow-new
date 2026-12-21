@@ -1,6 +1,6 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -8,10 +8,15 @@ from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
 from app.core.permissions import ALL_PERMISSIONS, PERMISSION_GROUPS
 from app.core.security import get_password_hash
-from app.models import Role, User
+from app.models import InstitutionSettings, Role, User
+from pydantic import BaseModel
 from app.schemas.schemas import RoleCreate, RoleOut, RoleUpdate
 
 router = APIRouter(prefix="/users", tags=["Users & Access Governance"])
+
+
+class RoleAssign(BaseModel):
+    role_id: int
 
 
 def _unknown_permissions(requested, already_held=()):
@@ -19,6 +24,27 @@ def _unknown_permissions(requested, already_held=()):
     edit of an older role is not blocked by a value that was saved before this check."""
     allowed = set(ALL_PERMISSIONS) | set(already_held or [])
     return sorted({p for p in requested if p not in allowed})
+
+
+ROLES_SWITCH_OFF = (
+    "Custom roles are switched off for this school. The built-in roles are listed as they "
+    "are; a platform administrator turns custom roles on in institution settings before a "
+    "role can be added, changed, deleted or handed to staff."
+)
+
+
+async def _roles_enabled(db: AsyncSession, org_id: int) -> bool:
+    row = (
+        await db.execute(
+            select(InstitutionSettings).where(InstitutionSettings.organization_id == org_id)
+        )
+    ).scalar_one_or_none()
+    return bool(row and row.custom_roles_enabled)
+
+
+async def _require_roles_switch(db: AsyncSession, org_id: int) -> None:
+    if not await _roles_enabled(db, org_id):
+        raise HTTPException(status_code=403, detail=ROLES_SWITCH_OFF)
 
 
 @router.get("")
@@ -67,6 +93,27 @@ async def list_roles(
     return res.scalars().all()
 
 
+@router.get("/roles/state")
+async def roles_state(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Whether this school may change roles at all, and how many staff hold each one."""
+    enabled = await _roles_enabled(db, user.organization_id)
+    counts = (
+        await db.execute(
+            select(User.role_id, func.count(User.id))
+            .where(User.organization_id == user.organization_id, User.role_id.isnot(None))
+            .group_by(User.role_id)
+        )
+    ).all()
+    return {
+        "custom_roles_enabled": enabled,
+        "message": None if enabled else ROLES_SWITCH_OFF,
+        "members": {str(role_id): count for role_id, count in counts},
+    }
+
+
 @router.get("/permissions/catalog")
 async def get_permissions_catalog(user: User = Depends(get_current_user)):
     return {
@@ -81,6 +128,7 @@ async def create_role(
     user: User = Depends(require_permission("settings.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    await _require_roles_switch(db, user.organization_id)
     bad = _unknown_permissions(data.permissions)
     if bad:
         raise HTTPException(status_code=400, detail=f"Unknown permission: {', '.join(bad)}")
@@ -116,6 +164,7 @@ async def update_role(
     role = res.scalar_one_or_none()
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
+    await _require_roles_switch(db, user.organization_id)
     if role.key == "owner":
         raise HTTPException(status_code=400, detail="Cannot alter Owner role")
 
@@ -132,3 +181,83 @@ async def update_role(
     await db.commit()
     await db.refresh(role)
     return role
+
+
+@router.delete("/roles/{role_id}")
+async def delete_role(
+    role_id: int,
+    user: User = Depends(require_permission("settings.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Removes a role this school made. A built-in role stays, and so does one still in use."""
+    res = await db.execute(
+        select(Role).where(Role.id == role_id, Role.organization_id == user.organization_id)
+    )
+    role = res.scalar_one_or_none()
+    if not role:
+        raise HTTPException(status_code=404, detail="Role not found")
+    await _require_roles_switch(db, user.organization_id)
+    if role.is_system or role.key == "owner":
+        raise HTTPException(status_code=400, detail="A built-in role cannot be deleted")
+    holders = (
+        await db.execute(select(func.count(User.id)).where(User.role_id == role.id))
+    ).scalar_one()
+    if holders:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{holders} staff member(s) still hold this role. Move them to another role first.",
+        )
+    from app.api.deps import record_activity
+
+    await record_activity(
+        db, user.organization_id, user.id, "roles.deleted",
+        entity_type="role", entity_id=role.id,
+        details={"key": role.key, "name": role.name},
+    )
+    await db.delete(role)
+    await db.commit()
+    return {"deleted": True, "id": role_id}
+
+
+@router.put("/{user_id}/role")
+async def set_user_role(
+    user_id: int,
+    data: RoleAssign,
+    user: User = Depends(require_permission("settings.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Moves one staff member onto a role. Built-in roles can be handed out; none is edited."""
+    target = await db.get(User, user_id)
+    if not target or target.organization_id != user.organization_id:
+        raise HTTPException(status_code=404, detail="Staff member not found")
+    role = (
+        await db.execute(
+            select(Role).where(
+                Role.id == data.role_id, Role.organization_id == user.organization_id
+            )
+        )
+    ).scalar_one_or_none()
+    if not role:
+        raise HTTPException(status_code=404, detail="Role not found")
+    await _require_roles_switch(db, user.organization_id)
+    if target.id == user.id:
+        raise HTTPException(
+            status_code=409, detail="You cannot change your own role. Ask another owner to do it."
+        )
+    previous = None
+    if target.role_id:
+        previous = (
+            await db.execute(select(Role.key).where(Role.id == target.role_id))
+        ).scalar_one_or_none()
+    if previous == "owner":
+        raise HTTPException(status_code=409, detail="The school owner's role cannot be changed")
+    target.role_id = role.id
+    from app.api.deps import record_activity
+
+    await record_activity(
+        db, user.organization_id, user.id, "roles.assigned",
+        entity_type="user", entity_id=target.id,
+        details={"from": previous, "to": role.key},
+    )
+    await db.commit()
+    return {"user_id": target.id, "role": role.key, "previous": previous}
