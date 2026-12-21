@@ -166,8 +166,8 @@ for r in (
     plans_router, users_router, platform_admin_router, invites_router, cpanel_router,
     staff_att_router, payroll_router, leaves_router, reports_router,
     certificates_router, certificates_public_router, communications_router,
-    promotions_router, events_router, payments_router, institution_settings_router, notification_matrix_router,
-    promotions_router, events_router, admissions_router, institution_settings_router, notification_matrix_router,
+    promotions_router, events_router, admissions_router, payments_router,
+    institution_settings_router, notification_matrix_router,
 ):
     app.include_router(r, prefix="/api")
 
