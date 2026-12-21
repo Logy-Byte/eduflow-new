@@ -180,7 +180,15 @@ async def send_categorized_email(
         results.append({"to": em, **res})
 
     await db.commit()
-    return {"total": len(results), "results": results}
+    sent = sum(1 for r in results if r.get("ok"))
+    failed = [r for r in results if not r.get("ok")]
+    return {
+        "total": len(results),
+        "sent": sent,
+        "failed": len(failed),
+        "error": failed[0].get("detail") if failed else None,
+        "results": results,
+    }
 
 
 async def _opt_out_targets(db: AsyncSession, org_id: int, channel: str) -> set:

@@ -154,9 +154,37 @@ class CommsService:
     ) -> Dict[str, Any]:
         cat_info = COMMUNICATION_CATEGORIES.get(category, COMMUNICATION_CATEGORIES["general"])
         chosen_template = template_key or cat_info["default_email_template"]
-        if chosen_template not in email_service.templates:
-            chosen_template = "welcome_email"
         ctx = dict(context or {})
+
+        # Never send a different mail than the one asked for. If the template is
+        # not mapped to a Mailflow template id, say so and log it as failed
+        # instead of silently falling back to the welcome mail.
+        if chosen_template not in email_service.templates:
+            detail = (
+                f"Email template '{chosen_template}' is not configured for this institution. "
+                "Add it in Mailflow and map it in email_templates.json."
+            )
+            await self._log(
+                db,
+                org_id=org_id,
+                channel="email",
+                category=category,
+                recipient_name=recipient_name,
+                recipient_target=to_email,
+                subject_or_template=chosen_template,
+                message_preview=json.dumps(ctx, default=str)[:400],
+                status="failed",
+                error_detail=detail,
+                sent_by=sent_by,
+            )
+            return {
+                "ok": False,
+                "channel": "email",
+                "category": category,
+                "template_key": chosen_template,
+                "status": "failed",
+                "detail": detail,
+            }
         ctx.setdefault("category", category)
 
         ok = await email_service.send_email(
@@ -180,7 +208,14 @@ class CommsService:
             error_detail=None if ok else "Mailflow email dispatch failed or key missing",
             sent_by=sent_by,
         )
-        return {"ok": ok, "channel": "email", "category": category, "template_key": chosen_template, "status": status_str}
+        return {
+            "ok": ok,
+            "channel": "email",
+            "category": category,
+            "template_key": chosen_template,
+            "status": status_str,
+            "detail": None if ok else f"Mailflow rejected or could not be reached for '{chosen_template}'",
+        }
 
     async def send_hub_message(
         self,
