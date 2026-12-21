@@ -772,3 +772,82 @@ async def mess_attendance_reader(
     await db.commit()
     return {"student_id": student.id, "meal": data.meal, "date": str(day),
             "status": data.status}
+
+
+@router.delete("/mess-plans/{plan_id}")
+async def delete_mess_plan(
+    plan_id: int,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Removes a mess plan and its readers. Refused once a boarder is on it or a meal is
+    recorded against it, because that record is the kitchen's account of who was fed."""
+    plan = await _plan(db, user.organization_id, plan_id)
+    subscribers = (
+        await db.execute(
+            select(func.count(MessSubscription.id)).where(
+                MessSubscription.plan_id == plan_id,
+                MessSubscription.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one()
+    if subscribers:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{subscribers} boarder(s) are on this plan. Move them first.",
+        )
+    meals = (
+        await db.execute(
+            select(func.count(MessMealAttendance.id)).where(
+                MessMealAttendance.plan_id == plan_id,
+                MessMealAttendance.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one()
+    if meals:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{meals} meal record(s) exist for this plan. Keep the plan, or archive it.",
+        )
+    readers = (
+        await db.execute(select(MessReader).where(MessReader.plan_id == plan_id))
+    ).scalars().all()
+    for reader in readers:
+        await db.delete(reader)
+    await record_activity(
+        db, user.organization_id, user.id, "hostel.mess_plan_deleted",
+        entity_type="mess_plan", entity_id=plan.id,
+        details={"name": plan.name, "readers_removed": len(readers)},
+    )
+    await db.delete(plan)
+    await db.commit()
+    return {"id": plan_id, "deleted": True, "readers_removed": len(readers)}
+
+
+@router.delete("/mess-plans/{plan_id}/readers/{reader_id}")
+async def delete_mess_reader(
+    plan_id: int,
+    reader_id: int,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Removes a counter reader. Its token stops working at once."""
+    row = (
+        await db.execute(
+            select(MessReader).where(
+                MessReader.id == reader_id,
+                MessReader.plan_id == plan_id,
+                MessReader.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Reader not found on this plan")
+    await record_activity(
+        db, user.organization_id, user.id, "hostel.mess_reader_deleted",
+        entity_type="mess_plan", entity_id=plan_id,
+        details={"reader_id": reader_id, "label": row.label},
+    )
+    await db.delete(row)
+    await db.commit()
+    return {"id": reader_id, "deleted": True}
