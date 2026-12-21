@@ -1,0 +1,458 @@
+"""Transport: routes, stops, vehicles and who rides where.
+
+A route is a bus run with its stops in order. A vehicle is the bus on that run. An
+assignment places one student on a route, at a stop, in one or both directions.
+"""
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, require_permission
+from app.core.db import get_db
+from app.models import (
+    StudentProfile,
+    TransportAssignment,
+    TransportRoute,
+    TransportStop,
+    TransportVehicle,
+    User,
+)
+
+router = APIRouter(prefix="/transport", tags=["Transport"])
+
+
+class RouteCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    code: Optional[str] = Field(default=None, max_length=30)
+    start_point: Optional[str] = Field(default=None, max_length=150)
+    end_point: Optional[str] = Field(default=None, max_length=150)
+    campus_id: Optional[int] = None
+
+
+class StopCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    sequence: int = Field(default=1, ge=1, le=200)
+    pickup_time: Optional[str] = Field(default=None, max_length=10)
+    drop_time: Optional[str] = Field(default=None, max_length=10)
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+
+
+class VehicleCreate(BaseModel):
+    registration: str = Field(min_length=1, max_length=30)
+    capacity: int = Field(default=40, ge=1, le=200)
+    route_id: Optional[int] = None
+    driver_name: Optional[str] = Field(default=None, max_length=120)
+    driver_phone: Optional[str] = Field(default=None, max_length=40)
+    attendant_name: Optional[str] = Field(default=None, max_length=120)
+
+
+class AssignmentCreate(BaseModel):
+    student_id: int
+    route_id: int
+    stop_id: Optional[int] = None
+    vehicle_id: Optional[int] = None
+    direction: str = "both"
+
+
+async def _route(db: AsyncSession, org_id: int, route_id: int) -> TransportRoute:
+    row = (
+        await db.execute(
+            select(TransportRoute).where(
+                TransportRoute.id == route_id, TransportRoute.organization_id == org_id
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Route not found")
+    return row
+
+
+def _route_row(r: TransportRoute, stop_count: int = 0, rider_count: int = 0) -> dict:
+    return {
+        "id": r.id,
+        "name": r.name,
+        "code": r.code,
+        "start_point": r.start_point,
+        "end_point": r.end_point,
+        "is_active": bool(r.is_active),
+        "stop_count": stop_count,
+        "rider_count": rider_count,
+    }
+
+
+@router.get("/routes")
+async def list_routes(
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    rows = (
+        await db.execute(
+            select(TransportRoute)
+            .where(
+                TransportRoute.organization_id == user.organization_id,
+                TransportRoute.is_active.is_(True),
+            )
+            .order_by(TransportRoute.name)
+        )
+    ).scalars().all()
+    stops = dict(
+        (
+            await db.execute(
+                select(TransportStop.route_id, func.count(TransportStop.id))
+                .where(TransportStop.organization_id == user.organization_id)
+                .group_by(TransportStop.route_id)
+            )
+        ).all()
+    )
+    riders = dict(
+        (
+            await db.execute(
+                select(TransportAssignment.route_id, func.count(TransportAssignment.id))
+                .where(TransportAssignment.organization_id == user.organization_id)
+                .group_by(TransportAssignment.route_id)
+            )
+        ).all()
+    )
+    return [_route_row(r, stops.get(r.id, 0), riders.get(r.id, 0)) for r in rows]
+
+
+@router.post("/routes")
+async def create_route(
+    data: RouteCreate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    row = TransportRoute(
+        organization_id=user.organization_id,
+        campus_id=data.campus_id,
+        name=data.name.strip(),
+        code=data.code,
+        start_point=data.start_point,
+        end_point=data.end_point,
+        is_active=True,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _route_row(row)
+
+
+@router.get("/routes/{route_id}")
+async def route_detail(
+    route_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    row = await _route(db, user.organization_id, route_id)
+    stops = (
+        await db.execute(
+            select(TransportStop)
+            .where(TransportStop.route_id == row.id)
+            .order_by(TransportStop.sequence)
+        )
+    ).scalars().all()
+    vehicles = (
+        await db.execute(
+            select(TransportVehicle).where(
+                TransportVehicle.route_id == row.id,
+                TransportVehicle.organization_id == user.organization_id,
+            )
+        )
+    ).scalars().all()
+    riders = (
+        await db.execute(
+            select(TransportAssignment, StudentProfile, User)
+            .join(StudentProfile, TransportAssignment.student_id == StudentProfile.id)
+            .join(User, StudentProfile.user_id == User.id)
+            .where(TransportAssignment.route_id == row.id)
+        )
+    ).all()
+    return {
+        **_route_row(row, len(stops), len(riders)),
+        "stops": [
+            {
+                "id": s.id,
+                "name": s.name,
+                "sequence": s.sequence,
+                "pickup_time": s.pickup_time,
+                "drop_time": s.drop_time,
+                "latitude": s.latitude,
+                "longitude": s.longitude,
+            }
+            for s in stops
+        ],
+        "vehicles": [
+            {
+                "id": v.id,
+                "registration": v.registration,
+                "capacity": v.capacity,
+                "driver_name": v.driver_name,
+                "driver_phone": v.driver_phone,
+                "attendant_name": v.attendant_name,
+            }
+            for v in vehicles
+        ],
+        "riders": [
+            {
+                "student_id": sp.id,
+                "full_name": u.full_name,
+                "stop_id": a.stop_id,
+                "direction": a.direction,
+            }
+            for a, sp, u in riders
+        ],
+    }
+
+
+@router.post("/routes/{route_id}/stops")
+async def add_stop(
+    route_id: int,
+    data: StopCreate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    route = await _route(db, user.organization_id, route_id)
+    row = TransportStop(
+        organization_id=user.organization_id,
+        route_id=route.id,
+        name=data.name.strip(),
+        sequence=data.sequence,
+        pickup_time=data.pickup_time,
+        drop_time=data.drop_time,
+        latitude=data.latitude,
+        longitude=data.longitude,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"id": row.id, "route_id": row.route_id, "name": row.name, "sequence": row.sequence}
+
+
+@router.delete("/routes/{route_id}/stops/{stop_id}")
+async def remove_stop(
+    route_id: int,
+    stop_id: int,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(
+            select(TransportStop).where(
+                TransportStop.id == stop_id,
+                TransportStop.route_id == route_id,
+                TransportStop.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Stop not found on this route")
+    riding = (
+        await db.execute(
+            select(func.count(TransportAssignment.id)).where(TransportAssignment.stop_id == stop_id)
+        )
+    ).scalar_one()
+    if riding:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{riding} student(s) use this stop. Move them to another stop first.",
+        )
+    await db.delete(row)
+    await db.commit()
+    return {"id": stop_id, "deleted": True}
+
+
+@router.get("/vehicles")
+async def list_vehicles(
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    rows = (
+        await db.execute(
+            select(TransportVehicle)
+            .where(
+                TransportVehicle.organization_id == user.organization_id,
+                TransportVehicle.is_active.is_(True),
+            )
+            .order_by(TransportVehicle.registration)
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": v.id,
+            "registration": v.registration,
+            "capacity": v.capacity,
+            "route_id": v.route_id,
+            "driver_name": v.driver_name,
+            "driver_phone": v.driver_phone,
+            "attendant_name": v.attendant_name,
+        }
+        for v in rows
+    ]
+
+
+@router.post("/vehicles")
+async def create_vehicle(
+    data: VehicleCreate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.route_id is not None:
+        await _route(db, user.organization_id, data.route_id)
+    row = TransportVehicle(
+        organization_id=user.organization_id,
+        route_id=data.route_id,
+        registration=data.registration.strip().upper(),
+        capacity=data.capacity,
+        driver_name=data.driver_name,
+        driver_phone=data.driver_phone,
+        attendant_name=data.attendant_name,
+        is_active=True,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"id": row.id, "registration": row.registration, "capacity": row.capacity,
+            "route_id": row.route_id}
+
+
+@router.post("/assignments")
+async def assign_student(
+    data: AssignmentCreate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Put a student on a route. One live assignment per student per direction: a new
+    one replaces the old, so a child is never booked on two buses."""
+    if data.direction not in ("pickup", "drop", "both"):
+        raise HTTPException(status_code=422, detail="direction must be pickup, drop or both")
+    route = await _route(db, user.organization_id, data.route_id)
+    student = (
+        await db.execute(
+            select(StudentProfile).where(
+                StudentProfile.id == data.student_id,
+                StudentProfile.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    if data.stop_id is not None:
+        stop = (
+            await db.execute(
+                select(TransportStop).where(
+                    TransportStop.id == data.stop_id, TransportStop.route_id == route.id
+                )
+            )
+        ).scalar_one_or_none()
+        if not stop:
+            raise HTTPException(status_code=422, detail="That stop is not on this route")
+    if data.vehicle_id is not None:
+        vehicle = (
+            await db.execute(
+                select(TransportVehicle).where(
+                    TransportVehicle.id == data.vehicle_id,
+                    TransportVehicle.organization_id == user.organization_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if not vehicle:
+            raise HTTPException(status_code=422, detail="vehicle_id does not exist in this institution")
+        onboard = (
+            await db.execute(
+                select(func.count(TransportAssignment.id)).where(
+                    TransportAssignment.vehicle_id == data.vehicle_id
+                )
+            )
+        ).scalar_one()
+        if onboard >= (vehicle.capacity or 0):
+            raise HTTPException(
+                status_code=409,
+                detail=f"{vehicle.registration} is full ({vehicle.capacity} seats)",
+            )
+
+    existing = (
+        await db.execute(
+            select(TransportAssignment).where(
+                TransportAssignment.student_id == data.student_id,
+                TransportAssignment.organization_id == user.organization_id,
+            )
+        )
+    ).scalars().all()
+    for old in existing:
+        await db.delete(old)
+    row = TransportAssignment(
+        organization_id=user.organization_id,
+        student_id=data.student_id,
+        route_id=route.id,
+        stop_id=data.stop_id,
+        vehicle_id=data.vehicle_id,
+        direction=data.direction,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "id": row.id,
+        "student_id": row.student_id,
+        "route_id": row.route_id,
+        "stop_id": row.stop_id,
+        "vehicle_id": row.vehicle_id,
+        "direction": row.direction,
+        "replaced": len(existing),
+    }
+
+
+@router.get("/assignments")
+async def list_assignments(
+    route_id: Optional[int] = None,
+    student_id: Optional[int] = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.api.deps import has_any_permission, own_student_ids
+
+    query = select(TransportAssignment).where(
+        TransportAssignment.organization_id == user.organization_id
+    )
+    if route_id:
+        query = query.where(TransportAssignment.route_id == route_id)
+    if student_id:
+        query = query.where(TransportAssignment.student_id == student_id)
+    if not has_any_permission(user, "students.manage", "students.view"):
+        own = await own_student_ids(db, user)
+        query = query.where(TransportAssignment.student_id.in_(own or {-1}))
+    rows = (await db.execute(query)).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "student_id": r.student_id,
+            "route_id": r.route_id,
+            "stop_id": r.stop_id,
+            "vehicle_id": r.vehicle_id,
+            "direction": r.direction,
+        }
+        for r in rows
+    ]
+
+
+@router.delete("/assignments/{assignment_id}")
+async def remove_assignment(
+    assignment_id: int,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(
+            select(TransportAssignment).where(
+                TransportAssignment.id == assignment_id,
+                TransportAssignment.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    await db.delete(row)
+    await db.commit()
+    return {"id": assignment_id, "removed": True}
