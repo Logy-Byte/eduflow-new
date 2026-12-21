@@ -1540,3 +1540,17 @@ class AttendanceCorrection(Base):
     reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     review_note = Column(String(300), nullable=True)
+
+
+class FeeReminderLog(Base):
+    """Every reminder sent about an overdue invoice, so nobody is chased twice in a day."""
+    __tablename__ = "fee_reminder_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    invoice_id = Column(Integer, ForeignKey("fee_invoices.id"), nullable=True, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=True)
+    channel = Column(String(20), default="email")   # email, sms, whatsapp, call, in_person
+    note = Column(String(300), nullable=True)
+    sent_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    sent_at = Column(DateTime(timezone=True), default=utcnow)
