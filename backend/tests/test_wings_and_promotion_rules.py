@@ -91,8 +91,15 @@ async def test_a_college_programme_carries_semesters_and_a_class_can_sit_in_one(
 async def test_a_failed_student_is_held_back_in_the_preview_and_the_class_run():
     async with _client() as ac:
         h = await _setup(ac)
-        y1 = (await ac.post("/api/academic-years", json={"name": "2026-27"}, headers=h)).json()["id"]
-        y2 = (await ac.post("/api/academic-years", json={"name": "2027-28"}, headers=h)).json()["id"]
+        y1_resp = await ac.post("/api/academic-years", json={
+            "name": "2026-27", "start_date": "2026-06-01", "end_date": "2027-04-30",
+            "is_current": True}, headers=h)
+        assert y1_resp.status_code == 200, y1_resp.text
+        y1 = y1_resp.json()["id"]
+        y2_resp = await ac.post("/api/academic-years", json={
+            "name": "2027-28", "start_date": "2027-06-01", "end_date": "2028-04-30"}, headers=h)
+        assert y2_resp.status_code == 200, y2_resp.text
+        y2 = y2_resp.json()["id"]
         from_cls = (await ac.post("/api/classes", json={
             "name": "Grade 5", "section": "A", "academic_year_id": y1}, headers=h)).json()["id"]
         to_cls = (await ac.post("/api/classes", json={

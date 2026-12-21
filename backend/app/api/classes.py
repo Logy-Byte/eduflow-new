@@ -75,6 +75,9 @@ def _class_out(c: SchoolClass) -> dict:
         "room_id": c.room_id,
         "class_teacher_id": c.class_teacher_id,
         "capacity": c.capacity,
+        "programme_id": c.programme_id,
+        "semester_number": c.semester_number,
+        "wing": c.wing or "school",
     }
 
 
@@ -109,6 +112,9 @@ async def list_classes(
             "room_id": c.room_id,
             "class_teacher_id": c.class_teacher_id,
             "capacity": c.capacity,
+        "programme_id": c.programme_id,
+        "semester_number": c.semester_number,
+        "wing": c.wing or "school",
         }
         for c in classes
     ]
@@ -156,6 +162,9 @@ async def create_class(
         "room_id": c.room_id,
         "class_teacher_id": c.class_teacher_id,
         "capacity": c.capacity,
+        "programme_id": c.programme_id,
+        "semester_number": c.semester_number,
+        "wing": c.wing or "school",
     }
 
 
@@ -544,6 +553,9 @@ async def class_overview(
             "name": c.name,
             "section": c.section,
             "capacity": c.capacity,
+        "programme_id": c.programme_id,
+        "semester_number": c.semester_number,
+        "wing": c.wing or "school",
             "shift_id": c.shift_id,
             "shift_name": c.shift.name if c.shift else None,
             "campus_name": c.campus.name if c.campus else None,
