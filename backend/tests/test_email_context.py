@@ -96,3 +96,31 @@ async def test_the_send_route_stores_the_filled_context_in_the_delivery_log():
         preview = row.message_preview or ""
         for name in ("fee_amount", "invoice_number", "name", "fee_head"):
             assert name in preview, preview
+
+
+def test_the_notice_payment_and_event_fields_are_filled():
+    notice = build_context("notice_broadcast", notice_title="Absence today",
+                           notice_body="Marked absent on 22 December", school_name="QA")
+    assert notice["title"] == "Absence today"
+    assert notice["body"] == "Marked absent on 22 December"
+
+    paid = build_context("payment_recorded", payment_method="UPI", paid_on="2026-12-22",
+                         currency="INR", fee_amount="4999.00", invoice_number="QA-1")
+    assert paid["method"] == "UPI" and paid["payment_mode"] == "UPI"
+    assert paid["date"] == "2026-12-22" and paid["payment_date"] == "2026-12-22"
+    assert paid["currency"] == "INR"
+
+    event = build_context("sport_notification", event_name="Sports Day",
+                          event_details="Track and field", venue="Main Ground",
+                          start_date="2027-01-10")
+    assert event["event"] == "Sports Day" and event["details"] == "Track and field"
+    assert event["location"] == "Main Ground" and event["start_date"] == "2027-01-10"
+
+    exam = build_context("exam_notification", exam_name="Term 1 Final",
+                         class_name="Grade 6 A", instructions="Bring your admit card")
+    assert exam["class"] == "Grade 6 A" and exam["exam_instructions"] == "Bring your admit card"
+
+    welcome = build_context("welcome_email", recipient_name="Rey", product_name="EduFlow",
+                            email="rey@logybyte.in", username="rey", login_url="/login")
+    assert welcome["platform_name"] == "EduFlow" and welcome["product_name"] == "EduFlow"
+    assert welcome["user_email"] == "rey@logybyte.in"

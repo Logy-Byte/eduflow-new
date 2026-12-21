@@ -21,6 +21,22 @@ TEMPLATE_VARIABLES: Dict[str, tuple] = {
 
 # Value -> every template name that means it. The first name is the documented one.
 ALIASES: Dict[str, tuple] = {
+    # Notice and task mail: the live notice template shows a title and a body.
+    "notice_title": ("notice_title", "title", "heading", "notice_heading", "task_title"),
+    "notice_body": ("notice_body", "body", "message", "content", "notice_message"),
+    # Product or workspace name in subjects such as "Welcome to <product>".
+    "product_name": ("platform_name", "product_name", "app_name", "workspace_name", "product"),
+    "email": ("email", "user_email", "email_address"),
+    "first_name": ("first_name", "given_name"),
+    "payment_method": ("payment_method", "method", "payment_mode", "paid_via"),
+    "paid_on": ("paid_on", "payment_date", "paid_date", "date"),
+    "currency": ("currency", "currency_code"),
+    "pay_url": ("pay_url", "payment_url", "pay_link", "payment_link", "receipt_url"),
+    "event_name": ("event_name", "event", "event_title"),
+    "event_details": ("event_details", "details", "description"),
+    "venue": ("venue", "location", "place"),
+    "class_name": ("class_name", "class", "grade"),
+    "instructions": ("instructions", "exam_instructions", "notes"),
     "student_name": ("student_name", "student", "child_name"),
     "recipient_name": ("name", "recipient_name", "parent_name", "guardian_name", "full_name"),
     "fee_amount": ("fee_amount", "amount", "amount_due", "balance", "total_amount"),
@@ -51,6 +67,20 @@ def build_context(
     username: Optional[str] = None,
     login_url: Optional[str] = None,
     reset_link: Optional[str] = None,
+    notice_title: Optional[str] = None,
+    notice_body: Optional[str] = None,
+    product_name: Optional[str] = None,
+    email: Optional[str] = None,
+    first_name: Optional[str] = None,
+    payment_method: Optional[str] = None,
+    paid_on: Optional[Any] = None,
+    currency: Optional[str] = None,
+    pay_url: Optional[str] = None,
+    event_name: Optional[str] = None,
+    event_details: Optional[str] = None,
+    venue: Optional[str] = None,
+    class_name: Optional[str] = None,
+    instructions: Optional[str] = None,
     extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Every name a template might use, filled from the values we actually have."""
@@ -67,6 +97,20 @@ def build_context(
         "username": username,
         "login_url": login_url,
         "reset_link": reset_link,
+        "notice_title": notice_title,
+        "notice_body": notice_body,
+        "product_name": product_name,
+        "email": email,
+        "first_name": first_name,
+        "payment_method": payment_method,
+        "paid_on": paid_on,
+        "currency": currency,
+        "pay_url": pay_url,
+        "event_name": event_name,
+        "event_details": event_details,
+        "venue": venue,
+        "class_name": class_name,
+        "instructions": instructions,
     }
     context: Dict[str, Any] = {}
     for value_key, names in ALIASES.items():
@@ -94,7 +138,9 @@ def fill(template_key: Optional[str], context: Optional[Dict[str, Any]]) -> Dict
         key: canonical.get(key) for key in (
             "student_name", "recipient_name", "fee_amount", "invoice_number", "fee_head",
             "due_date", "school_name", "exam_name", "start_date", "username",
-            "login_url", "reset_link",
+            "login_url", "reset_link", "notice_title", "notice_body", "product_name",
+            "email", "first_name", "payment_method", "paid_on", "currency", "pay_url",
+            "event_name", "event_details", "venue", "class_name", "instructions",
         )
     })
     merged.update({k: v for k, v in given.items() if v not in (None, "")})

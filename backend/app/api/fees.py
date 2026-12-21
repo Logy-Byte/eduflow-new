@@ -170,7 +170,9 @@ async def create_invoice(
                     fee_head=invoice.title,
                     invoice_number=invoice.invoice_number,
                     due_date=str(invoice.due_date),
+                    currency="INR",
                     login_url="/fees",
+                    pay_url="/fees",
                 ),
             )
     except Exception as e:
@@ -262,14 +264,19 @@ async def record_payment(
                     email_service.send_email,
                     template_key="payment_recorded",
                     to_email=st_user.email,
-                    context={
-                        "invoice_id": invoice.invoice_number,
-                        "amount": str(payment.amount),
-                        "payment_method": payment.payment_method,
-                        "date": datetime.now().strftime("%Y-%m-%d"),
-                        "receipt_url": f"/fees/receipt/{payment.id}",
-                        "org_name": "EduFlow Academy",
-                    },
+                    context=build_email_context(
+                        "payment_recorded",
+                        invoice_number=invoice.invoice_number,
+                        fee_amount=f"{float(payment.amount or 0):.2f}",
+                        payment_method=payment.payment_method,
+                        paid_on=(payment.paid_at.strftime("%Y-%m-%d")
+                                 if getattr(payment, "paid_at", None)
+                                 else datetime.now().strftime("%Y-%m-%d")),
+                        currency="INR",
+                        pay_url=f"/fees/receipt/{payment.id}",
+                        school_name=(st_user.organization.name
+                                     if getattr(st_user, "organization", None) else "EduFlow Academy"),
+                    ),
                 )
     except Exception as e:
         print(f"[EduFlow Fees] Payment email failed: {e}", flush=True)
