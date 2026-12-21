@@ -448,15 +448,10 @@ class _GradeEntryState extends State<_GradeEntry> {
                               width: 80,
                               child: TextFormField(
                                 controller: _letter[s['id'] as int],
-                                decoration:
-                                    const InputDecoration(labelText: 'Grade'),
-                                validator: (v) {
-                                  final hasMarks =
-                                      _marks[s['id'] as int]!.text.trim().isNotEmpty;
-                                  return hasMarks && (v ?? '').trim().isEmpty
-                                      ? 'Enter'
-                                      : null;
-                                },
+                                decoration: const InputDecoration(
+                                  labelText: 'Grade',
+                                  hintText: 'auto',
+                                ),
                               ),
                             ),
                             ]),

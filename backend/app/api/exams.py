@@ -310,7 +310,8 @@ async def batch_enter_grades(
     user: User = Depends(require_permission("exams.grade")),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_own_schedule(db, user, data.exam_schedule_id)
+    schedule = await _get_own_schedule(db, user, data.exam_schedule_id)
+    max_marks = float(schedule.max_marks or 100.0) or 100.0
     student_ids = {e.student_id for e in data.grades}
     if student_ids:
         found = (
@@ -331,16 +332,20 @@ async def batch_enter_grades(
             )
         )
         rec = existing.scalar_one_or_none()
+        letter = (entry.grade_letter or "").strip()
+        if not letter:
+            pct = (entry.marks_obtained / max_marks * 100) if entry.marks_obtained is not None else None
+            letter = _grade_from_pct(pct) if pct is not None else ""
         if rec:
             rec.marks_obtained = entry.marks_obtained
-            rec.grade_letter = entry.grade_letter or "A"
+            rec.grade_letter = letter or None
             rec.remarks = entry.remarks
         else:
             rec = StudentGrade(
                 exam_schedule_id=data.exam_schedule_id,
                 student_id=entry.student_id,
                 marks_obtained=entry.marks_obtained,
-                grade_letter=entry.grade_letter or "A",
+                grade_letter=letter or None,
                 remarks=entry.remarks,
             )
             db.add(rec)

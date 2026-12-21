@@ -53,25 +53,29 @@ async def attendance_report(
         )
     ).scalars().all()
 
-    st_total = len(st_rows)
-    st_present = sum(1 for r in st_rows if r.status in ("present", "late", "excused"))
-    staff_total = len(staff_rows)
-    staff_present = sum(1 for r in staff_rows if r.status in ("present", "late", "on_duty"))
+    st_stats = summarize(r.status for r in st_rows)
+    staff_stats = summarize((r.status for r in staff_rows), extra_attended=("on_duty",))
+    st_total = st_stats["total_marked"]
+    st_present = st_stats["attended"]
+    staff_total = staff_stats["total_marked"]
+    staff_present = staff_stats["attended"]
 
     return {
         "range": {"start_date": str(start_d), "end_date": str(end_d)},
         "students": {
             "total_records": st_total,
             "present_or_excused": st_present,
-            "absent": sum(1 for r in st_rows if r.status == "absent"),
-            "attendance_rate_percent": round((st_present / st_total * 100), 1) if st_total else None,
+            "late": st_stats["late"],
+            "excused": st_stats["excused"],
+            "absent": st_stats["absent"],
+            "attendance_rate_percent": st_stats["attendance_rate_percent"],
         },
         "staff": {
             "total_records": staff_total,
             "present_or_on_duty": staff_present,
             "teaching_records": sum(1 for r in staff_rows if (r.staff_category or "teaching") == "teaching"),
             "support_records": sum(1 for r in staff_rows if r.staff_category == "support"),
-            "attendance_rate_percent": round((staff_present / staff_total * 100), 1) if staff_total else None,
+            "attendance_rate_percent": staff_stats["attendance_rate_percent"],
         },
     }
 
