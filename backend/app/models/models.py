@@ -754,6 +754,80 @@ class MessSubscription(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
+class DisciplineIncident(Base):
+    """A behaviour or discipline record against a student, with what was done about it."""
+    __tablename__ = "discipline_incidents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    incident_date = Column(Date, default=date.today)
+    category = Column(String(60), nullable=True)  # lateness, uniform, behaviour, bullying, damage
+    severity = Column(String(20), default="minor")  # minor, moderate, serious
+    description = Column(String(600), nullable=True)
+    action_taken = Column(String(300), nullable=True)
+    reported_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    status = Column(String(20), default="open")  # open, closed
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class VisitorPass(Base):
+    """A visitor at the gate: who came, why, who they came to see, and when they left."""
+    __tablename__ = "visitor_passes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    visitor_name = Column(String(120), nullable=False)
+    phone = Column(String(40), nullable=True)
+    purpose = Column(String(200), nullable=True)
+    host_name = Column(String(120), nullable=True)
+    badge_number = Column(String(30), nullable=True)
+    check_in = Column(DateTime(timezone=True), default=utcnow)
+    check_out = Column(DateTime(timezone=True), nullable=True)
+    status = Column(String(20), default="in")  # in, out
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class PTMSlot(Base):
+    """A parent-teacher meeting slot: one teacher, one student, one time."""
+    __tablename__ = "ptm_slots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    teacher_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False)
+    meeting_date = Column(Date, nullable=False)
+    start_time = Column(String(10), nullable=False)  # HH:MM
+    end_time = Column(String(10), nullable=False)
+    status = Column(String(20), default="requested")  # requested, confirmed, completed, cancelled
+    notes = Column(String(300), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class Survey(Base):
+    """A feedback survey for parents, students or staff."""
+    __tablename__ = "surveys"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    title = Column(String(150), nullable=False)
+    audience = Column(String(20), default="parents")  # parents, students, staff
+    questions = Column(JSON, default=list)  # ["How was the term?", ...]
+    is_open = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class SurveyResponse(Base):
+    __tablename__ = "survey_responses"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    survey_id = Column(Integer, ForeignKey("surveys.id"), nullable=False, index=True)
+    respondent_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    answers = Column(JSON, default=dict)  # {"0": "Very good", "1": "4"}
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class Programme(Base):
     """A college programme (course of study) with its semesters. School wings never use this."""
     __tablename__ = "programmes"
