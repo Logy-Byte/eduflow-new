@@ -255,6 +255,8 @@ class StudentProfile(Base):
     address = Column(Text, nullable=True)
     medical_notes = Column(Text, nullable=True)
     status = Column(String(30), default="active")  # active, graduated, suspended, withdrawn
+    # One class leader per section; the endpoint enforces it.
+    is_class_leader = Column(Boolean, default=False)
 
     user = relationship("User", foreign_keys=[user_id])
     school_class = relationship("SchoolClass", foreign_keys=[class_id])
@@ -573,6 +575,55 @@ class AdmissionApplication(Base):
     enquiry_id = Column(Integer, ForeignKey("admission_enquiries.id"), nullable=True)
     student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+class House(Base):
+    """A house within the institution (sporting or pastoral), with the teacher in charge."""
+    __tablename__ = "houses"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    name = Column(String(80), nullable=False)
+    colour = Column(String(30), nullable=True)
+    in_charge_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class HouseMembership(Base):
+    __tablename__ = "house_memberships"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    house_id = Column(Integer, ForeignKey("houses.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class Club(Base):
+    """A club or society, with the teacher in charge."""
+    __tablename__ = "clubs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    name = Column(String(120), nullable=False)
+    description = Column(String(300), nullable=True)
+    in_charge_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class ClubMembership(Base):
+    __tablename__ = "club_memberships"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    club_id = Column(Integer, ForeignKey("clubs.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    role = Column(String(30), default="member")  # member, captain, secretary
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
 
 class Programme(Base):
     """A college programme (course of study) with its semesters. School wings never use this."""

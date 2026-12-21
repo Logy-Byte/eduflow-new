@@ -1,6 +1,7 @@
 from datetime import date
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -144,6 +145,7 @@ async def list_students(
             "parent_email": p.parent_email,
             "parent_user_id": p.parent_user_id,
             "status": p.status,
+            "is_class_leader": bool(p.is_class_leader),
         })
     return output
 
@@ -821,4 +823,58 @@ async def archive_student(
         "status": profile.status,
         "open_invoices": open_invoices,
         "note": "Archived. Records are kept; the student is off the active list.",
+    }
+
+
+class ClassLeaderIn(BaseModel):
+    is_leader: bool = True
+
+
+@router.post("/{profile_id}/class-leader")
+async def set_class_leader(
+    profile_id: int,
+    data: ClassLeaderIn,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Mark one student as the class leader for their section. Only one student per
+    section can hold it: naming a new leader clears the previous one."""
+    profile = (
+        await db.execute(
+            select(StudentProfile).where(
+                StudentProfile.id == profile_id,
+                StudentProfile.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Student record not found")
+    if not data.is_leader:
+        profile.is_class_leader = False
+        await db.commit()
+        return {"id": profile.id, "is_class_leader": False}
+    if profile.class_id is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Enrol the student in a class before naming them class leader",
+        )
+    previous = (
+        await db.execute(
+            select(StudentProfile).where(
+                StudentProfile.organization_id == user.organization_id,
+                StudentProfile.class_id == profile.class_id,
+                StudentProfile.is_class_leader.is_(True),
+                StudentProfile.id != profile.id,
+            )
+        )
+    ).scalars().all()
+    for other in previous:
+        other.is_class_leader = False
+    profile.is_class_leader = True
+    await db.commit()
+    return {
+        "id": profile.id,
+        "class_id": profile.class_id,
+        "is_class_leader": True,
+        "replaced": [p.id for p in previous],
     }
