@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import require_permission
+from app.core.attendance_stats import summarize
 from app.core.db import get_db
 from app.models import (
     Exam,

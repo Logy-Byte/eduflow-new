@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
+from app.core.attendance_stats import summarize
 from app.core.db import get_db
 from app.core.notifications.absentee_scheduler import dispatch_absentee_notifications, scheduler_config
 from app.core.notifications.comms_service import comms_service
