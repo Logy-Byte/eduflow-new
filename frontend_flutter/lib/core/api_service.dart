@@ -121,6 +121,22 @@ class ApiService {
     return _handleResponse(res, path);
   }
 
+  Future<dynamic> postMultipart(
+    String path, {
+    required String filename,
+    required List<int> bytes,
+    Map<String, String> fields = const {},
+    String field = 'file',
+  }) async {
+    final req = http.MultipartRequest('POST', _buildUri(path));
+    req.headers.addAll(_headers);
+    req.fields.addAll(fields);
+    req.files.add(http.MultipartFile.fromBytes(field, bytes, filename: filename));
+    final streamed = await req.send().timeout(_requestTimeout);
+    final body = await streamed.stream.bytesToString();
+    return _handleResponse(http.Response(body, streamed.statusCode), path);
+  }
+
   Future<dynamic> delete(String path) async {
     final res = await http
         .delete(_buildUri(path), headers: _headers)
