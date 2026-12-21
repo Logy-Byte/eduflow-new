@@ -30,8 +30,20 @@ async def init_db_schema():
         )
         # Ensure extended StaffAttendance & Exam columns exist on existing databases
         await conn.exec_driver_sql(
-            "ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS staff_category VARCHAR(30) DEFAULT 'teaching'",
+            "ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS staff_category VARCHAR(30) DEFAULT 'teaching'"
+        )
+        # Attendance periods: one row per student per day, or per period.
+        await conn.exec_driver_sql(
             "ALTER TABLE student_attendances ADD COLUMN IF NOT EXISTS period INTEGER"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE student_attendances DROP CONSTRAINT IF EXISTS uq_eduflow_student_attendance_date"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE student_attendances DROP CONSTRAINT IF EXISTS uq_eduflow_student_attendance_day_period"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE student_attendances ADD CONSTRAINT uq_eduflow_student_attendance_day_period UNIQUE (student_id, date, period)"
         )
         await conn.exec_driver_sql(
             "ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS shift_name VARCHAR(80)"
