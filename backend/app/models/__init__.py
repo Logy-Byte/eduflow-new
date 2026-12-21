@@ -41,6 +41,7 @@ from app.models.models import (
     InstitutionSettings,
     DocumentRequirement,
     StudentDocument,
+    EventSchoolInvite,
     CommunicationCampaign,
     CommunicationOptOut,
     StudentPromotion,

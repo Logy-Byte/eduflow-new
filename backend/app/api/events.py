@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_user_permissions, require_permission
 from app.core.db import get_db
-from app.models import Campus, SchoolEvent, User
+from app.models import Campus, EventSchoolInvite, Organization, SchoolEvent, User
 
 router = APIRouter(prefix="/events", tags=["Holidays & Events Calendar"])
 
@@ -431,3 +431,196 @@ async def delete_event(
     await db.delete(event)
     await db.commit()
     return {"deleted": True, "id": event_id}
+
+
+# ---------------------------------------------------------------------------
+# Inter-school events: invite another EduFlow school, or record an outside one.
+# Isolation is per invite. A partner school only ever sees its own invite row and
+# the host event's details, never the host school's other events.
+# ---------------------------------------------------------------------------
+
+
+class SchoolInviteCreate(BaseModel):
+    partner_slug: Optional[str] = None
+    partner_name: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class SchoolInviteResponse(BaseModel):
+    accept: bool
+    participants_count: Optional[int] = None
+    notes: Optional[str] = None
+
+
+async def _own_event(db: AsyncSession, event_id: int, org_id: int) -> SchoolEvent:
+    event = (
+        await db.execute(
+            select(SchoolEvent).where(
+                SchoolEvent.id == event_id, SchoolEvent.organization_id == org_id
+            )
+        )
+    ).scalar_one_or_none()
+    if event is None:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return event
+
+
+@router.post("/{event_id}/invite")
+async def invite_school(
+    event_id: int,
+    data: SchoolInviteCreate,
+    user: User = Depends(require_permission("events.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    event = await _own_event(db, event_id, user.organization_id)
+    partner_org_id = None
+    partner_name = (data.partner_name or "").strip() or None
+    status = "accepted"
+    if data.partner_slug:
+        partner = (
+            await db.execute(
+                select(Organization).where(
+                    Organization.slug == data.partner_slug.strip().lower()
+                )
+            )
+        ).scalar_one_or_none()
+        if partner is None:
+            raise HTTPException(status_code=404, detail="No school uses that subdomain")
+        if partner.id == user.organization_id:
+            raise HTTPException(status_code=422, detail="That is this school")
+        partner_org_id = partner.id
+        partner_name = partner.name
+        status = "invited"
+    if partner_name is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Give the school's subdomain, or the name of a school outside EduFlow",
+        )
+    duplicate = (
+        await db.execute(
+            select(EventSchoolInvite.id).where(
+                EventSchoolInvite.event_id == event.id,
+                EventSchoolInvite.organization_id == user.organization_id,
+                (
+                    EventSchoolInvite.partner_organization_id == partner_org_id
+                    if partner_org_id is not None
+                    else EventSchoolInvite.partner_name == partner_name
+                ),
+            )
+        )
+    ).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(status_code=409, detail="That school is already on this event")
+    invite = EventSchoolInvite(
+        organization_id=user.organization_id,
+        event_id=event.id,
+        partner_organization_id=partner_org_id,
+        partner_name=partner_name,
+        status=status,
+        notes=data.notes,
+        invited_by=user.id,
+        responded_at=None if status == "invited" else datetime.now(timezone.utc),
+    )
+    db.add(invite)
+    await db.commit()
+    await db.refresh(invite)
+    return {
+        "id": invite.id,
+        "event_id": event.id,
+        "partner_name": partner_name,
+        "partner_is_edufolw_school": partner_org_id is not None,
+        "status": invite.status,
+    }
+
+
+@router.get("/{event_id}/invites")
+async def list_event_invites(
+    event_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    event = await _own_event(db, event_id, user.organization_id)
+    rows = (
+        await db.execute(
+            select(EventSchoolInvite).where(
+                EventSchoolInvite.event_id == event.id,
+                EventSchoolInvite.organization_id == user.organization_id,
+            )
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "partner_name": r.partner_name,
+            "partner_is_edufolw_school": r.partner_organization_id is not None,
+            "status": r.status,
+            "participants_count": r.participants_count,
+            "notes": r.notes,
+            "invited_at": r.invited_at,
+            "responded_at": r.responded_at,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/invitations")
+async def my_school_invitations(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(EventSchoolInvite, SchoolEvent, Organization)
+            .join(SchoolEvent, SchoolEvent.id == EventSchoolInvite.event_id)
+            .join(Organization, Organization.id == EventSchoolInvite.organization_id)
+            .where(EventSchoolInvite.partner_organization_id == user.organization_id)
+            .order_by(EventSchoolInvite.invited_at.desc())
+        )
+    ).all()
+    return [
+        {
+            "id": inv.id,
+            "status": inv.status,
+            "host_school": host.name,
+            "event": {
+                "id": event.id,
+                "title": event.title,
+                "event_type": event.event_type,
+                "start_date": event.start_date,
+                "end_date": event.end_date,
+                "start_time": event.start_time,
+                "end_time": event.end_time,
+                "location": event.location,
+                "description": event.description,
+            },
+            "participants_count": inv.participants_count,
+            "invited_at": inv.invited_at,
+        }
+        for inv, event, host in rows
+    ]
+
+
+@router.post("/invitations/{invite_id}/respond")
+async def respond_to_invitation(
+    invite_id: int,
+    data: SchoolInviteResponse,
+    user: User = Depends(require_permission("events.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    invite = (
+        await db.execute(
+            select(EventSchoolInvite).where(
+                EventSchoolInvite.id == invite_id,
+                EventSchoolInvite.partner_organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if invite is None:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    invite.status = "accepted" if data.accept else "declined"
+    invite.participants_count = data.participants_count
+    if data.notes:
+        invite.notes = data.notes
+    invite.responded_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"id": invite.id, "status": invite.status}
