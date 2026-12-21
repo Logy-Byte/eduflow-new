@@ -82,3 +82,43 @@ async def send_message(
         "message": msg.message,
         "created_at": msg.created_at,
     }
+
+
+@router.delete("/messages/{message_id}")
+async def delete_message(
+    message_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Withdraws a message. Its sender can always take back their own; anyone holding
+    chat.manage can remove any message in the school. Either way it is audited, because a
+    removed message is a thing people ask about later."""
+    from app.api.deps import has_any_permission, record_activity
+
+    row = (
+        await db.execute(
+            select(ChatMessage).where(
+                ChatMessage.id == message_id,
+                ChatMessage.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    is_sender = row.sender_id == user.id
+    can_manage = has_any_permission(user, "chat.manage", "settings.manage")
+    if not (is_sender or can_manage):
+        raise HTTPException(status_code=403, detail="Only the sender or a messaging manager can remove a message")
+
+    kept = {"sender_id": row.sender_id, "recipient_id": row.recipient_id,
+            "channel": row.channel, "message": row.message}
+    await db.delete(row)
+    await record_activity(
+        db, user.organization_id, user.id,
+        "chat.message_deleted" if is_sender else "chat.message_removed_by_manager",
+        entity_type="chat_message", entity_id=message_id,
+        details=kept,
+    )
+    await db.commit()
+    return {"id": message_id, "deleted": True}
