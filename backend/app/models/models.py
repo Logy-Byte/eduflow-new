@@ -1568,3 +1568,23 @@ class GradeScale(Base):
     bands = Column(JSON, default=list)     # [{min_percent, max_percent, grade, points}]
     is_default = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class RevaluationRequest(Base):
+    """A request to look at a mark again, with the old value kept and the decision on record."""
+    __tablename__ = "revaluation_requests"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    exam_id = Column(Integer, ForeignKey("exams.id"), nullable=False, index=True)
+    exam_schedule_id = Column(Integer, ForeignKey("exam_schedules.id"), nullable=False)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    old_marks = Column(Float, nullable=True)
+    new_marks = Column(Float, nullable=True)
+    reason = Column(String(300), nullable=False)
+    status = Column(String(20), default="pending")   # pending, approved, rejected
+    requested_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    requested_at = Column(DateTime(timezone=True), default=utcnow)
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    review_note = Column(String(300), nullable=True)
