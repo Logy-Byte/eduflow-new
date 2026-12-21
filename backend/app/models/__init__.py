@@ -39,6 +39,7 @@ from app.models.models import (
     LateFeeRule,
     LibraryBook,
     BookIssue,
+    BookReservation,
     Notice,
     ChatMessage,
     ActivityLog,

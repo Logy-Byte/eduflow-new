@@ -719,6 +719,18 @@ class LateFeeRule(Base):
     is_active = Column(Boolean, default=True)
 
 
+class BookReservation(Base):
+    """A reader waiting for a book. Ready when a copy is free and nobody is ahead."""
+    __tablename__ = "book_reservations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    book_id = Column(Integer, ForeignKey("library_books.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    status = Column(String(20), default="waiting")  # waiting, ready, cancelled, fulfilled
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class LibraryBook(Base):
     """Library Books Catalogue."""
     __tablename__ = "library_books"
@@ -748,6 +760,7 @@ class BookIssue(Base):
     due_date = Column(Date, nullable=False)
     return_date = Column(Date, nullable=True)
     fine_amount = Column(Float, default=0.0)
+    renewals = Column(Integer, default=0)
     status = Column(String(30), default="issued")  # issued, returned, overdue
 
     book = relationship("LibraryBook")
