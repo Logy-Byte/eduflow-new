@@ -4,7 +4,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, has_any_permission, require_any_permission, require_permission
+from app.api.deps import (
+    get_current_user,
+    has_any_permission,
+    record_activity,
+    require_any_permission,
+    require_permission,
+)
 from app.core.db import get_db
 from app.core.security import get_password_hash
 from app.models import (
@@ -21,6 +27,7 @@ async def list_teachers(
     department_id: Optional[int] = None,
     shift_id: Optional[int] = None,
     employment_type: Optional[str] = None,
+    status: str = "active",
     user: User = Depends(require_any_permission(
         "teachers.view", "teachers.manage", "timetable.manage", "subjects.manage", "library.issue"
     )),
@@ -41,6 +48,12 @@ async def list_teachers(
         query = query.where(TeacherProfile.shift_id == shift_id)
     if employment_type:
         query = query.where(TeacherProfile.employment_type == employment_type)
+    if status == "active":
+        query = query.join(User, TeacherProfile.user_id == User.id).where(User.is_active == True)
+    elif status == "archived":
+        query = query.join(User, TeacherProfile.user_id == User.id).where(User.is_active == False)
+    elif status != "all":
+        raise HTTPException(status_code=422, detail="status must be active, archived or all")
 
     res = await db.execute(query.order_by(TeacherProfile.id))
     profiles = res.scalars().all()
@@ -460,3 +473,58 @@ async def teacher_overview(
         "assignments": assignments,
         "activity": activity,
     }
+
+
+@router.delete("/{profile_id}")
+async def archive_teacher(
+    profile_id: int,
+    user: User = Depends(require_permission("teachers.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retires a staff account without deleting anything it did.
+
+    The profile and every record stay; the sign-in closes and the person drops off the
+    active staff list. A class teacher is refused until the section is handed to someone
+    else, so a class is never left without one by accident.
+    """
+    profile = (
+        await db.execute(
+            select(TeacherProfile).where(
+                TeacherProfile.id == profile_id,
+                TeacherProfile.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Teacher profile not found")
+    if profile.user_id == user.id:
+        raise HTTPException(status_code=409, detail="You cannot archive your own account")
+
+    classes = (
+        await db.execute(
+            select(SchoolClass).where(
+                SchoolClass.organization_id == user.organization_id,
+                SchoolClass.class_teacher_id == profile.user_id,
+            )
+        )
+    ).scalars().all()
+    if classes:
+        names = ", ".join(f"{c.name} {c.section or ''}".strip() for c in classes)
+        raise HTTPException(
+            status_code=409,
+            detail=f"{names} still has this teacher as class teacher. Reassign it first.",
+        )
+
+    account = await db.get(User, profile.user_id)
+    already = account is not None and account.is_active is False
+    if account is not None and not already:
+        account.is_active = False
+    await record_activity(
+        db, user.organization_id, user.id, "staff.archived",
+        entity_type="teacher_profile", entity_id=profile.id,
+        details={"user_id": profile.user_id, "email": account.email if account else None,
+                 "already_archived": already},
+    )
+    await db.commit()
+    return {"archived": True, "id": profile.id, "user_id": profile.user_id,
+            "already_archived": already}
