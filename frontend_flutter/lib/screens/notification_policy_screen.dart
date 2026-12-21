@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/api_service.dart';
 import '../core/friendly_error.dart';
+import '../widgets/api_error_notice.dart';
 import '../widgets/eduflow_toast.dart';
 
 /// One screen for the whole notification policy: every event, who hears about
