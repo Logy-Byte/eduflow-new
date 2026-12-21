@@ -90,6 +90,7 @@ from app.models.models import (
     ChatRead,
     BellSchedule,
     RotationCycle,
+    DeviceToken,
 )
 
 __all__ = [
@@ -151,4 +152,5 @@ __all__ = [
     "ChatRead",
     "BellSchedule",
     "RotationCycle",
+    "DeviceToken",
 ]
