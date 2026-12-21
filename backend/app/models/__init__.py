@@ -85,6 +85,8 @@ from app.models.models import (
     GradeScale,
     RevaluationRequest,
     StudentHealthRecord,
+    StudentAward,
+    SportsMatch,
 )
 
 __all__ = [
@@ -141,4 +143,6 @@ __all__ = [
     "GradeScale",
     "RevaluationRequest",
     "StudentHealthRecord",
+    "StudentAward",
+    "SportsMatch",
 ]
