@@ -246,6 +246,7 @@ async def test_webhook(
     if not row:
         raise HTTPException(status_code=404, detail="Webhook not found")
     status_code, error = await deliver(row, "webhook.test", {"message": "EduFlow test event"})
+    await db.commit()
     return {"id": webhook_id, "status": status_code, "error": error}
 
 

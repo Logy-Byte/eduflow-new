@@ -14,7 +14,9 @@ from app.core.security import decode_token, password_fingerprint
 from app.core.tenancy import extract_custom_domain, extract_tenant_slug
 from app.models import ActivityLog, Campus, Organization, Role, StudentProfile, User
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+# auto_error=False so a request carrying only an API key is not rejected before the
+# key is looked at; a request with neither still gets a 401 below.
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
 
 async def get_request_org(request: Request, db: AsyncSession = Depends(get_db)) -> Optional[Organization]:
@@ -37,7 +39,7 @@ async def get_request_org(request: Request, db: AsyncSession = Depends(get_db)) 
 
 async def get_current_user(
     request: Request,
-    token: str = Depends(oauth2_scheme),
+    token: Optional[str] = Depends(oauth2_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
     payload = decode_token(token)
