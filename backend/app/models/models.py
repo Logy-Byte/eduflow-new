@@ -699,6 +699,72 @@ class TransportAssignment(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
+class TransportDevice(Base):
+    """A bus tracker or gate reader: the token it posts with, and when it was last heard from.
+
+    Only the hash of the token is stored. The raw token is shown once, when it is made.
+    """
+    __tablename__ = "transport_devices"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    vehicle_id = Column(Integer, ForeignKey("transport_vehicles.id"), nullable=True, index=True)
+    label = Column(String(120), nullable=False)
+    kind = Column(String(30), default="tracker")  # tracker, gate_reader
+    token_hash = Column(String(80), nullable=False, index=True)
+    token_hint = Column(String(12), nullable=True)  # last 4 characters, so a school can tell tokens apart
+    last_seen_at = Column(DateTime(timezone=True), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class TransportPosition(Base):
+    """One fix from a bus: where it was, when, and whether a tracker or a person sent it."""
+    __tablename__ = "transport_positions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    vehicle_id = Column(Integer, ForeignKey("transport_vehicles.id"), nullable=False, index=True)
+    device_id = Column(Integer, ForeignKey("transport_devices.id"), nullable=True)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    speed_kph = Column(Float, nullable=True)
+    heading_deg = Column(Float, nullable=True)
+    accuracy_m = Column(Float, nullable=True)
+    recorded_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    source = Column(String(20), default="tracker")  # tracker, staff
+    marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class TransportBoarding(Base):
+    """A rider's place on one trip: boarded, dropped, absent, or not seen at all.
+
+    A gate reader can write these later with its token; until then staff mark them by hand.
+    """
+    __tablename__ = "transport_boardings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    route_id = Column(Integer, ForeignKey("transport_routes.id"), nullable=False, index=True)
+    vehicle_id = Column(Integer, ForeignKey("transport_vehicles.id"), nullable=True)
+    stop_id = Column(Integer, ForeignKey("transport_stops.id"), nullable=True)
+    trip_date = Column(Date, nullable=False, index=True)
+    direction = Column(String(10), default="pickup")  # pickup, drop
+    status = Column(String(20), default="boarded")  # boarded, dropped, absent
+    source = Column(String(20), default="staff")  # staff, reader
+    device_id = Column(Integer, ForeignKey("transport_devices.id"), nullable=True)
+    marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    marked_at = Column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "student_id", "trip_date", "direction", name="uq_transport_boarding_trip"
+        ),
+    )
+
+
 class HostelBlock(Base):
     """A hostel block, with its warden and who it houses."""
     __tablename__ = "hostel_blocks"
