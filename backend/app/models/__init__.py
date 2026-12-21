@@ -45,6 +45,8 @@ from app.models.models import (
     HostelOutPass,
     MessPlan,
     MessSubscription,
+    MessReader,
+    MessMealAttendance,
     House,
     HouseMembership,
     Club,
@@ -161,4 +163,6 @@ __all__ = [
     "TransportDevice",
     "TransportPosition",
     "TransportBoarding",
+    "MessReader",
+    "MessMealAttendance",
 ]

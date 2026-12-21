@@ -3,22 +3,26 @@
 A block holds rooms, a room holds beds, a bed holds a student. An out-pass is the
 leave record; a mess plan is what a boarder eats and what it costs.
 """
-from datetime import date
-from typing import Optional
+import hashlib
+import secrets
+from datetime import date, datetime, timezone
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, record_activity, require_permission
 from app.core.db import get_db
 from app.models import (
     HostelBed,
     HostelBlock,
     HostelOutPass,
     HostelRoom,
+    MessMealAttendance,
     MessPlan,
+    MessReader,
     MessSubscription,
     StudentProfile,
     User,
@@ -482,3 +486,289 @@ async def subscribe_mess(
     db.add(row)
     await db.commit()
     return {"student_id": data.student_id, "plan_id": plan.id, "replaced": len(existing)}
+
+
+# ---------------------------------------------------------------------------
+# Mess meal attendance
+#
+# Who ate which meal, on which plan, on which day. Staff mark it by hand; a counter
+# reader can post the same rows later with its token, so the shape does not change when
+# the hardware arrives.
+# ---------------------------------------------------------------------------
+
+NO_READER_MESSAGE = (
+    "No mess reader is registered for this plan. Staff can mark meals by hand until a "
+    "reader is added."
+)
+
+
+def _hash_token(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class MealEntry(BaseModel):
+    student_id: int
+    status: str = Field(pattern="^(served|absent)$")
+
+
+class MealMarkIn(BaseModel):
+    plan_id: int
+    meal: str = Field(min_length=1, max_length=30)
+    meal_date: Optional[date] = None
+    entries: List[MealEntry] = Field(default_factory=list)
+
+
+class MealScanIn(BaseModel):
+    admission_number: Optional[str] = Field(default=None, max_length=40)
+    student_id: Optional[int] = None
+    meal: str = Field(min_length=1, max_length=30)
+    meal_date: Optional[date] = None
+    status: str = Field(default="served", pattern="^(served|absent)$")
+
+
+class ReaderIn(BaseModel):
+    label: str = Field(min_length=1, max_length=120)
+
+
+async def _plan(db: AsyncSession, org_id: int, plan_id: int) -> MessPlan:
+    row = await db.get(MessPlan, plan_id)
+    if not row or row.organization_id != org_id:
+        raise HTTPException(status_code=404, detail="Mess plan not found")
+    return row
+
+
+@router.get("/mess-attendance")
+async def mess_attendance_sheet(
+    plan_id: int,
+    meal: str,
+    meal_date: Optional[date] = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The meal sheet: every subscriber on the plan and whether they were served."""
+    await _plan(db, user.organization_id, plan_id)
+    day = meal_date or date.today()
+    subscribers = (
+        await db.execute(
+            select(MessSubscription).where(
+                MessSubscription.organization_id == user.organization_id,
+                MessSubscription.plan_id == plan_id,
+            )
+        )
+    ).scalars().all()
+    marks = {
+        row.student_id: row
+        for row in (
+            await db.execute(
+                select(MessMealAttendance).where(
+                    MessMealAttendance.organization_id == user.organization_id,
+                    MessMealAttendance.plan_id == plan_id,
+                    MessMealAttendance.meal_date == day,
+                    MessMealAttendance.meal == meal,
+                )
+            )
+        ).scalars().all()
+    }
+    rows = []
+    counts = {"served": 0, "absent": 0, "unmarked": 0}
+    for sub in subscribers:
+        student = await db.get(StudentProfile, sub.student_id)
+        learner = await db.get(User, student.user_id) if student else None
+        mark = marks.get(sub.student_id)
+        status = mark.status if mark else "unmarked"
+        counts[status] = counts.get(status, 0) + 1
+        rows.append({
+            "student_id": sub.student_id,
+            "student_name": learner.full_name if learner else None,
+            "admission_number": student.admission_number if student else None,
+            "status": status,
+            "source": mark.source if mark else None,
+            "marked_at": mark.marked_at if mark else None,
+        })
+    return {
+        "plan_id": plan_id,
+        "meal": meal,
+        "date": str(day),
+        "students": rows,
+        "counts": counts,
+    }
+
+
+@router.post("/mess-attendance")
+async def mark_mess_attendance(
+    data: MealMarkIn,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Staff mark a meal for a list of students. A repeat mark replaces the earlier status."""
+    if not data.entries:
+        raise HTTPException(status_code=422, detail="Send at least one student")
+    await _plan(db, user.organization_id, data.plan_id)
+    day = data.meal_date or date.today()
+    written = []
+    for entry in data.entries:
+        student = await db.get(StudentProfile, entry.student_id)
+        if not student or student.organization_id != user.organization_id:
+            raise HTTPException(status_code=404, detail=f"Student {entry.student_id} not found")
+        row = (
+            await db.execute(
+                select(MessMealAttendance).where(
+                    MessMealAttendance.organization_id == user.organization_id,
+                    MessMealAttendance.student_id == entry.student_id,
+                    MessMealAttendance.meal_date == day,
+                    MessMealAttendance.meal == data.meal,
+                )
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            row = MessMealAttendance(
+                organization_id=user.organization_id,
+                plan_id=data.plan_id,
+                student_id=entry.student_id,
+                meal_date=day,
+                meal=data.meal,
+                source="staff",
+            )
+            db.add(row)
+        row.status = entry.status
+        row.marked_by = user.id
+        row.marked_at = _now()
+        written.append(entry.student_id)
+    await record_activity(
+        db, user.organization_id, user.id, "hostel.mess_meal_marked",
+        entity_type="mess_plan", entity_id=data.plan_id,
+        details={"date": str(day), "meal": data.meal, "students": written},
+    )
+    await db.commit()
+    return {"date": str(day), "meal": data.meal, "marked": written}
+
+
+@router.post("/mess-plans/{plan_id}/readers", status_code=201)
+async def add_mess_reader(
+    plan_id: int,
+    data: ReaderIn,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Registers a counter reader and returns its token once. Only the hash is kept."""
+    await _plan(db, user.organization_id, plan_id)
+    raw = "efm_" + secrets.token_urlsafe(24)
+    reader = MessReader(
+        organization_id=user.organization_id,
+        plan_id=plan_id,
+        label=data.label.strip(),
+        token_hash=_hash_token(raw),
+        token_hint=raw[-4:],
+    )
+    db.add(reader)
+    await db.flush()
+    await record_activity(
+        db, user.organization_id, user.id, "hostel.mess_reader_created",
+        entity_type="mess_plan", entity_id=plan_id,
+        details={"label": reader.label},
+    )
+    await db.commit()
+    return {
+        "id": reader.id,
+        "plan_id": plan_id,
+        "label": reader.label,
+        "token": raw,
+        "note": "Copy this token now. It is not shown again; only its hash is stored.",
+    }
+
+
+@router.get("/mess-plans/{plan_id}/readers")
+async def list_mess_readers(
+    plan_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _plan(db, user.organization_id, plan_id)
+    rows = (
+        await db.execute(
+            select(MessReader)
+            .where(
+                MessReader.organization_id == user.organization_id,
+                MessReader.plan_id == plan_id,
+            )
+            .order_by(MessReader.id)
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "label": r.label,
+            "token_hint": r.token_hint,
+            "last_seen_at": r.last_seen_at,
+            "is_active": bool(r.is_active),
+        }
+        for r in rows
+    ]
+
+
+@router.post("/mess-attendance/reader")
+async def mess_attendance_reader(
+    data: MealScanIn,
+    x_mess_token: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """One scan from a counter reader. Unused until a reader is registered for the plan."""
+    if not x_mess_token:
+        raise HTTPException(status_code=401, detail=NO_READER_MESSAGE)
+    reader = (
+        await db.execute(
+            select(MessReader).where(
+                MessReader.token_hash == _hash_token(x_mess_token.strip()),
+                MessReader.is_active == True,
+            )
+        )
+    ).scalar_one_or_none()
+    if not reader:
+        raise HTTPException(status_code=401, detail="Unknown mess reader token")
+    student = None
+    if data.student_id is not None:
+        student = await db.get(StudentProfile, data.student_id)
+    elif data.admission_number:
+        student = (
+            await db.execute(
+                select(StudentProfile).where(
+                    StudentProfile.organization_id == reader.organization_id,
+                    StudentProfile.admission_number == data.admission_number,
+                )
+            )
+        ).scalar_one_or_none()
+    if not student or student.organization_id != reader.organization_id:
+        raise HTTPException(status_code=404, detail="Student not found for that scan")
+    day = data.meal_date or date.today()
+    row = (
+        await db.execute(
+            select(MessMealAttendance).where(
+                MessMealAttendance.organization_id == reader.organization_id,
+                MessMealAttendance.student_id == student.id,
+                MessMealAttendance.meal_date == day,
+                MessMealAttendance.meal == data.meal,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        row = MessMealAttendance(
+            organization_id=reader.organization_id,
+            plan_id=reader.plan_id,
+            student_id=student.id,
+            meal_date=day,
+            meal=data.meal,
+            source="reader",
+        )
+        db.add(row)
+    row.status = data.status
+    row.source = "reader"
+    row.reader_id = reader.id
+    row.marked_at = _now()
+    reader.last_seen_at = _now()
+    await db.commit()
+    return {"student_id": student.id, "meal": data.meal, "date": str(day),
+            "status": data.status}
