@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../core/api_service.dart';
 import '../core/constants.dart';
 import '../state/auth_provider.dart';
 import '../widgets/eduflow_logo.dart';
@@ -618,7 +619,14 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             ),
             onSubmitted: (_) => _submitLogin(),
           ),
-          const SizedBox(height: 22),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _openForgotPasswordDialog,
+              child: const Text('Forgot password?'),
+            ),
+          ),
+          const SizedBox(height: 10),
           EduFlowPillButton(
             label: auth.isLoading ? 'Signing In...' : 'Sign In to Campus  ›',
             isFullWidth: true,
@@ -627,6 +635,68 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         ],
       ),
     );
+  }
+
+
+  /// Sends a reset link. The server answers the same whether or not the address
+  /// has an account, so the dialog says "if that address has an account".
+  Future<void> _openForgotPasswordDialog() async {
+    final controller = TextEditingController(text: _emailController.text.trim());
+    var sending = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Reset your password'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('We will email a link to set a new password.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Email on the account',
+                  prefixIcon: Icon(Icons.mail_outline, size: 20),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: sending ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: sending
+                  ? null
+                  : () async {
+                      final email = controller.text.trim();
+                      if (email.isEmpty || !email.contains('@')) {
+                        return;
+                      }
+                      setDialogState(() => sending = true);
+                      try {
+                        await ApiService().post('/auth/forgot-password', {'email': email});
+                      } catch (_) {
+                        // Same answer either way: do not reveal whether it worked.
+                      }
+                      if (!mounted) return;
+                      Navigator.pop(dialogContext);
+                      showEduFlowToast(
+                        context,
+                        'If that address has an account, a reset link is on its way.',
+                      );
+                    },
+              child: Text(sending ? 'Sending...' : 'Send link'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
   }
 
   Widget _buildRegisterTab(AuthProvider auth) {

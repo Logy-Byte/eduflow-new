@@ -609,7 +609,7 @@ RESET_TOKEN_MINUTES = 30
 
 def _reset_link(slug: Optional[str], token: str) -> str:
     base = settings.tenant_url(slug) if slug else f"{settings.public_scheme}://{settings.base_domain}"
-    return f"{base}/reset-password?token={token}"
+    return f"{base}/?reset_token={token}"
 
 
 async def _find_user_for_reset(db: AsyncSession, email: str, slug: Optional[str]):
