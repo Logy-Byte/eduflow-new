@@ -837,6 +837,49 @@ class MessSubscription(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
+class MessReader(Base):
+    """A mess counter reader: the token it posts with, and when it was last heard from.
+
+    Only the hash of the token is stored; the raw token is shown once, when it is made.
+    """
+    __tablename__ = "mess_readers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    plan_id = Column(Integer, ForeignKey("mess_plans.id"), nullable=False, index=True)
+    label = Column(String(120), nullable=False)
+    token_hash = Column(String(80), nullable=False, index=True)
+    token_hint = Column(String(12), nullable=True)
+    last_seen_at = Column(DateTime(timezone=True), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class MessMealAttendance(Base):
+    """Who ate which meal on which day, on which mess plan.
+
+    Staff mark it by hand today; a counter reader can post the same rows later with its
+    token. One row per student, day and meal, so a correction replaces the status.
+    """
+    __tablename__ = "mess_meal_attendance"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    plan_id = Column(Integer, ForeignKey("mess_plans.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    meal_date = Column(Date, nullable=False, index=True)
+    meal = Column(String(30), nullable=False)  # breakfast, lunch, dinner or a plan's own label
+    status = Column(String(20), default="served")  # served, absent
+    source = Column(String(20), default="staff")  # staff, reader
+    reader_id = Column(Integer, ForeignKey("mess_readers.id"), nullable=True)
+    marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    marked_at = Column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("student_id", "meal_date", "meal", name="uq_mess_meal_attendance"),
+    )
+
+
 class DisciplineIncident(Base):
     """A behaviour or discipline record against a student, with what was done about it."""
     __tablename__ = "discipline_incidents"
