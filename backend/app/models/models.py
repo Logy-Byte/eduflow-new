@@ -330,13 +330,18 @@ class StudentAttendance(Base):
     date = Column(Date, nullable=False, default=date.today)
     status = Column(String(20), default="present")  # present, absent, late, excused
     remarks = Column(String(255), nullable=True)
+    # Only set when the institution marks attendance per period.
+    period = Column(Integer, nullable=True)
     marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     student = relationship("StudentProfile")
 
     __table_args__ = (
-        UniqueConstraint("student_id", "date", name="uq_eduflow_student_attendance_date"),
+        # One row per student per day in daily mode, and per period in period mode.
+        UniqueConstraint(
+            "student_id", "date", "period", name="uq_eduflow_student_attendance_day_period"
+        ),
     )
 
 

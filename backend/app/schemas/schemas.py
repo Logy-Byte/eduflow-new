@@ -389,11 +389,14 @@ class BatchAttendanceRequest(BaseModel):
     class_id: int
     date: date
     attendances: List[StudentAttendanceItem]
+    # Only used by institutions that mark attendance per period.
+    period: Optional[int] = None
 
 
 class StudentAttendanceOut(BaseModel):
     id: int
     student_id: int
+    period: Optional[int] = None
     student_name: Optional[str] = None
     roll_number: Optional[str] = None
     class_id: int

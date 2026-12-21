@@ -22,6 +22,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   List<dynamic> _classes = [];
   int? _selectedClassId;
   DateTime _selectedDate = DateTime.now();
+  bool _periodMode = false;
+  int _selectedPeriod = 1;
   List<dynamic> _students = [];
   Map<int, String> _attendanceMap =
       {}; // student_id -> 'present', 'absent', 'late'
@@ -47,6 +49,17 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   void initState() {
     super.initState();
     _loadClasses();
+    _loadAttendanceMode();
+  }
+
+  Future<void> _loadAttendanceMode() async {
+    try {
+      final res = await ApiService().get('/institution-settings');
+      if (!mounted || res is! Map) return;
+      setState(() => _periodMode = (res['attendance_mode'] ?? 'daily') == 'period');
+    } catch (_) {
+      // Stays on the daily behaviour when the setting cannot be read.
+    }
   }
 
   Future<void> _loadClasses() async {
@@ -115,6 +128,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       final attRes = await ApiService().get('/attendance/class', queryParams: {
         'class_id': _selectedClassId,
         'att_date': dateStr,
+        if (_periodMode) 'period': _selectedPeriod,
       });
 
       if (!mounted) return;
@@ -163,6 +177,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         {
           'class_id': _selectedClassId,
           'date': dateStr,
+          if (_periodMode) 'period': _selectedPeriod,
           'attendances': items,
         },
         {'notify_absent': _notifyAbsentParents},
@@ -224,6 +239,29 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 requiresSignIn: _requiresSignIn,
               ),
               const SizedBox(height: 12),
+            ],
+            if (_periodMode) ...[
+              Row(
+                children: [
+                  const Text('Period',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const SizedBox(width: 10),
+                  DropdownButton<int>(
+                    value: _selectedPeriod,
+                    underline: const SizedBox.shrink(),
+                    items: [
+                      for (var p = 1; p <= 8; p++)
+                        DropdownMenuItem<int>(value: p, child: Text('Period $p')),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() => _selectedPeriod = v);
+                      _loadAttendanceSheet();
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
             ],
             // Date Switcher Row (< Tue, Nov 18, 2025 > with calendar icon)
             Container(

@@ -64,3 +64,18 @@ def matrix(toggles: Optional[Dict[str, bool]], configured_templates) -> list:
             "template_configured": entry["template"] in configured,
         })
     return out
+
+
+async def enabled_for_org(db, org_id, key: str) -> bool:
+    """Read this institution's switch for one action. On when unset."""
+    if db is None or not org_id:
+        return True
+    from sqlalchemy import select
+
+    from app.models import InstitutionSettings
+
+    res = await db.execute(
+        select(InstitutionSettings).where(InstitutionSettings.organization_id == org_id)
+    )
+    row = res.scalar_one_or_none()
+    return is_enabled(row.notification_toggles if row else None, key)
