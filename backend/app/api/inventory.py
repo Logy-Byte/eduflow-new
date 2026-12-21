@@ -192,6 +192,11 @@ async def delete_item(
             detail=f"{open_loans:g} {item.unit} of this item is still out. Take it back before deleting it.",
         )
     name = item.name
+    # An item leaving the register takes its loan history with it; the audit entry keeps
+    # the name, and any stock still out was refused above.
+    from sqlalchemy import delete as _delete
+
+    await db.execute(_delete(InventoryIssue).where(InventoryIssue.item_id == item.id))
     await db.delete(item)
     await record_activity(
         db, user.organization_id, user.id, "inventory.item_deleted",
