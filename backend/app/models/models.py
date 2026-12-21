@@ -650,6 +650,8 @@ class TransportRoute(Base):
     code = Column(String(30), nullable=True)
     start_point = Column(String(150), nullable=True)
     end_point = Column(String(150), nullable=True)
+    # The transport fee head: what a rider on this route pays each month.
+    monthly_fee = Column(Float, default=0)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
@@ -666,6 +668,7 @@ class TransportStop(Base):
     drop_time = Column(String(10), nullable=True)
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
+    monthly_fee = Column(Float, nullable=True)   # overrides the route fee for this stop
 
 
 class TransportVehicle(Base):
