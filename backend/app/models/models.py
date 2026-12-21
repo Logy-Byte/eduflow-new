@@ -522,7 +522,11 @@ class FeePayment(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
-    invoice_id = Column(Integer, ForeignKey("fee_invoices.id"), nullable=False)
+    # Nullable: when an invoice is deleted its voided payments stay as the record,
+    # with the student and invoice number copied onto the row first.
+    invoice_id = Column(Integer, ForeignKey("fee_invoices.id"), nullable=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=True)
+    invoice_number = Column(String(60), nullable=True)
     amount = Column(Float, nullable=False)
     payment_method = Column(String(40), default="upi")  # cash, upi, card, netbanking, cheque, razorpay
     transaction_reference = Column(String(120), nullable=True)

@@ -211,6 +211,8 @@ async def record_payment(
     payment = FeePayment(
         organization_id=user.organization_id,
         invoice_id=invoice.id,
+        student_id=invoice.student_id,
+        invoice_number=invoice.invoice_number,
         amount=data.amount,
         payment_method=data.payment_method,
         transaction_reference=data.transaction_reference or receipt_no,
@@ -416,7 +418,10 @@ async def fee_receipt(
             select(FeePayment, FeeInvoice, StudentProfile, User)
             # Outer, so a voided payment kept after its invoice was deleted still prints.
             .outerjoin(FeeInvoice, FeePayment.invoice_id == FeeInvoice.id)
-            .outerjoin(StudentProfile, FeeInvoice.student_id == StudentProfile.id)
+            .outerjoin(
+                StudentProfile,
+                func.coalesce(FeeInvoice.student_id, FeePayment.student_id) == StudentProfile.id,
+            )
             .outerjoin(User, StudentProfile.user_id == User.id)
             .where(FeePayment.id == payment_id, FeePayment.organization_id == user.organization_id)
         )
@@ -878,6 +883,12 @@ async def delete_invoice(
         )
     await db.execute(delete(FeeInstallment).where(FeeInstallment.invoice_id == invoice.id))
     await db.execute(delete(FeeConcession).where(FeeConcession.invoice_id == invoice.id))
+    # Keep the payment rows and their identity, then let the invoice go.
+    for p in voided_payments:
+        p.invoice_id = None
+        p.student_id = p.student_id or invoice.student_id
+        p.invoice_number = p.invoice_number or invoice.invoice_number
+    await db.flush()
     await db.delete(invoice)
 
     from app.api.deps import record_activity

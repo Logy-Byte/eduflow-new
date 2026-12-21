@@ -53,7 +53,8 @@ async def test_marks_are_stored_rounded():
             "name": "Maths", "code": "MTH", "class_id": cid}, headers=h)).json()["id"]
         sched = await ac.post("/api/exams/schedules", json={
             "exam_id": exam["id"], "class_id": cid, "subject_id": subject_id,
-            "exam_date": "2030-01-05", "max_marks": 100, "passing_marks": 35}, headers=h)
+            "exam_date": "2030-01-05", "start_time": "09:00", "end_time": "11:00",
+            "max_marks": 100, "passing_marks": 35}, headers=h)
         assert sched.status_code == 200, sched.text
         batch = await ac.post("/api/exams/grades/batch", json={
             "exam_schedule_id": sched.json()["id"],
@@ -80,10 +81,12 @@ async def test_ranking_never_mixes_two_totals():
             "name": "Science", "code": "S1", "class_id": cid}, headers=h)).json()["id"]
         s_maths = (await ac.post("/api/exams/schedules", json={
             "exam_id": exam["id"], "class_id": cid, "subject_id": maths,
-            "exam_date": "2030-02-01", "max_marks": 100, "passing_marks": 35}, headers=h)).json()["id"]
+            "exam_date": "2030-02-01", "start_time": "09:00", "end_time": "11:00",
+            "max_marks": 100, "passing_marks": 35}, headers=h)).json()["id"]
         s_sci = (await ac.post("/api/exams/schedules", json={
             "exam_id": exam["id"], "class_id": cid, "subject_id": sci,
-            "exam_date": "2030-02-02", "max_marks": 100, "passing_marks": 35}, headers=h)).json()["id"]
+            "exam_date": "2030-02-02", "start_time": "09:00", "end_time": "11:00",
+            "max_marks": 100, "passing_marks": 35}, headers=h)).json()["id"]
 
         other = (await ac.post("/api/students", json={
             "full_name": "Other Child", "email": "other@fixflow.example.com", "class_id": cid,
