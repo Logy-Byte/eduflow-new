@@ -149,7 +149,13 @@ class AppShell extends StatefulWidget {
       section: 'Academics',
     ),
     NavDestinationItem(
-      title: 'Holidays & Events',
+      title: 'Holidays',
+      icon: Icons.beach_access_rounded,
+      permission: 'events.view',
+      section: 'Academics',
+    ),
+    NavDestinationItem(
+      title: 'Events',
       icon: Icons.event_note_rounded,
       permission: 'events.view',
       section: 'Academics',

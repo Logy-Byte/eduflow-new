@@ -12,7 +12,11 @@ import '../widgets/eduflow_toast.dart';
 /// month calendar. Staff with the events permission add and edit; everyone
 /// else reads what is published for them.
 class HolidaysEventsScreen extends StatefulWidget {
-  const HolidaysEventsScreen({super.key});
+  const HolidaysEventsScreen({super.key, this.mode = 'holidays'});
+
+  /// 'holidays' shows school and custom holidays only; 'events' shows sports,
+  /// cultural, exam, meeting and other entries. Both read the same table.
+  final String mode;
 
   @override
   State<HolidaysEventsScreen> createState() => _HolidaysEventsScreenState();
@@ -49,6 +53,15 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
 
   String get _monthKey => DateFormat('yyyy-MM').format(_month);
 
+  bool get _isHolidays => widget.mode == 'holidays';
+
+  Set<String> get _modeTypes =>
+      _isHolidays ? {'holiday', 'custom_holiday'} : {'sports', 'cultural', 'exam', 'meeting', 'other'};
+
+  String get _screenTitle => _isHolidays ? 'Holidays' : 'Events';
+
+  String? _typeFilter;
+
   @override
   void initState() {
     super.initState();
@@ -66,8 +79,11 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
         ApiService().get('/events/summary', queryParams: {'month': _monthKey}),
       ]);
       if (!mounted) return;
+      final all = (results[0] as List?) ?? [];
       setState(() {
-        _events = (results[0] as List?) ?? [];
+        _events = all
+            .where((e) => _modeTypes.contains((e['event_type'] ?? '').toString()))
+            .toList();
         _summary = (results[1] as Map?)?.cast<String, dynamic>() ?? {};
         _loading = false;
       });
@@ -107,13 +123,23 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
     return !day.isBefore(start) && !day.isAfter(end);
   }
 
-  List<dynamic> _eventsOn(DateTime day) =>
-      _events.where((e) => _onDay(e, DateTime(day.year, day.month, day.day))).toList();
+  List<dynamic> _visibleEvents() => _typeFilter == null
+      ? _events
+      : _events.where((e) => (e['event_type'] ?? '').toString() == _typeFilter).toList();
+
+  List<dynamic> _eventsOn(DateTime day) => _visibleEvents()
+      .where((e) => _onDay(e, DateTime(day.year, day.month, day.day)))
+      .toList();
 
   Future<void> _openForm({Map<String, dynamic>? existing, DateTime? initialDate}) async {
     final body = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (ctx) => _EventFormDialog(existing: existing, initialDate: initialDate),
+      builder: (ctx) => _EventFormDialog(
+        existing: existing,
+        initialDate: initialDate,
+        allowedTypes: _modeTypes.toList(),
+        defaultType: _isHolidays ? 'holiday' : 'sports',
+      ),
     );
     if (body == null) return;
     try {
@@ -168,7 +194,7 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
           ? FloatingActionButton.extended(
               onPressed: () => _openForm(),
               icon: const Icon(Icons.add),
-              label: const Text('Add holiday or event'),
+              label: Text(_isHolidays ? 'Add holiday' : 'Add event'),
             )
           : null,
       body: Column(
@@ -222,7 +248,7 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
           ),
           Expanded(
             child: Text(
-              DateFormat('MMMM yyyy').format(_month),
+              '$_screenTitle · ${DateFormat('MMMM yyyy').format(_month)}',
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
             ),
@@ -259,11 +285,34 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
           child: Text('$label $value',
               style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
         );
+    final types = _events
+        .map((e) => (e['event_type'] ?? '').toString())
+        .where(_modeTypes.contains)
+        .toSet()
+        .toList()
+      ..sort();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
       child: Row(
         children: [
+          if (types.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: DropdownButton<String>(
+                value: _typeFilter,
+                hint: const Text('All types', style: TextStyle(fontSize: 12)),
+                underline: const SizedBox.shrink(),
+                items: [
+                  const DropdownMenuItem<String>(value: null, child: Text('All types')),
+                  ...types.map((t) => DropdownMenuItem<String>(
+                        value: t,
+                        child: Text(_typeLabels[t] ?? t, style: const TextStyle(fontSize: 12)),
+                      )),
+                ],
+                onChanged: (v) => setState(() => _typeFilter = v),
+              ),
+            ),
           chip('Holidays', '${_summary['holidays'] ?? 0}', _typeColors['holiday']!),
           chip('Sports', '${_summary['sports'] ?? 0}', _typeColors['sports']!),
           chip('Cultural', '${_summary['cultural'] ?? 0}', _typeColors['cultural']!),
@@ -414,7 +463,8 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
   }
 
   Widget _monthList(bool canManage) {
-    if (_events.isEmpty) {
+    final listed = _visibleEvents();
+    if (listed.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 60),
         child: Center(
@@ -422,7 +472,7 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
             children: [
               Icon(Icons.event_busy_rounded, size: 48, color: Colors.grey.shade400),
               const SizedBox(height: 10),
-              Text('No holidays or events this month.',
+              Text(_isHolidays ? 'No holidays this month.' : 'No events this month.',
                   style: TextStyle(color: Colors.grey.shade600)),
             ],
           ),
@@ -430,7 +480,7 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
       );
     }
     return Column(
-      children: _events
+      children: listed
           .map((e) => _eventTile(e as Map<String, dynamic>, canManage))
           .toList(),
     );
@@ -497,10 +547,17 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
 }
 
 class _EventFormDialog extends StatefulWidget {
-  const _EventFormDialog({this.existing, this.initialDate});
+  const _EventFormDialog({
+    this.existing,
+    this.initialDate,
+    this.allowedTypes,
+    this.defaultType,
+  });
 
   final Map<String, dynamic>? existing;
   final DateTime? initialDate;
+  final List<String>? allowedTypes;
+  final String? defaultType;
 
   @override
   State<_EventFormDialog> createState() => _EventFormDialogState();
@@ -539,7 +596,7 @@ class _EventFormDialogState extends State<_EventFormDialog> {
     _location = TextEditingController(text: e?['location']?.toString() ?? '');
     _startTime = TextEditingController(text: e?['start_time']?.toString() ?? '');
     _endTime = TextEditingController(text: e?['end_time']?.toString() ?? '');
-    _type = (e?['event_type'] ?? 'holiday').toString();
+    _type = (e?['event_type'] ?? widget.defaultType ?? 'holiday').toString();
     _audience = (e?['audience'] ?? 'all').toString();
     _allDay = e?['all_day'] as bool? ?? true;
     _published = e?['is_published'] as bool? ?? true;
@@ -627,6 +684,8 @@ class _EventFormDialogState extends State<_EventFormDialog> {
                 decoration:
                     const InputDecoration(labelText: 'Type', border: OutlineInputBorder()),
                 items: _labels.entries
+                    .where((entry) =>
+                        widget.allowedTypes == null || widget.allowedTypes!.contains(entry.key))
                     .map((entry) => DropdownMenuItem<String>(
                           value: entry.key,
                           child: Text(entry.value),
