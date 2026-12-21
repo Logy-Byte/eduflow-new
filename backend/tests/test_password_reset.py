@@ -7,7 +7,7 @@ from httpx import AsyncClient, ASGITransport
 
 from main import app
 from app.core.db import Base, engine
-from app.core.notifications import email_service as email_service_module
+from app.core.notifications.email_service import email_service as email_service_instance
 from app.seed import ensure_default_plans
 
 SLUG = "resetflow"
@@ -32,13 +32,11 @@ def sent(monkeypatch):
     """Record the reset mail instead of sending it."""
     calls = []
 
-    async def fake_send(self, template_key, to_email, context, idempotency_key=None):
+    async def fake_send(template_key, to_email, context, idempotency_key=None):
         calls.append({"template_key": template_key, "to": to_email, "context": context})
         return True
 
-    monkeypatch.setattr(
-        email_service_module.EmailService, "send_email", fake_send, raising=True
-    )
+    monkeypatch.setattr(email_service_instance, "send_email", fake_send, raising=True)
     return calls
 
 
