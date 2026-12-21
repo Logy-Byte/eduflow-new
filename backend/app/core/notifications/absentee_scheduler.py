@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.db import AsyncSessionLocal
 from app.core.notifications.comms_service import comms_service
+from app.core.notifications.dispatch import notify_event
 from app.models import CommunicationLog, Organization, StaffAttendance, StudentAttendance, StudentProfile
 
 logger = logging.getLogger("eduflow.absentee_scheduler")
@@ -101,45 +102,35 @@ async def dispatch_absentee_notifications(
             f"Please contact the school office or submit a leave note in the parent portal."
         )
 
-        sent_for_student = False
-        if target_phone:
-            for ch in ("call", "sms", "whatsapp"):
-                if ch not in active_channels:
-                    continue
-                if (target_phone, ch, rec.organization_id) in already_sent:
-                    continue
-                await comms_service.send_hub_message(
-                    channel=ch,
-                    to_phone=target_phone,
-                    category="attendance",
-                    recipient_name=parent_name,
-                    text=msg_text,
-                    call_mode="one_way_tts" if ch == "call" else None,
-                    context={"student_name": student_name, "date": str(att_date), "school_name": school_name},
-                    db=db,
-                    org_id=rec.organization_id,
-                    sent_by=triggered_by_user_id,
-                    action_key="attendance_absent",
-                )
-                already_sent.add((target_phone, ch, rec.organization_id))
-                dispatched_messages += 1
-                sent_for_student = True
-
-        if target_email and "email" in active_channels:
-            if (target_email, "email", rec.organization_id) not in already_sent:
-                await comms_service.send_categorized_email(
-                    category="attendance",
-                    to_email=target_email,
-                    recipient_name=parent_name,
-                    context={"student_name": student_name, "date": str(att_date), "school_name": school_name},
-                    db=db,
-                    org_id=rec.organization_id,
-                    sent_by=triggered_by_user_id,
-                    action_key="attendance_absent",
-                )
-                already_sent.add((target_email, "email", rec.organization_id))
-                dispatched_messages += 1
-                sent_for_student = True
+        # The institution's policy decides the channels and their order: a call
+        # that cannot be placed falls through to the next channel and the attempt
+        # is recorded, never reported as a call.
+        result = await notify_event(
+            db,
+            rec.organization_id,
+            "attendance_absent",
+            recipients={
+                "parent": {"name": parent_name, "email": target_email, "phone": target_phone},
+            },
+            context={
+                "student_name": student_name,
+                "date": str(att_date),
+                "school_name": school_name,
+                "category": "attendance",
+                "message": msg_text,
+                "subject": f"Absence alert: {student_name} on {att_date}",
+            },
+            subject=f"Absence alert: {student_name} on {att_date}",
+            sent_by=triggered_by_user_id,
+        )
+        sent_for_student = bool(result.get("delivered") and any(d.get("channel") for d in result["delivered"]))
+        if sent_for_student:
+            for d in result.get("delivered") or []:
+                if d.get("channel"):
+                    target = target_phone if d["channel"] in ("call", "sms", "whatsapp") else target_email
+                    if target:
+                        already_sent.add((target, d["channel"], rec.organization_id))
+                    dispatched_messages += 1
 
         if sent_for_student:
             notified_students += 1
