@@ -27,7 +27,6 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
   bool _loading = true;
   String? _error;
   List<dynamic> _events = [];
-  Map<String, dynamic> _summary = {};
   DateTime? _selectedDay;
   bool _calendarView = true;
 
@@ -74,17 +73,12 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
       _error = null;
     });
     try {
-      final results = await Future.wait([
-        ApiService().get('/events', queryParams: {'month': _monthKey}),
-        ApiService().get('/events/summary', queryParams: {'month': _monthKey}),
-      ]);
+      final all = await ApiService().get('/events', queryParams: {'month': _monthKey});
       if (!mounted) return;
-      final all = (results[0] as List?) ?? [];
       setState(() {
-        _events = all
+        _events = (all as List? ?? [])
             .where((e) => _modeTypes.contains((e['event_type'] ?? '').toString()))
             .toList();
-        _summary = (results[1] as Map?)?.cast<String, dynamic>() ?? {};
         _loading = false;
       });
     } catch (e) {
@@ -275,6 +269,11 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
   }
 
   Widget _summaryChips() {
+    final counts = <String, int>{};
+    for (final e in _events) {
+      final t = (e['event_type'] ?? '').toString();
+      counts[t] = (counts[t] ?? 0) + 1;
+    }
     Widget chip(String label, String value, Color color) => Container(
           margin: const EdgeInsets.only(right: 8),
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
@@ -313,10 +312,11 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
                 onChanged: (v) => setState(() => _typeFilter = v),
               ),
             ),
-          chip('Holidays', '${_summary['holidays'] ?? 0}', _typeColors['holiday']!),
-          chip('Sports', '${_summary['sports'] ?? 0}', _typeColors['sports']!),
-          chip('Cultural', '${_summary['cultural'] ?? 0}', _typeColors['cultural']!),
-          chip('Total', '${_summary['total'] ?? 0}', AppConstants.primaryIndigo),
+          ..._modeTypes
+              .where((t) => counts.containsKey(t))
+              .map((t) => chip(_typeLabels[t] ?? t, '${counts[t]}',
+                  _typeColors[t] ?? AppConstants.primaryIndigo)),
+          chip('Total', '${_events.length}', AppConstants.primaryIndigo),
         ],
       ),
     );

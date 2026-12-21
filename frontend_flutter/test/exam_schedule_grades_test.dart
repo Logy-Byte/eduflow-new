@@ -102,21 +102,19 @@ void main() {
     expect(find.text('0 to 50.0'), findsOneWidget);
   });
 
-  testWidgets('marks need a typed grade; empty rows are skipped', (tester) async {
+  testWidgets('the grade is derived from the mark; empty rows are skipped',
+      (tester) async {
     List<Map<String, dynamic>>? result;
     await _host(tester, (c) async {
       result = await showGradeEntry(c, title: 'G', maxMarks: 100, students: students, existing: []);
     });
     await tester.enterText(find.widgetWithText(TextFormField, 'Marks').first, '72.5');
-    await tester.tap(find.widgetWithText(FilledButton, 'Save marks'));
     await tester.pumpAndSettle();
-    expect(find.text('Enter'), findsOneWidget);
-    expect(result, isNull);
-    await tester.enterText(find.widgetWithText(TextFormField, 'Grade').first, ' B ');
+    expect(find.text('B+'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Save marks'));
     await tester.pumpAndSettle();
     expect(result, [
-      {'student_id': 1, 'marks_obtained': 72.5, 'grade_letter': 'B'}
+      {'student_id': 1, 'marks_obtained': 72.5, 'grade_letter': 'B+'}
     ]);
   });
 

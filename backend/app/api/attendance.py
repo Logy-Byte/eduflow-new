@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
+from app.core.attendance_stats import summarize
 from app.core.db import get_db
 from app.core.notifications.absentee_scheduler import dispatch_absentee_notifications, scheduler_config
 from app.core.notifications.comms_service import comms_service
@@ -172,14 +173,15 @@ async def student_attendance_history(
         q = q.where(StudentAttendance.date <= end_date)
     rows = (await db.execute(q.order_by(StudentAttendance.date.desc()))).scalars().all()
 
-    total = len(rows)
-    present = sum(1 for r in rows if r.status in ("present", "late", "excused"))
+    stats = summarize(r.status for r in rows)
     return {
         "student_id": student_id,
-        "total_days": total,
-        "present_or_excused_days": present,
-        "absent_days": sum(1 for r in rows if r.status == "absent"),
-        "attendance_rate_percent": round((present / total * 100), 1) if total else None,
+        "total_days": stats["total_marked"],
+        "present_or_excused_days": stats["attended"],
+        "absent_days": stats["absent"],
+        "late_days": stats["late"],
+        "excused_days": stats["excused"],
+        "attendance_rate_percent": stats["attendance_rate_percent"],
         "records": [
             {
                 "id": r.id,
@@ -199,31 +201,22 @@ async def attendance_summary(
     db: AsyncSession = Depends(get_db),
 ):
     today = date.today()
-    # Count total marked today
-    res_present = await db.execute(
-        select(func.count(StudentAttendance.id)).where(
-            StudentAttendance.organization_id == user.organization_id,
-            StudentAttendance.date == today,
-            StudentAttendance.status == "present",
-        )
-    )
-    present_count = res_present.scalar() or 0
-
-    res_total = await db.execute(
-        select(func.count(StudentAttendance.id)).where(
+    res = await db.execute(
+        select(StudentAttendance.status).where(
             StudentAttendance.organization_id == user.organization_id,
             StudentAttendance.date == today,
         )
     )
-    total_marked = res_total.scalar() or 0
-
-    rate = round((present_count / total_marked * 100), 1) if total_marked > 0 else None
+    stats = summarize(res.scalars().all())
 
     return {
         "date": today,
-        "present_count": present_count,
-        "total_marked": total_marked,
-        "attendance_rate_percent": rate,
+        "present_count": stats["attended"],
+        "total_marked": stats["total_marked"],
+        "late_count": stats["late"],
+        "excused_count": stats["excused"],
+        "absent_count": stats["absent"],
+        "attendance_rate_percent": stats["attendance_rate_percent"],
     }
 
 
