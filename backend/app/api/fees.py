@@ -3,15 +3,32 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select, func
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_any_permission, is_own_records_only, own_student_ids, require_permission
 from app.core.db import get_db
-from app.models import FeeCategory, FeeInvoice, FeePayment, FeeStructure, Organization, SchoolClass, StudentProfile, User
+from app.models import (
+    FeeCategory,
+    FeeConcession,
+    FeeInstallment,
+    FeeInvoice,
+    FeePayment,
+    FeeRefund,
+    FeeStructure,
+    LateFeeRule,
+    Organization,
+    SchoolClass,
+    StudentProfile,
+    User,
+)
 from app.schemas.schemas import (
     FeeCategoryCreate,
+    FeeConcessionCreate,
+    FeeInstallmentPlan,
+    FeeRefundCreate,
+    LateFeeRuleIn,
     FeeInvoiceCreate,
     FeeInvoiceOut,
     FeePaymentCreate,
@@ -48,6 +65,13 @@ async def list_invoices(
         own = await own_student_ids(db, user)
         invoices = [i for i in invoices if i.student_id in own]
 
+    rule = (
+        await db.execute(
+            select(LateFeeRule).where(LateFeeRule.organization_id == user.organization_id)
+        )
+    ).scalar_one_or_none()
+    today = datetime.now().date()
+
     return [
         {
             "id": inv.id,
@@ -58,6 +82,10 @@ async def list_invoices(
             "title": inv.title,
             "total_amount": inv.total_amount,
             "paid_amount": inv.paid_amount,
+            "late_fee": _late_fee_for(inv, rule, today)[1],
+            "days_overdue": _late_fee_for(inv, rule, today)[0],
+            "tax_rate": getattr(inv, "tax_rate", 0.0) or 0.0,
+            "tax_amount": getattr(inv, "tax_amount", 0.0) or 0.0,
             "due_date": inv.due_date,
             "status": inv.status,
             "created_at": inv.created_at,
@@ -110,6 +138,12 @@ async def create_invoice(
         paid_amount=0.0,
         due_date=data.due_date,
         status="unpaid",
+        tax_rate=max(data.tax_rate or 0.0, 0.0),
+        tax_amount=round(
+            data.total_amount * (data.tax_rate or 0.0) / (100 + (data.tax_rate or 0.0)), 2
+        ) if data.tax_rate else 0.0,
+        gstin=data.gstin,
+        place_of_supply=data.place_of_supply,
     )
     db.add(invoice)
     await db.commit()
@@ -438,3 +472,335 @@ async def fee_receipt(
 </div>
 </body></html>"""
     return HTMLResponse(content=html)
+
+# --- Instalments, concessions, refunds and late fees ---------------------------
+
+def _money(value: float) -> float:
+    return round(float(value or 0), 2)
+
+
+def _invoice_status(invoice: FeeInvoice) -> str:
+    if invoice.paid_amount >= invoice.total_amount - 1e-9:
+        return "paid"
+    return "partial" if invoice.paid_amount > 0 else "unpaid"
+
+
+async def _may_see_invoice(db: AsyncSession, user: User, invoice: FeeInvoice) -> bool:
+    if has_any_permission(user, "fees.manage", "fees.collect", "reports.view"):
+        return True
+    return invoice.student_id in await own_student_ids(db, user)
+
+
+async def _installment_rows(db: AsyncSession, invoice_id: int):
+    rows = (
+        await db.execute(
+            select(FeeInstallment)
+            .where(FeeInstallment.invoice_id == invoice_id)
+            .order_by(FeeInstallment.seq)
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "seq": r.seq,
+            "due_date": r.due_date,
+            "amount": r.amount,
+            "status": r.status,
+            "paid_at": r.paid_at,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/invoices/{invoice_id}/installments")
+async def set_installment_plan(
+    invoice_id: int,
+    data: FeeInstallmentPlan,
+    user: User = Depends(require_permission("fees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Set the due schedule for one invoice. The amounts must add up to the invoice."""
+    invoice = (
+        await db.execute(
+            select(FeeInvoice).where(
+                FeeInvoice.id == invoice_id, FeeInvoice.organization_id == user.organization_id
+            )
+        )
+    ).scalar_one_or_none()
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if not data.installments:
+        raise HTTPException(status_code=422, detail="Give at least one instalment")
+    total = sum(_money(i.amount) for i in data.installments)
+    if abs(total - invoice.total_amount) > 1.0:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Instalments add up to {total:.2f}, the invoice is {invoice.total_amount:.2f}",
+        )
+    paid_rows = (
+        await db.execute(
+            select(FeeInstallment).where(
+                FeeInstallment.invoice_id == invoice.id, FeeInstallment.status == "paid"
+            )
+        )
+    ).scalars().all()
+    if paid_rows:
+        raise HTTPException(status_code=409, detail="This invoice already has a paid instalment")
+    await db.execute(delete(FeeInstallment).where(FeeInstallment.invoice_id == invoice.id))
+    for seq, item in enumerate(sorted(data.installments, key=lambda i: i.due_date), start=1):
+        db.add(
+            FeeInstallment(
+                organization_id=user.organization_id,
+                invoice_id=invoice.id,
+                seq=seq,
+                due_date=item.due_date,
+                amount=_money(item.amount),
+                status="pending",
+            )
+        )
+    await db.commit()
+    return {"invoice_id": invoice.id, "installments": await _installment_rows(db, invoice.id)}
+
+
+@router.get("/invoices/{invoice_id}/installments")
+async def list_installments(
+    invoice_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    invoice = (
+        await db.execute(
+            select(FeeInvoice).where(
+                FeeInvoice.id == invoice_id, FeeInvoice.organization_id == user.organization_id
+            )
+        )
+    ).scalar_one_or_none()
+    if not invoice or not await _may_see_invoice(db, user, invoice):
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    return await _installment_rows(db, invoice.id)
+
+
+@router.post("/concessions")
+async def create_concession(
+    data: FeeConcessionCreate,
+    user: User = Depends(require_permission("fees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Record a scholarship, discount or waiver. With an invoice it reduces what is
+    owed straight away; without one it stays on the student's record."""
+    student = (
+        await db.execute(
+            select(StudentProfile).where(
+                StudentProfile.id == data.student_id,
+                StudentProfile.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    if data.kind not in ("amount", "percent"):
+        raise HTTPException(status_code=422, detail="kind must be amount or percent")
+    if data.kind == "percent" and data.value > 100:
+        raise HTTPException(status_code=422, detail="A percentage concession cannot be over 100")
+
+    invoice = None
+    if data.invoice_id is not None:
+        invoice = (
+            await db.execute(
+                select(FeeInvoice).where(
+                    FeeInvoice.id == data.invoice_id,
+                    FeeInvoice.organization_id == user.organization_id,
+                    FeeInvoice.student_id == data.student_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if not invoice:
+            raise HTTPException(status_code=404, detail="Invoice not found for that student")
+
+    applied = 0.0
+    if invoice is not None:
+        applied = _money(
+            data.value if data.kind == "amount" else invoice.total_amount * data.value / 100
+        )
+        if applied >= invoice.total_amount:
+            raise HTTPException(
+                status_code=422, detail="The concession cannot cover the whole invoice"
+            )
+        invoice.total_amount = _money(invoice.total_amount - applied)
+        invoice.status = _invoice_status(invoice)
+
+    row = FeeConcession(
+        organization_id=user.organization_id,
+        student_id=data.student_id,
+        invoice_id=data.invoice_id,
+        kind=data.kind,
+        value=data.value,
+        reason=data.reason,
+        status="approved",
+        approved_by=user.id,
+        applied_amount=applied,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "id": row.id,
+        "student_id": row.student_id,
+        "invoice_id": row.invoice_id,
+        "kind": row.kind,
+        "value": row.value,
+        "reason": row.reason,
+        "status": row.status,
+        "applied_amount": row.applied_amount,
+        "invoice_total_after": invoice.total_amount if invoice is not None else None,
+    }
+
+
+@router.get("/concessions")
+async def list_concessions(
+    student_id: Optional[int] = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    query = select(FeeConcession).where(FeeConcession.organization_id == user.organization_id)
+    if student_id:
+        query = query.where(FeeConcession.student_id == student_id)
+    if not has_any_permission(user, "fees.manage", "fees.collect", "reports.view"):
+        own = await own_student_ids(db, user)
+        query = query.where(FeeConcession.student_id.in_(own or {-1}))
+    rows = (await db.execute(query.order_by(FeeConcession.created_at.desc()))).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "student_id": r.student_id,
+            "invoice_id": r.invoice_id,
+            "kind": r.kind,
+            "value": r.value,
+            "reason": r.reason,
+            "status": r.status,
+            "applied_amount": r.applied_amount,
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/refunds")
+async def create_refund(
+    data: FeeRefundCreate,
+    user: User = Depends(require_permission("fees.collect")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Give money back against a recorded payment. The payment stays on record; the
+    invoice goes back to what is actually owed."""
+    payment = (
+        await db.execute(
+            select(FeePayment).where(
+                FeePayment.id == data.payment_id,
+                FeePayment.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    already = _money(
+        (
+            await db.execute(
+                select(func.coalesce(func.sum(FeeRefund.amount), 0.0)).where(
+                    FeeRefund.payment_id == payment.id
+                )
+            )
+        ).scalar()
+    )
+    refundable = _money(payment.amount - already)
+    if _money(data.amount) > refundable + 1e-9:
+        raise HTTPException(
+            status_code=422, detail=f"Only {refundable:.2f} is left to refund on this payment"
+        )
+    invoice = await db.get(FeeInvoice, payment.invoice_id)
+    if not invoice or invoice.organization_id != user.organization_id:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    invoice.paid_amount = max(_money(invoice.paid_amount - data.amount), 0.0)
+    invoice.status = _invoice_status(invoice)
+    row = FeeRefund(
+        organization_id=user.organization_id,
+        payment_id=payment.id,
+        invoice_id=invoice.id,
+        amount=_money(data.amount),
+        reason=data.reason,
+        created_by=user.id,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "id": row.id,
+        "payment_id": row.payment_id,
+        "invoice_id": row.invoice_id,
+        "amount": row.amount,
+        "reason": row.reason,
+        "invoice_paid_amount": invoice.paid_amount,
+        "invoice_status": invoice.status,
+    }
+
+
+def _late_fee_for(invoice: FeeInvoice, rule: Optional[LateFeeRule], today) -> tuple:
+    """(days_overdue, late_fee) for one invoice under the institution's rule."""
+    if not rule or not rule.is_active or not rule.value:
+        return max((today - invoice.due_date).days, 0), 0.0
+    if invoice.paid_amount >= invoice.total_amount - 1e-9:
+        return max((today - invoice.due_date).days, 0), 0.0
+    overdue_days = (today - invoice.due_date).days
+    if overdue_days <= (rule.grace_days or 0):
+        return max(overdue_days, 0), 0.0
+    fee = rule.value if rule.kind == "amount" else invoice.total_amount * rule.value / 100
+    if rule.max_amount:
+        fee = min(fee, rule.max_amount)
+    return overdue_days, _money(fee)
+
+
+@router.get("/late-fee-rule")
+async def get_late_fee_rule(
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    rule = (
+        await db.execute(
+            select(LateFeeRule).where(LateFeeRule.organization_id == user.organization_id)
+        )
+    ).scalar_one_or_none()
+    if not rule:
+        return {"grace_days": 7, "kind": "amount", "value": 0.0, "max_amount": None, "is_active": False}
+    return {
+        "grace_days": rule.grace_days,
+        "kind": rule.kind,
+        "value": rule.value,
+        "max_amount": rule.max_amount,
+        "is_active": rule.is_active,
+    }
+
+
+@router.put("/late-fee-rule")
+async def set_late_fee_rule(
+    data: LateFeeRuleIn,
+    user: User = Depends(require_permission("fees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.kind not in ("amount", "percent"):
+        raise HTTPException(status_code=422, detail="kind must be amount or percent")
+    if data.kind == "percent" and data.value > 100:
+        raise HTTPException(status_code=422, detail="A percentage late fee cannot be over 100")
+    rule = (
+        await db.execute(
+            select(LateFeeRule).where(LateFeeRule.organization_id == user.organization_id)
+        )
+    ).scalar_one_or_none()
+    if not rule:
+        rule = LateFeeRule(organization_id=user.organization_id)
+        db.add(rule)
+    rule.grace_days = data.grace_days
+    rule.kind = data.kind
+    rule.value = data.value
+    rule.max_amount = data.max_amount
+    rule.is_active = data.is_active
+    await db.commit()
+    return await get_late_fee_rule(user=user, db=db)
