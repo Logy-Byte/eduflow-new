@@ -89,6 +89,7 @@ PERMISSION_GROUPS: List[Dict] = [
     ]},
     {"module": "chat", "label": "Communication & Chat", "permissions": [
         {"key": "chat.use", "label": "Participate in teacher, student & parent messaging"},
+        {"key": "chat.manage", "label": "Remove any message in the school's messaging"},
     ]},
     {"module": "reports", "label": "Reports & Analytics", "permissions": [
         {"key": "reports.view", "label": "Generate academic, attendance, payroll & fee reports"},
