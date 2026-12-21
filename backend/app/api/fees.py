@@ -414,7 +414,8 @@ async def fee_receipt(
     row = (
         await db.execute(
             select(FeePayment, FeeInvoice, StudentProfile, User)
-            .join(FeeInvoice, FeePayment.invoice_id == FeeInvoice.id)
+            # Outer, so a voided payment kept after its invoice was deleted still prints.
+            .outerjoin(FeeInvoice, FeePayment.invoice_id == FeeInvoice.id)
             .outerjoin(StudentProfile, FeeInvoice.student_id == StudentProfile.id)
             .outerjoin(User, StudentProfile.user_id == User.id)
             .where(FeePayment.id == payment_id, FeePayment.organization_id == user.organization_id)
@@ -424,9 +425,10 @@ async def fee_receipt(
         raise HTTPException(status_code=404, detail="Receipt not found")
     payment, invoice, student, student_user = row
 
-    if not has_any_permission(user, "fees.manage", "fees.collect", "reports.view"):
-        own = await own_student_ids(db, user)
-        if invoice.student_id not in own:
+    staff = has_any_permission(user, "fees.manage", "fees.collect", "reports.view")
+    if not staff:
+        own = await own_student_ids(db, user) if invoice is not None else set()
+        if invoice is None or invoice.student_id not in own:
             raise HTTPException(status_code=404, detail="Receipt not found")
 
     org = await db.get(Organization, user.organization_id)
@@ -443,7 +445,25 @@ async def fee_receipt(
             .replace('"', "&quot;")
         )
 
-    balance = max(invoice.total_amount - invoice.paid_amount, 0)
+    balance = max(invoice.total_amount - invoice.paid_amount, 0) if invoice is not None else 0.0
+    invoice_label = (
+        f"{invoice.invoice_number} - {invoice.title}"
+        if invoice is not None
+        else "Invoice deleted (voided payment kept on record)"
+    )
+    if payment.voided_at:
+        voided_on = payment.voided_at.strftime("%d %b %Y, %I:%M %p")
+        invoice_label += f" - VOIDED {voided_on}"
+        if payment.void_reason:
+            invoice_label += f": {payment.void_reason}"
+    if invoice is not None:
+        footer = (
+            f"Invoice total Rs {invoice.total_amount:,.2f} - paid to date "
+            f"Rs {invoice.paid_amount:,.2f} - balance Rs {balance:,.2f}"
+        )
+    else:
+        footer = "The invoice this payment was recorded against has been deleted. This receipt is the record of the payment."
+
     html = f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>Receipt {esc(payment.receipt_number)}</title>
 <style>
@@ -462,13 +482,13 @@ async def fee_receipt(
  <table>
   <tr><td>Receipt number</td><td>{esc(payment.receipt_number)}</td></tr>
   <tr><td>Student</td><td>{esc(student_name)}{esc(roll_bit)}</td></tr>
-  <tr><td>Invoice</td><td>{esc(invoice.invoice_number)} - {esc(invoice.title)}</td></tr>
+  <tr><td>Invoice</td><td>{esc(invoice_label)}</td></tr>
   <tr><td>Paid on</td><td>{esc(paid_on)}</td></tr>
   <tr><td>Method</td><td>{esc((payment.payment_method or "").upper())}</td></tr>
   <tr><td>Reference</td><td>{esc(payment.transaction_reference)}</td></tr>
   <tr class="total"><td>Amount paid</td><td>Rs {payment.amount:,.2f}</td></tr>
  </table>
- <div class="foot">Invoice total Rs {invoice.total_amount:,.2f} - paid to date Rs {invoice.paid_amount:,.2f} - balance Rs {balance:,.2f}</div>
+ <div class="foot">{esc(footer)}</div>
 </div>
 </body></html>"""
     return HTMLResponse(content=html)

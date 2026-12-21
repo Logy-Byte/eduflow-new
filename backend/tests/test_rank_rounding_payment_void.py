@@ -141,3 +141,36 @@ async def test_a_payment_can_be_voided_but_not_twice_and_not_with_a_refund():
 
         audit = (await ac.get("/api/reports/audit-trail?action=payment_void", headers=h)).json()
         assert any(row["entity_id"] == pay["id"] for row in audit)
+
+
+@pytest.mark.asyncio
+async def test_a_fully_voided_invoice_can_be_deleted_and_the_voided_payment_stays():
+    async with _client() as ac:
+        h, cid, sid = await _setup(ac)
+        inv = (await ac.post("/api/fees/invoices", json={
+            "student_id": sid, "title": "Term 2", "total_amount": 800,
+            "due_date": "2030-02-28"}, headers=h)).json()
+        pay = (await ac.post("/api/fees/payments", json={
+            "invoice_id": inv["id"], "amount": 800, "payment_method": "cash"}, headers=h)).json()
+
+        # A live payment still holds the invoice.
+        blocked = await ac.delete(f"/api/fees/invoices/{inv['id']}", headers=h)
+        assert blocked.status_code == 409, blocked.text
+
+        assert (await ac.post(f"/api/fees/payments/{pay['id']}/void", json={
+            "reason": "Invoice raised for the wrong term"}, headers=h)).status_code == 200
+
+        gone = await ac.delete(f"/api/fees/invoices/{inv['id']}", headers=h)
+        assert gone.status_code == 200, gone.text
+        assert gone.json()["voided_payments_kept"] == [pay["id"]]
+
+        # The payment row is the record: it survives the invoice and still prints.
+        receipt = await ac.get(f"/api/fees/receipt/{pay['id']}", headers=h)
+        assert receipt.status_code == 200, receipt.text
+        assert pay["receipt_number"] in receipt.text
+        assert "VOIDED" in receipt.text
+
+        audit = (await ac.get("/api/reports/audit-trail?action=invoice_delete", headers=h)).json()
+        entry = next((row for row in audit if row["entity_id"] == inv["id"]), None)
+        assert entry is not None
+        assert str(pay["id"]) in str(entry)
