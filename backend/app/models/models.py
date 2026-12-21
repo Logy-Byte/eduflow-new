@@ -1660,3 +1660,29 @@ class ChatRead(Base):
     message_id = Column(Integer, ForeignKey("chat_messages.id"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     read_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class BellSchedule(Base):
+    """When each period rings, per shift, with the school default."""
+    __tablename__ = "bell_schedules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(80), nullable=False)
+    shift_id = Column(Integer, ForeignKey("shifts.id"), nullable=True)
+    periods = Column(JSON, default=list)   # [{seq, label, start, end}]
+    is_default = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class RotationCycle(Base):
+    """A week rotation (Week A and Week B, or a longer cycle) with the date it starts."""
+    __tablename__ = "rotation_cycles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(80), nullable=False)
+    weeks = Column(JSON, default=list)     # ["A", "B"] or ["Week 1", "Week 2"]
+    starts_on = Column(Date, nullable=False)
+    is_default = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
