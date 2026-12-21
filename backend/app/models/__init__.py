@@ -87,6 +87,7 @@ from app.models.models import (
     StudentHealthRecord,
     StudentAward,
     SportsMatch,
+    ChatRead,
 )
 
 __all__ = [
@@ -145,4 +146,5 @@ __all__ = [
     "StudentHealthRecord",
     "StudentAward",
     "SportsMatch",
+    "ChatRead",
 ]
