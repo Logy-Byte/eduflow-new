@@ -12,7 +12,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -782,7 +782,8 @@ async def rollover_plan(
             await db.execute(
                 select(SchoolClass)
                 .where(SchoolClass.organization_id == org_id,
-                       SchoolClass.academic_year_id == from_year.id)
+                       or_(SchoolClass.academic_year_id == from_year.id,
+                           SchoolClass.academic_year_id.is_(None)))
                 .order_by(SchoolClass.name, SchoolClass.section)
             )
         )
@@ -846,6 +847,12 @@ async def rollover_plan(
         "to_academic_year": {"id": to_year.id, "name": to_year.name},
         "rows": rows,
         "unmapped_count": sum(1 for r in rows if r["action"] == "unmapped"),
+        "message": (
+            None
+            if rows
+            else f"No classes are set up for {from_year.name}. Add the classes for that year first, "
+                 "or pick another year."
+        ),
     }
 
 
