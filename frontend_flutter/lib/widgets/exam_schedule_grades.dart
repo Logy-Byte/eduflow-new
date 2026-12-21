@@ -432,6 +432,26 @@ class _GradeEntryState extends State<_GradeEntry> {
                                 decoration: InputDecoration(
                                     labelText: 'Marks',
                                     helperText: 'of ${widget.maxMarks}'),
+                                onChanged: (v) {
+                                  final n = double.tryParse(v.trim());
+                                  final id = s['id'] as int;
+                                  if (n == null || widget.maxMarks <= 0) return;
+                                  final pct = n / widget.maxMarks * 100;
+                                  final letter = pct >= 90
+                                      ? 'A+'
+                                      : pct >= 80
+                                          ? 'A'
+                                          : pct >= 70
+                                              ? 'B+'
+                                              : pct >= 60
+                                                  ? 'B'
+                                                  : pct >= 50
+                                                      ? 'C'
+                                                      : pct >= 35
+                                                          ? 'D'
+                                                          : 'F';
+                                  _letter[id]!.text = letter;
+                                },
                                 validator: (v) {
                                   final t = (v ?? '').trim();
                                   if (t.isEmpty) return null;
