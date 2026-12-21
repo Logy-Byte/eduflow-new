@@ -57,14 +57,6 @@ class EduFlowApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
 
-    final resetToken = Uri.base.queryParameters['reset_token'];
-    if (resetToken != null && resetToken.isNotEmpty && !_resetHandled) {
-      return ResetPasswordScreen(
-        token: resetToken,
-        onDone: () => setState(() => _resetHandled = true),
-      );
-    }
-
     return MaterialApp(
       title: 'EduFlow — School & University OS',
       debugShowCheckedModeBanner: false,
@@ -92,6 +84,14 @@ class _AppStartupScreenState extends State<AppStartupScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+
+    final resetToken = Uri.base.queryParameters['reset_token'];
+    if (resetToken != null && resetToken.isNotEmpty && !_resetHandled) {
+      return ResetPasswordScreen(
+        token: resetToken,
+        onDone: () => setState(() => _resetHandled = true),
+      );
+    }
 
     if (auth.isAuthenticated) {
       _wasAuthenticated = true;
