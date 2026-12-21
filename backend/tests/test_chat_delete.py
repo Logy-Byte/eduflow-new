@@ -81,3 +81,17 @@ async def test_the_sender_can_withdraw_a_message_and_a_stranger_cannot():
         h2 = {"Authorization": f"Bearer {login.json()['access_token']}", "X-Tenant-Slug": "chatdel2"}
         leftover = await ac.post("/api/chat/messages", json={"message": "Stays put"}, headers=h)
         assert (await ac.delete(f"/api/chat/messages/{leftover.json()['id']}", headers=h2)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_message_that_was_read_can_still_be_withdrawn():
+    async with _client() as ac:
+        h, hs = await _setup(ac)
+        directory = (await ac.get("/api/chat/directory", headers=h)).json()
+        child_user = next(p for p in directory if p["name"] == "Del Child")
+        sent = await ac.post("/api/chat/messages", json={
+            "recipient_id": child_user["id"], "message": "Read then withdrawn"}, headers=h)
+        msg_id = sent.json()["id"]
+        assert (await ac.post("/api/chat/messages/read", json={"message_ids": [msg_id]},
+                              headers=hs)).status_code == 200
+        assert (await ac.delete(f"/api/chat/messages/{msg_id}", headers=h)).status_code == 200

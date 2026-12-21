@@ -1,6 +1,6 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -113,6 +113,11 @@ async def delete_message(
 
     kept = {"sender_id": row.sender_id, "recipient_id": row.recipient_id,
             "channel": row.channel, "message": row.message}
+    # A read receipt points at the message, so it goes with it; the audit entry keeps
+    # the message itself, which is what anyone asking about it needs.
+    from app.models import ChatRead
+
+    await db.execute(delete(ChatRead).where(ChatRead.message_id == row.id))
     await db.delete(row)
     await record_activity(
         db, user.organization_id, user.id,
