@@ -22,7 +22,7 @@ TEMPLATE_VARIABLES: Dict[str, tuple] = {
 # Value -> every template name that means it. The first name is the documented one.
 ALIASES: Dict[str, tuple] = {
     # Notice and task mail: the live notice template shows a title and a body.
-    "notice_title": ("notice_title", "title", "heading", "notice_heading", "task_title",
+    "notice_title": ("task_title", "notice_title", "title", "heading", "notice_heading",
                      "subject_title", "notice_subject", "subject"),
     "notice_body": ("notice_body", "body", "message", "content", "notice_message"),
     # Product or workspace name in subjects such as "Welcome to <product>".
@@ -35,6 +35,7 @@ ALIASES: Dict[str, tuple] = {
     "pay_url": ("pay_url", "payment_url", "pay_link", "payment_link", "receipt_url"),
     "event_name": ("sport_name", "event_name", "event", "event_title", "name", "title"),
     "event_details": ("event_details", "details", "description"),
+    "assigned_by": ("assigned_by", "assigned_by_name", "teacher_name", "created_by"),
     "venue": ("venue", "location", "place"),
     "class_name": ("class_name", "class", "grade"),
     "instructions": ("instructions", "exam_instructions", "notes"),
