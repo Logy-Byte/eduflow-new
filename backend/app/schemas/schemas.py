@@ -19,6 +19,8 @@ class RegisterSchoolRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+    # Sent on the second step, when the account has two-factor sign-in turned on.
+    mfa_code: Optional[str] = None
 
 
 class ChangePasswordRequest(BaseModel):
