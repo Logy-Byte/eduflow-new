@@ -46,6 +46,7 @@ from app.api.events import router as events_router
 from app.api.payments import router as payments_router
 from app.api.institution_settings import router as institution_settings_router
 from app.api.notification_matrix import router as notification_matrix_router
+from app.api.notification_policy import router as notification_policy_router
 
 DEFAULT_SECRET = "eduflow-super-secret-jwt-key-2026-secure-random-32chars"
 
@@ -167,7 +168,7 @@ for r in (
     staff_att_router, payroll_router, leaves_router, reports_router,
     certificates_router, certificates_public_router, communications_router,
     promotions_router, events_router, admissions_router, payments_router,
-    institution_settings_router, notification_matrix_router,
+    institution_settings_router, notification_matrix_router, notification_policy_router,
 ):
     app.include_router(r, prefix="/api")
 

@@ -901,6 +901,8 @@ class InstitutionSettings(Base):
     marks_visibility = Column(String(20), default="after_publish", nullable=False)
     # One switch per major action for the notification matrix: {"fee_invoice_raised": true, ...}
     notification_toggles = Column(JSON, default=dict)
+    # Who hears about what, on which channels, at what severity: {event: {roles, channels, severity}}
+    notification_policy = Column(JSON, default=dict)
     # Online fee payment. Off unless the school turns it on and adds its own keys.
     payments_enabled = Column(Boolean, default=False, nullable=False)
     razorpay_key_id = Column(String(120), nullable=True)
