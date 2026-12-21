@@ -522,6 +522,50 @@ class FeePayment(Base):
     invoice = relationship("FeeInvoice")
 
 
+class AdmissionEnquiry(Base):
+    """A walk-in, phone or web enquiry before anyone applies. Kept with an owner and
+    the next date to call, so a lead does not sit in someone's notebook."""
+    __tablename__ = "admission_enquiries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_name = Column(String(120), nullable=False)
+    guardian_name = Column(String(120), nullable=True)
+    phone = Column(String(40), nullable=True)
+    email = Column(String(150), nullable=True)
+    source = Column(String(40), default="walk_in")  # walk_in, phone, web, referral, event
+    interested_class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True)
+    status = Column(String(30), default="new")  # new, contacted, visit, applied, admitted, lost
+    owner_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    next_follow_up = Column(Date, nullable=True)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class AdmissionApplication(Base):
+    """An application to join. It carries the decision, the score and the seat, and
+    stays on record whether or not the child is admitted."""
+    __tablename__ = "admission_applications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    application_number = Column(String(40), nullable=False, index=True)
+    student_name = Column(String(120), nullable=False)
+    date_of_birth = Column(Date, nullable=True)
+    guardian_name = Column(String(120), nullable=True)
+    phone = Column(String(40), nullable=True)
+    email = Column(String(150), nullable=True)
+    class_applied_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True)
+    academic_year = Column(String(20), nullable=True)
+    quota = Column(String(30), default="general")  # general, management, sports, staff, rte
+    status = Column(String(30), default="submitted")  # submitted, test, interview, offered, admitted, rejected
+    score = Column(Float, nullable=True)
+    decision_note = Column(String(300), nullable=True)
+    seat_status = Column(String(20), default="none")  # none, allotted, waitlisted, declined
+    enquiry_id = Column(Integer, ForeignKey("admission_enquiries.id"), nullable=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
 class FeeInstallment(Base):
     """One scheduled instalment of an invoice. The invoice stays the source of truth
     for what is owed; instalments say when each part falls due."""

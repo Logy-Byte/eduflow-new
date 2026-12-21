@@ -23,6 +23,8 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
 from app.models import (
+    AdmissionApplication,
+    AdmissionEnquiry,
     DocumentRequirement,
     SchoolClass,
     StudentDocument,
@@ -402,3 +404,291 @@ async def missing_documents(
             headers={"Content-Disposition": "attachment; filename=missing-documents.csv"},
         )
     return rows
+
+# --- Enquiries and applications ------------------------------------------------
+# Everything below records what happened before a child becomes a student, and
+# nothing here creates or changes a student record.
+
+_ENQUIRY_STATUSES = {"new", "contacted", "visit", "applied", "admitted", "lost"}
+_APP_STATUSES = {"submitted", "test", "interview", "offered", "admitted", "rejected"}
+_QUOTAS = {"general", "management", "sports", "staff", "rte"}
+
+
+class EnquiryCreate(BaseModel):
+    student_name: str = Field(min_length=1, max_length=120)
+    guardian_name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    source: str = "walk_in"
+    interested_class_id: Optional[int] = None
+    owner_user_id: Optional[int] = None
+    next_follow_up: Optional[date] = None
+    notes: Optional[str] = None
+
+
+class EnquiryUpdate(BaseModel):
+    status: Optional[str] = None
+    owner_user_id: Optional[int] = None
+    next_follow_up: Optional[date] = None
+    notes: Optional[str] = None
+
+
+class ApplicationCreate(BaseModel):
+    student_name: str = Field(min_length=1, max_length=120)
+    date_of_birth: Optional[date] = None
+    guardian_name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    class_applied_id: Optional[int] = None
+    academic_year: Optional[str] = None
+    quota: str = "general"
+    enquiry_id: Optional[int] = None
+
+
+class ApplicationDecision(BaseModel):
+    status: Optional[str] = None
+    score: Optional[float] = None
+    decision_note: Optional[str] = None
+    seat_status: Optional[str] = None
+
+
+def _enquiry_row(e) -> dict:
+    return {
+        "id": e.id,
+        "student_name": e.student_name,
+        "guardian_name": e.guardian_name,
+        "phone": e.phone,
+        "email": e.email,
+        "source": e.source,
+        "interested_class_id": e.interested_class_id,
+        "status": e.status,
+        "owner_user_id": e.owner_user_id,
+        "next_follow_up": e.next_follow_up,
+        "notes": e.notes,
+        "created_at": e.created_at,
+    }
+
+
+def _application_row(a) -> dict:
+    return {
+        "id": a.id,
+        "application_number": a.application_number,
+        "student_name": a.student_name,
+        "date_of_birth": a.date_of_birth,
+        "guardian_name": a.guardian_name,
+        "phone": a.phone,
+        "email": a.email,
+        "class_applied_id": a.class_applied_id,
+        "academic_year": a.academic_year,
+        "quota": a.quota,
+        "status": a.status,
+        "score": a.score,
+        "decision_note": a.decision_note,
+        "seat_status": a.seat_status,
+        "student_id": a.student_id,
+        "created_at": a.created_at,
+    }
+
+
+@router.post("/enquiries")
+async def create_enquiry(
+    data: EnquiryCreate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.source not in {"walk_in", "phone", "web", "referral", "event"}:
+        raise HTTPException(status_code=422, detail="source must be walk_in, phone, web, referral or event")
+    row = AdmissionEnquiry(
+        organization_id=user.organization_id,
+        student_name=data.student_name.strip(),
+        guardian_name=data.guardian_name,
+        phone=data.phone,
+        email=data.email,
+        source=data.source,
+        interested_class_id=data.interested_class_id,
+        owner_user_id=data.owner_user_id or user.id,
+        next_follow_up=data.next_follow_up,
+        notes=data.notes,
+        status="new",
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _enquiry_row(row)
+
+
+@router.get("/enquiries")
+async def list_enquiries(
+    status: Optional[str] = None,
+    user: User = Depends(require_permission("students.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    query = select(AdmissionEnquiry).where(AdmissionEnquiry.organization_id == user.organization_id)
+    if status:
+        query = query.where(AdmissionEnquiry.status == status)
+    rows = (await db.execute(query.order_by(AdmissionEnquiry.created_at.desc()))).scalars().all()
+    return [_enquiry_row(r) for r in rows]
+
+
+@router.put("/enquiries/{enquiry_id}")
+async def update_enquiry(
+    enquiry_id: int,
+    data: EnquiryUpdate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(
+            select(AdmissionEnquiry).where(
+                AdmissionEnquiry.id == enquiry_id,
+                AdmissionEnquiry.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    if data.status is not None:
+        if data.status not in _ENQUIRY_STATUSES:
+            raise HTTPException(status_code=422, detail=f"status must be one of {sorted(_ENQUIRY_STATUSES)}")
+        row.status = data.status
+    if data.owner_user_id is not None:
+        row.owner_user_id = data.owner_user_id
+    if data.next_follow_up is not None:
+        row.next_follow_up = data.next_follow_up
+    if data.notes is not None:
+        row.notes = data.notes
+    await db.commit()
+    await db.refresh(row)
+    return _enquiry_row(row)
+
+
+@router.post("/applications")
+async def create_application(
+    data: ApplicationCreate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.quota not in _QUOTAS:
+        raise HTTPException(status_code=422, detail=f"quota must be one of {sorted(_QUOTAS)}")
+    prefix = f"APP-{datetime.now().strftime('%Y%m')}-"
+    existing = set(
+        (
+            await db.execute(
+                select(AdmissionApplication.application_number).where(
+                    AdmissionApplication.organization_id == user.organization_id,
+                    AdmissionApplication.application_number.like(f"{prefix}%"),
+                )
+            )
+        ).scalars().all()
+    )
+    seq = len(existing) + 1
+    number = f"{prefix}{seq:04d}"
+    while number in existing:
+        seq += 1
+        number = f"{prefix}{seq:04d}"
+
+    row = AdmissionApplication(
+        organization_id=user.organization_id,
+        application_number=number,
+        student_name=data.student_name.strip(),
+        date_of_birth=data.date_of_birth,
+        guardian_name=data.guardian_name,
+        phone=data.phone,
+        email=data.email,
+        class_applied_id=data.class_applied_id,
+        academic_year=data.academic_year,
+        quota=data.quota,
+        status="submitted",
+        seat_status="none",
+        enquiry_id=data.enquiry_id,
+    )
+    db.add(row)
+    if data.enquiry_id:
+        enquiry = (
+            await db.execute(
+                select(AdmissionEnquiry).where(
+                    AdmissionEnquiry.id == data.enquiry_id,
+                    AdmissionEnquiry.organization_id == user.organization_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if enquiry:
+            enquiry.status = "applied"
+    await db.commit()
+    await db.refresh(row)
+    return _application_row(row)
+
+
+@router.get("/applications")
+async def list_applications(
+    class_applied_id: Optional[int] = None,
+    status: Optional[str] = None,
+    user: User = Depends(require_permission("students.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    query = select(AdmissionApplication).where(
+        AdmissionApplication.organization_id == user.organization_id
+    )
+    if class_applied_id:
+        query = query.where(AdmissionApplication.class_applied_id == class_applied_id)
+    if status:
+        query = query.where(AdmissionApplication.status == status)
+    rows = (await db.execute(query.order_by(AdmissionApplication.created_at.desc()))).scalars().all()
+    return [_application_row(r) for r in rows]
+
+
+@router.put("/applications/{application_id}")
+async def decide_application(
+    application_id: int,
+    data: ApplicationDecision,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Record a test score, a decision, or a seat. The application is never deleted,
+    so a rejected or waitlisted family stays on record."""
+    row = (
+        await db.execute(
+            select(AdmissionApplication).where(
+                AdmissionApplication.id == application_id,
+                AdmissionApplication.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Application not found")
+    if data.status is not None:
+        if data.status not in _APP_STATUSES:
+            raise HTTPException(status_code=422, detail=f"status must be one of {sorted(_APP_STATUSES)}")
+        row.status = data.status
+    if data.score is not None:
+        row.score = data.score
+    if data.decision_note is not None:
+        row.decision_note = data.decision_note
+    if data.seat_status is not None:
+        if data.seat_status not in {"none", "allotted", "waitlisted", "declined"}:
+            raise HTTPException(status_code=422, detail="seat_status must be none, allotted, waitlisted or declined")
+        row.seat_status = data.seat_status
+    await db.commit()
+    await db.refresh(row)
+    return _application_row(row)
+
+
+@router.get("/merit")
+async def merit_list(
+    class_applied_id: Optional[int] = None,
+    quota: Optional[str] = None,
+    user: User = Depends(require_permission("students.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Applicants ranked by score, highest first, with unscored ones last. A quota
+    filter lets a school run the management or sports list on its own."""
+    query = select(AdmissionApplication).where(
+        AdmissionApplication.organization_id == user.organization_id
+    )
+    if class_applied_id:
+        query = query.where(AdmissionApplication.class_applied_id == class_applied_id)
+    if quota:
+        query = query.where(AdmissionApplication.quota == quota)
+    rows = (await db.execute(query)).scalars().all()
+    ranked = sorted(rows, key=lambda r: (r.score is None, -(r.score or 0), r.created_at))
+    return [{"rank": i, **_application_row(r)} for i, r in enumerate(ranked, start=1)]

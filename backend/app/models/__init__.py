@@ -25,6 +25,8 @@ from app.models.models import (
     FeeStructure,
     FeeInvoice,
     FeePayment,
+    AdmissionEnquiry,
+    AdmissionApplication,
     FeeInstallment,
     FeeConcession,
     FeeRefund,
