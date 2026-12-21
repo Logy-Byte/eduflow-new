@@ -14,6 +14,7 @@ import '../widgets/domain_dns_card.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/plans_view.dart';
 import '../widgets/setup_forms.dart';
+import 'missing_documents_screen.dart';
 import 'notification_policy_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -583,6 +584,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Expanded(
                   child: Text('Admission documents',
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const MissingDocumentsScreen()),
+                  ),
+                  child: const Text('Who is missing what', style: TextStyle(fontSize: 12)),
                 ),
                 TextButton.icon(
                   onPressed: _addRequirement,
