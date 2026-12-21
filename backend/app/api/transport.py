@@ -540,8 +540,15 @@ async def delete_vehicle(
             detail=f"{riders} student(s) are on this bus. Move them first.",
         )
     from app.api.deps import record_activity
-    from app.models import TransportDevice, TransportPosition
+    from app.models import TransportBoarding, TransportDevice, TransportPosition
 
+    # Boarding records are attendance: they stay, and stop naming a bus that is gone.
+    for boarding in (
+        await db.execute(
+            select(TransportBoarding).where(TransportBoarding.vehicle_id == vehicle_id)
+        )
+    ).scalars().all():
+        boarding.vehicle_id = None
     devices = (
         await db.execute(
             select(TransportDevice).where(TransportDevice.vehicle_id == vehicle_id)
@@ -556,6 +563,7 @@ async def delete_vehicle(
     ).scalars().all()
     for position in positions:
         await db.delete(position)
+    await db.flush()
     await record_activity(
         db, user.organization_id, user.id, "transport.vehicle_deleted",
         entity_type="transport_vehicle", entity_id=vehicle.id,
@@ -588,7 +596,22 @@ async def delete_device(
     if not row:
         raise HTTPException(status_code=404, detail="Device not found")
     from app.api.deps import record_activity
+    from app.models import TransportBoarding, TransportPosition
 
+    # Fixes and scans keep their place in the record; they just stop naming a device that
+    # is gone. Without this the foreign key holds the device in place and the delete fails.
+    for position in (
+        await db.execute(
+            select(TransportPosition).where(TransportPosition.device_id == row.id)
+        )
+    ).scalars().all():
+        position.device_id = None
+    for boarding in (
+        await db.execute(
+            select(TransportBoarding).where(TransportBoarding.device_id == row.id)
+        )
+    ).scalars().all():
+        boarding.device_id = None
     await record_activity(
         db, user.organization_id, user.id, "transport.device_deleted",
         entity_type="transport_device", entity_id=row.id,
