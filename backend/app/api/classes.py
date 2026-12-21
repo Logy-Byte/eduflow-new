@@ -81,6 +81,19 @@ def _class_out(c: SchoolClass) -> dict:
     }
 
 
+def _class_sort_key(cls: SchoolClass):
+    """Natural order for class lists: Nursery, LKG, UKG, then Grade 1 to 10, then the
+    rest alphabetically. Plain text sorting put Grade 10 before Grade 2."""
+    name = (cls.name or "").strip().lower()
+    early = {"nursery": 0, "lkg": 1, "ukg": 2}
+    if name in early:
+        return (0, early[name], name)
+    digits = "".join(ch for ch in name if ch.isdigit())
+    if digits:
+        return (1, int(digits), name)
+    return (2, 0, name)
+
+
 @router.get("", response_model=List[SchoolClassOut])
 async def list_classes(
     campus_id: Optional[int] = None,
@@ -99,7 +112,7 @@ async def list_classes(
         query = query.where(SchoolClass.shift_id == shift_id)
 
     res = await db.execute(query.order_by(SchoolClass.name, SchoolClass.section))
-    classes = res.scalars().all()
+    classes = sorted(res.scalars().all(), key=_class_sort_key)
     return [
         {
             "id": c.id,

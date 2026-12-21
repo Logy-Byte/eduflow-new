@@ -278,6 +278,7 @@ class StudentOut(BaseModel):
     parent_phone: Optional[str]
     parent_email: Optional[str] = None
     parent_user_id: Optional[int] = None
+    is_class_leader: Optional[bool] = False
     status: str
 
     class Config:
