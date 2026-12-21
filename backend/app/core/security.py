@@ -70,3 +70,22 @@ def decode_token(token: str) -> Optional[Dict[str, Any]]:
         return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     except JWTError:
         return None
+
+def create_reset_token(user) -> str:
+    """Short-lived single-use token for a password reset. Bound to the current
+    password hash so it stops working the moment the password changes."""
+    to_encode = {
+        "sub": str(user.id),
+        "org_id": user.organization_id,
+        "pv": password_fingerprint(user.hashed_password),
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=30),
+        "type": "reset",
+    }
+    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def decode_reset_token(token: str) -> Optional[Dict[str, Any]]:
+    payload = decode_token(token)
+    if not payload or payload.get("type") != "reset":
+        return None
+    return payload
