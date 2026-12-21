@@ -36,6 +36,9 @@ from app.models.models import (
     TransportStop,
     TransportVehicle,
     TransportAssignment,
+    TransportDevice,
+    TransportPosition,
+    TransportBoarding,
     HostelBlock,
     HostelRoom,
     HostelBed,
@@ -155,4 +158,7 @@ __all__ = [
     "RotationCycle",
     "DeviceToken",
     "UploadedFile",
+    "TransportDevice",
+    "TransportPosition",
+    "TransportBoarding",
 ]
