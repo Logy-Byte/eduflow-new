@@ -195,7 +195,7 @@ class _SlotFormState extends State<_SlotForm> {
                     onChanged: (_) => _refreshAvailability(),
                     validator: (v) => _time.hasMatch((v ?? '').trim())
                         ? null
-                        : 'Use HH:MM',
+                        : 'Use 24 hour time like 09:00',
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -210,10 +210,10 @@ class _SlotFormState extends State<_SlotForm> {
                     onChanged: (_) => _refreshAvailability(),
                     validator: (v) {
                       final e = (v ?? '').trim();
-                      if (!_time.hasMatch(e)) return 'Use HH:MM';
+                      if (!_time.hasMatch(e)) return 'Use 24 hour time like 09:00';
                       final s = _start.text.trim();
                       if (_time.hasMatch(s) && e.compareTo(s) <= 0) {
-                        return 'After start';
+                        return 'End must be after the start';
                       }
                       return null;
                     },

@@ -72,7 +72,7 @@ void main() {
   testWidgets('valid values are returned; faculty is optional', (tester) async {
     Map<String, dynamic>? result;
     await _open(tester, (r) => result = r);
-    await tester.tap(find.widgetWithText(DropdownButtonFormField<int>, 'Subject'));
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<int>, 'Subject *'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Maths').last);
     await tester.pumpAndSettle();
