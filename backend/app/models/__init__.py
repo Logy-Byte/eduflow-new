@@ -75,6 +75,7 @@ from app.models.models import (
     CommunicationOptOut,
     StudentPromotion,
     SchoolEvent,
+    SavedReport,
 )
 
 __all__ = [
@@ -121,4 +122,5 @@ __all__ = [
     "CommunicationOptOut",
     "StudentPromotion",
     "SchoolEvent",
+    "SavedReport",
 ]

@@ -40,6 +40,7 @@ from app.api.staff_attendance import router as staff_att_router
 from app.api.payroll import router as payroll_router
 from app.api.leaves import router as leaves_router
 from app.api.reports import router as reports_router
+from app.api.saved_reports import router as saved_reports_router
 from app.api.certificates import router as certificates_router, public_router as certificates_public_router
 from app.api.communications import router as communications_router
 from app.api.promotions import router as promotions_router
@@ -217,6 +218,7 @@ for r in (
     promotions_router, events_router, admissions_router, payments_router, programmes_router, houses_router,
     transport_router, hostel_router, campus_ops_router,
     institution_settings_router, notification_matrix_router, notification_policy_router,
+    saved_reports_router,
 ):
     app.include_router(r, prefix="/api")
 

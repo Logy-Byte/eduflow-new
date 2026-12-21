@@ -1423,3 +1423,18 @@ class PaymentOrder(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     paid_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class SavedReport(Base):
+    """A report filter set a school keeps: the same rows come back in one click."""
+    __tablename__ = "saved_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    report_type = Column(String(40), nullable=False)  # students, invoices, payments, attendance
+    filters = Column(JSON, default=dict)              # class_id, status, start, end, method, voided
+    is_shared = Column(Boolean, default=False)        # visible to the whole institution
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
