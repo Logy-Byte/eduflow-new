@@ -1594,3 +1594,23 @@ class RevaluationRequest(Base):
     reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     review_note = Column(String(300), nullable=True)
+
+
+class StudentHealthRecord(Base):
+    """Immunisation, allergies, clinic visits and counselling notes, kept per student.
+
+    A confidential record is only shown to staff who manage student records.
+    """
+    __tablename__ = "student_health_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    kind = Column(String(30), nullable=False)   # immunisation, allergy, condition, clinic_visit, counselling, note
+    recorded_on = Column(Date, nullable=True)
+    title = Column(String(150), nullable=False)
+    details = Column(Text, nullable=True)
+    follow_up_on = Column(Date, nullable=True)
+    is_confidential = Column(Boolean, default=False)
+    recorded_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
