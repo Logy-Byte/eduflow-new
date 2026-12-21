@@ -41,6 +41,34 @@ async def get_current_user(
     db: AsyncSession = Depends(get_db),
 ) -> User:
     payload = decode_token(token)
+    if not payload and request.headers.get("x-api-key"):
+        # A school's own integration can present an API key instead of a login. The key
+        # acts as the person who created it, so its reach is their permissions.
+        from app.api.api_keys import hash_key
+        from app.models import ApiKey
+
+        key_row = (
+            await db.execute(
+                select(ApiKey).where(
+                    ApiKey.key_hash == hash_key(request.headers["x-api-key"].strip()),
+                    ApiKey.revoked_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if not key_row or not key_row.created_by:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
+        owner = (
+            await db.execute(
+                select(User)
+                .options(selectinload(User.role), selectinload(User.organization).selectinload(Organization.plan))
+                .where(User.id == key_row.created_by, User.organization_id == key_row.organization_id)
+            )
+        ).scalar_one_or_none()
+        if not owner or not owner.is_active or not owner.organization or not owner.organization.is_active:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
+        key_row.last_used_at = datetime.now()
+        await db.commit()
+        return owner
     if not payload or payload.get("type") != "access":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
