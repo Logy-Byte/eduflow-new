@@ -16,15 +16,15 @@
     "rfq_quote_accepted": "c765256e-4055-4905-9f96-a0eab2247667",
     "rfq_quote_received": "747074de-83ff-4284-b7f6-89db2f900527",
     "school_owner_invite": "79e5e517-2221-43c4-96c4-cf1230174a31",
+    "server_error_alert": "12349ada-ebdb-4e86-b9a0-9db45193cae6",
     "slow_query_alert": "aad5fc84-3432-45fb-8924-faac03b2698d",
     "sport_notification": "5560b9c0-badf-432f-becc-5e4053cbf7f2",
     "stock_anomaly": "097e4093-fde9-42f3-b67b-32231f876f8c",
     "system_crash": "161db6e9-8bd9-43cd-a197-716bcecd4bf9",
-    "task_assignment": "7a57b92d-27c6-4f0c-b3e0-57ee09b038d4",
-    "task_update": "7a57b92d-27c6-4f0c-b3e0-57ee09b038d4",
+    "task_assignment": "ab25ba6b-fe4b-40d7-915b-b0d2cadcc805",
+    "task_update": "ab25ba6b-fe4b-40d7-915b-b0d2cadcc805",
     "ticket_assignment": "bc8b12cd-6267-4008-b70f-710368e1cc4f",
     "ticket_comment_mention": "d9ca0158-fccc-4f75-bf50-44c82d864aa0",
     "ticket_update": "912da637-f8a2-4604-a391-2a20af987158",
-    "welcome_email": "d9c7f9bf-41f5-44f4-93c5-13cdb99cb687",
-    "server_error_alert": "12349ada-ebdb-4e86-b9a0-9db45193cae6"
+    "welcome_email": "d9c7f9bf-41f5-44f4-93c5-13cdb99cb687"
 }
