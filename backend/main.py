@@ -174,6 +174,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     """Never let a 500 pass quietly, and never let the alert break the request."""
     request_id = None
     try:
+        request.state.error_alerted = True
         group = error_alerts.record(request, exc)
         request_id = group.get("request_id")
         if group["count"] == 1:
@@ -185,6 +186,20 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         status_code=500,
         content={"detail": "Internal server error", "request_id": request_id},
     )
+
+@app.middleware("http")
+async def alert_server_error_responses(request: Request, call_next):
+    """Also alert on 500s a route returns itself instead of raising."""
+    response = await call_next(request)
+    try:
+        if response.status_code >= 500 and not getattr(request.state, "error_alerted", False):
+            group = error_alerts.record_status(request, response.status_code)
+            if group["count"] == 1:
+                error_alerts.schedule(group)
+    except Exception:
+        logger.exception("Could not record a %s response", response.status_code)
+    return response
+
 
 for r in (
     public_router, auth_router, org_router, campuses_router, shifts_router, ay_router,
