@@ -101,6 +101,14 @@ PERMISSION_GROUPS: List[Dict] = [
         {"key": "settings.view", "label": "View institution configuration"},
         {"key": "settings.manage", "label": "Manage school profile, terms, DNS & roles"},
     ]},
+    {"module": "promotions", "label": "Student Promotion & Year Roll-over", "permissions": [
+        {"key": "promotions.view", "label": "View promotion history & preview class promotions"},
+        {"key": "promotions.manage", "label": "Promote classes or students & roll academic years over"},
+    ]},
+    {"module": "events", "label": "Holidays & Events Calendar", "permissions": [
+        {"key": "events.view", "label": "View holidays, sports events & cultural activities"},
+        {"key": "events.manage", "label": "Create, edit & delete holidays and events"},
+    ]},
 ]
 
 ALL_PERMISSIONS: List[str] = [
@@ -252,3 +260,25 @@ DEFAULT_ROLES: Dict[str, Dict] = {
         "is_system": True,
     },
 }
+
+# Promotion & events access for the built-in roles (Dec 2026).
+# The Owner role already holds every permission; these grants keep the other
+# built-in roles working as before, with the two new screens where they fit.
+_PROMOTION_EVENT_ACCESS = {
+    "principal": ["promotions.view", "promotions.manage", "events.view", "events.manage"],
+    "teacher": ["events.view", "events.manage"],
+    "support_staff": ["events.view"],
+    "student": ["events.view"],
+    "parent": ["events.view"],
+    "accountant": ["events.view"],
+    "librarian": ["events.view"],
+}
+
+for _role_key, _extra_permissions in _PROMOTION_EVENT_ACCESS.items():
+    _role = DEFAULT_ROLES.get(_role_key)
+    if not _role:
+        continue
+    for _permission in _extra_permissions:
+        if _permission not in _role["permissions"]:
+            _role["permissions"].append(_permission)
+

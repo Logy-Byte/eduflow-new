@@ -50,6 +50,16 @@ async def init_db_schema():
         await conn.exec_driver_sql(
             "ALTER TABLE timetable_slots ADD COLUMN IF NOT EXISTS slot_type VARCHAR(20) DEFAULT 'regular'"
         )
+        # Additive: give the built-in roles the promotion & events permissions so
+        # existing institutions can use those screens. Owner already has everything.
+        for _permission in (
+            "promotions.view", "promotions.manage", "events.view", "events.manage",
+        ):
+            await conn.exec_driver_sql(
+                "UPDATE roles SET permissions = (permissions::jsonb || '[\"%s\"]'::jsonb)::json "
+                "WHERE is_system = TRUE AND permissions IS NOT NULL "
+                "AND NOT (permissions::jsonb @> '[\"%s\"]'::jsonb)" % (_permission, _permission)
+            )
     print("[EduFlow Migration] All database tables created/verified successfully.")
     await engine.dispose()
 

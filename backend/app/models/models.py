@@ -819,3 +819,56 @@ class CommunicationOptOut(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
+
+class StudentPromotion(Base):
+    """Immutable audit record of a student moving class.
+
+    Written by the promotion, transfer and academic-year roll-over flows. Rows
+    are never updated or deleted, so a student's class history survives later
+    edits and later promotions.
+    """
+    __tablename__ = "student_promotions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    from_class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True)
+    to_class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True)
+    from_academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True)
+    to_academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True)
+    exam_id = Column(Integer, ForeignKey("exams.id"), nullable=True)
+    # class_promotion, single_promotion, transfer, rollover
+    promotion_type = Column(String(30), nullable=False, default="single_promotion")
+    reason = Column(String(255), nullable=True)
+    remarks = Column(Text, nullable=True)
+    roll_number_before = Column(String(30), nullable=True)
+    roll_number_after = Column(String(30), nullable=True)
+    batch_id = Column(String(64), nullable=True, index=True)
+    promoted_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    promoted_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class SchoolEvent(Base):
+    """Holidays, custom holidays, sports events and cultural activities."""
+    __tablename__ = "school_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True)
+    title = Column(String(150), nullable=False)
+    description = Column(Text, nullable=True)
+    # holiday, custom_holiday, sports, cultural, exam, meeting, other
+    event_type = Column(String(30), nullable=False, default="other")
+    start_date = Column(Date, nullable=False, index=True)
+    end_date = Column(Date, nullable=True)
+    start_time = Column(String(10), nullable=True)
+    end_time = Column(String(10), nullable=True)
+    all_day = Column(Boolean, default=True)
+    audience = Column(String(20), default="all")  # all, staff, students, parents
+    location = Column(String(200), nullable=True)
+    is_published = Column(Boolean, default=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow)
