@@ -1519,3 +1519,24 @@ class InventoryIssue(Base):
     issued_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     issued_at = Column(DateTime(timezone=True), default=utcnow)
     returned_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class AttendanceCorrection(Base):
+    """A request to fix a wrong attendance mark, with who asked, who decided and why."""
+    __tablename__ = "attendance_corrections"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    attendance_id = Column(Integer, ForeignKey("student_attendances.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False)
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True)
+    att_date = Column(Date, nullable=True)
+    old_status = Column(String(20), nullable=False)
+    new_status = Column(String(20), nullable=False)
+    reason = Column(String(300), nullable=False)
+    status = Column(String(20), default="pending")   # pending, approved, rejected
+    requested_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    requested_at = Column(DateTime(timezone=True), default=utcnow)
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    review_note = Column(String(300), nullable=True)
