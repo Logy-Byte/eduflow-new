@@ -26,6 +26,7 @@ DEFAULTS = {
     "fee_cycle": "monthly",
     "academic_year_structure": "two_term",
     "marks_visibility": "after_publish",
+    "custom_roles_enabled": False,
 }
 
 ALLOWED = {
@@ -53,6 +54,8 @@ class SettingsUpdate(BaseModel):
     razorpay_key_id: Optional[str] = None
     razorpay_key_secret: Optional[str] = None
     razorpay_webhook_secret: Optional[str] = None
+    # Off by default: the school owner asked for roles to stay view-only.
+    custom_roles_enabled: Optional[bool] = None
 
 
 def _payload(row: Optional[InstitutionSettings]) -> dict:
