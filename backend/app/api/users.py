@@ -165,8 +165,11 @@ async def update_role(
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
     await _require_roles_switch(db, user.organization_id)
-    if role.key == "owner":
-        raise HTTPException(status_code=400, detail="Cannot alter Owner role")
+    if role.is_system or role.key == "owner":
+        raise HTTPException(
+            status_code=400,
+            detail="A built-in role cannot be changed. Make a new role instead.",
+        )
 
     if data.name:
         role.name = data.name

@@ -78,7 +78,9 @@ async def test_update_role_rejects_new_unknown_keeps_valid_and_owner_protected()
     async with _client() as ac:
         h = await _setup(ac)
         await _enable_custom_roles(ac, h)
-        rid = await _role_id(ac, h, "librarian")
+        made = await ac.post("/api/users/roles", json={
+            "name": "Desk", "key": "desk", "permissions": ["students.view"]}, headers=h)
+        rid = made.json()["id"]
         ok = await ac.put(f"/api/users/roles/{rid}", json={"permissions": ["dashboard.view", "students.view"]}, headers=h)
         assert ok.status_code == 200 and ok.json()["permissions"] == ["dashboard.view", "students.view"]
         bad = await ac.put(f"/api/users/roles/{rid}", json={"permissions": ["dashboard.view", "made.up"]}, headers=h)
@@ -87,6 +89,10 @@ async def test_update_role_rejects_new_unknown_keeps_valid_and_owner_protected()
         assert next(r for r in after if r["id"] == rid)["permissions"] == ["dashboard.view", "students.view"]
         oid = await _role_id(ac, h, "owner")
         assert (await ac.put(f"/api/users/roles/{oid}", json={"permissions": []}, headers=h)).status_code == 400
+        # Every built-in role refuses an edit, not only the owner's.
+        lib = await _role_id(ac, h, "librarian")
+        assert (await ac.put(f"/api/users/roles/{lib}", json={"permissions": ["dashboard.view"]},
+                             headers=h)).status_code == 400
 
 
 @pytest.mark.asyncio
@@ -97,8 +103,10 @@ async def test_update_keeps_a_key_the_role_already_stores():
         from app.core.db import AsyncSessionLocal
         from app.models import Role
         from sqlalchemy import select
+        made = await ac.post("/api/users/roles", json={
+            "name": "Legacy Desk", "key": "legacy_desk", "permissions": ["dashboard.view"]}, headers=h)
         async with AsyncSessionLocal() as db:
-            r = (await db.execute(select(Role).where(Role.key == "parent"))).scalar_one()
+            r = (await db.execute(select(Role).where(Role.key == "legacy_desk"))).scalar_one()
             r.permissions = list(r.permissions) + ["legacy.key"]
             rid = r.id
             await db.commit()
