@@ -81,7 +81,25 @@ async def create_invoice(
     if data.total_amount <= 0:
         raise HTTPException(status_code=422, detail="Invoice amount must be greater than zero")
 
-    inv_num = f"INV-{datetime.now().strftime('%Y%m')}-{data.student_id:04d}"
+    # A number per institution per month, in sequence. The old form used the
+    # student id as the last block, so two invoices for one student collided
+    # and the number never advanced.
+    prefix = f"INV-{datetime.now().strftime('%Y%m')}-"
+    existing = set(
+        (
+            await db.execute(
+                select(FeeInvoice.invoice_number).where(
+                    FeeInvoice.organization_id == user.organization_id,
+                    FeeInvoice.invoice_number.like(f"{prefix}%"),
+                )
+            )
+        ).scalars().all()
+    )
+    sequence = len(existing) + 1
+    inv_num = f"{prefix}{sequence:04d}"
+    while inv_num in existing:
+        sequence += 1
+        inv_num = f"{prefix}{sequence:04d}"
     invoice = FeeInvoice(
         organization_id=user.organization_id,
         student_id=data.student_id,

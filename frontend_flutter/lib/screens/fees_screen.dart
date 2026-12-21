@@ -20,6 +20,27 @@ class FeesScreen extends StatefulWidget {
 
 class _FeesScreenState extends State<FeesScreen> {
   List<dynamic> _invoices = [];
+
+  /// The earliest unpaid invoice, so the installment card shows a real date
+  /// instead of a fixed one, and disappears when nothing is due.
+  Map<String, dynamic>? get _nextUnpaidInvoice {
+    final open = _invoices
+        .whereType<Map>()
+        .where((i) => (i['status'] ?? '').toString() != 'paid')
+        .toList();
+    if (open.isEmpty) return null;
+    open.sort((a, b) => '${a['due_date'] ?? ''}'.compareTo('${b['due_date'] ?? ''}'));
+    return open.first.cast<String, dynamic>();
+  }
+
+  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  String _prettyDate(dynamic value) {
+    final parsed = DateTime.tryParse('${value ?? ''}');
+    if (parsed == null) return 'a date to be set';
+    return '${parsed.day} ${_months[parsed.month - 1]} ${parsed.year}';
+  }
+
   Map<String, dynamic>? _summary;
   bool _isLoading = true;
 
@@ -448,41 +469,43 @@ class _FeesScreenState extends State<FeesScreen> {
                           },
                         ),
 
-                      const SizedBox(height: 12),
-                      // Next Installment Info Card
-                      EduFlowCard(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF0EDFF),
-                                borderRadius: BorderRadius.circular(10),
+                      if (_nextUnpaidInvoice != null) ...[
+                        const SizedBox(height: 12),
+                        EduFlowCard(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF0EDFF),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(Icons.calendar_month_rounded,
+                                    color: Color(0xFF5038ED), size: 20),
                               ),
-                              child: const Icon(Icons.calendar_month_rounded, color: Color(0xFF5038ED), size: 20),
-                            ),
-                            const SizedBox(width: 14),
-                            const Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Next Installment',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    'Due on Nov 25, 2025',
-                                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                                  ),
-                                ],
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Next Installment',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Due on ${_prettyDate(_nextUnpaidInvoice!['due_date'])}',
+                                      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
