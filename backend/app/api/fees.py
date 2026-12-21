@@ -2,13 +2,14 @@ from datetime import datetime, timezone
 from typing import List, Optional
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi.responses import HTMLResponse
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_any_permission, is_own_records_only, own_student_ids, require_permission
 from app.core.db import get_db
-from app.models import FeeCategory, FeeInvoice, FeePayment, FeeStructure, SchoolClass, StudentProfile, User
+from app.models import FeeCategory, FeeInvoice, FeePayment, FeeStructure, Organization, SchoolClass, StudentProfile, User
 from app.schemas.schemas import (
     FeeCategoryCreate,
     FeeInvoiceCreate,
@@ -366,3 +367,74 @@ async def fee_summary(
         "collection_rate_percent": collection_rate,
         "currency": user.organization.currency,
         }
+
+@router.get("/receipt/{payment_id}")
+async def fee_receipt(
+    payment_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """A printable receipt for one recorded payment. Staff who handle fees see any
+    receipt; a parent or student sees only their own. This is the URL the payment
+    email and the fees screen already point at."""
+    row = (
+        await db.execute(
+            select(FeePayment, FeeInvoice, StudentProfile, User)
+            .join(FeeInvoice, FeePayment.invoice_id == FeeInvoice.id)
+            .outerjoin(StudentProfile, FeeInvoice.student_id == StudentProfile.id)
+            .outerjoin(User, StudentProfile.user_id == User.id)
+            .where(FeePayment.id == payment_id, FeePayment.organization_id == user.organization_id)
+        )
+    ).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Receipt not found")
+    payment, invoice, student, student_user = row
+
+    if not has_any_permission(user, "fees.manage", "fees.collect", "reports.view"):
+        own = await own_student_ids(db, user)
+        if invoice.student_id not in own:
+            raise HTTPException(status_code=404, detail="Receipt not found")
+
+    org = await db.get(Organization, user.organization_id)
+    school = org.name if org else "EduFlow"
+    student_name = student_user.full_name if student_user else ""
+    roll = student.roll_number if student else ""
+    paid_on = payment.paid_at.strftime("%d %b %Y, %I:%M %p") if payment.paid_at else ""
+    roll_bit = " - Roll " + str(roll) if roll else ""
+
+    def esc(value) -> str:
+        return (
+            str(value or "")
+            .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
+
+    balance = max(invoice.total_amount - invoice.paid_amount, 0)
+    html = f"""<!doctype html>
+<html><head><meta charset="utf-8"><title>Receipt {esc(payment.receipt_number)}</title>
+<style>
+ body{{font-family:system-ui,Segoe UI,Arial,sans-serif;color:#1b1b1f;margin:0;padding:32px;background:#f4f5f7}}
+ .card{{max-width:640px;margin:0 auto;background:#fff;border-radius:12px;padding:28px 32px;box-shadow:0 1px 3px rgba(0,0,0,.08)}}
+ h1{{font-size:20px;margin:0 0 4px}} .muted{{color:#5c5f66;font-size:13px}}
+ table{{width:100%;border-collapse:collapse;margin-top:20px;font-size:14px}}
+ td{{padding:8px 0;border-bottom:1px solid #eceef1}} td:last-child{{text-align:right}}
+ .total td{{font-weight:700;border-bottom:none;padding-top:14px}}
+ .foot{{margin-top:22px;font-size:12px;color:#5c5f66}}
+ @media print{{body{{background:#fff;padding:0}} .card{{box-shadow:none}}}}
+</style></head><body>
+<div class="card">
+ <h1>{esc(school)}</h1>
+ <div class="muted">Fee payment receipt</div>
+ <table>
+  <tr><td>Receipt number</td><td>{esc(payment.receipt_number)}</td></tr>
+  <tr><td>Student</td><td>{esc(student_name)}{esc(roll_bit)}</td></tr>
+  <tr><td>Invoice</td><td>{esc(invoice.invoice_number)} - {esc(invoice.title)}</td></tr>
+  <tr><td>Paid on</td><td>{esc(paid_on)}</td></tr>
+  <tr><td>Method</td><td>{esc((payment.payment_method or "").upper())}</td></tr>
+  <tr><td>Reference</td><td>{esc(payment.transaction_reference)}</td></tr>
+  <tr class="total"><td>Amount paid</td><td>Rs {payment.amount:,.2f}</td></tr>
+ </table>
+ <div class="foot">Invoice total Rs {invoice.total_amount:,.2f} - paid to date Rs {invoice.paid_amount:,.2f} - balance Rs {balance:,.2f}</div>
+</div>
+</body></html>"""
+    return HTMLResponse(content=html)
