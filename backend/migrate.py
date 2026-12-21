@@ -26,6 +26,12 @@ async def init_db_schema():
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled_at TIMESTAMPTZ"
         )
         await conn.exec_driver_sql(
+            "ALTER TABLE transport_routes ADD COLUMN IF NOT EXISTS monthly_fee DOUBLE PRECISION DEFAULT 0"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE transport_stops ADD COLUMN IF NOT EXISTS monthly_fee DOUBLE PRECISION"
+        )
+        await conn.exec_driver_sql(
             "ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ"
         )
         await conn.exec_driver_sql(

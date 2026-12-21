@@ -30,6 +30,7 @@ class RouteCreate(BaseModel):
     start_point: Optional[str] = Field(default=None, max_length=150)
     end_point: Optional[str] = Field(default=None, max_length=150)
     campus_id: Optional[int] = None
+    monthly_fee: float = Field(default=0, ge=0)
 
 
 class StopCreate(BaseModel):
@@ -39,6 +40,7 @@ class StopCreate(BaseModel):
     drop_time: Optional[str] = Field(default=None, max_length=10)
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+    monthly_fee: Optional[float] = Field(default=None, ge=0)
 
 
 class VehicleCreate(BaseModel):
@@ -79,6 +81,7 @@ def _route_row(r: TransportRoute, stop_count: int = 0, rider_count: int = 0) -> 
         "start_point": r.start_point,
         "end_point": r.end_point,
         "is_active": bool(r.is_active),
+        "monthly_fee": getattr(r, "monthly_fee", 0) or 0,
         "stop_count": stop_count,
         "rider_count": rider_count,
     }
@@ -132,6 +135,7 @@ async def create_route(
         code=data.code,
         start_point=data.start_point,
         end_point=data.end_point,
+        monthly_fee=data.monthly_fee,
         is_active=True,
     )
     db.add(row)
@@ -224,11 +228,13 @@ async def add_stop(
         drop_time=data.drop_time,
         latitude=data.latitude,
         longitude=data.longitude,
+        monthly_fee=data.monthly_fee,
     )
     db.add(row)
     await db.commit()
     await db.refresh(row)
-    return {"id": row.id, "route_id": row.route_id, "name": row.name, "sequence": row.sequence}
+    return {"id": row.id, "route_id": row.route_id, "name": row.name, "sequence": row.sequence,
+            "monthly_fee": row.monthly_fee}
 
 
 @router.delete("/routes/{route_id}/stops/{stop_id}")
