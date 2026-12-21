@@ -1614,3 +1614,38 @@ class StudentHealthRecord(Base):
     is_confidential = Column(Boolean, default=False)
     recorded_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class StudentAward(Base):
+    """Something a student won: a prize, a medal, a place at a competition."""
+    __tablename__ = "student_awards"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    title = Column(String(150), nullable=False)
+    category = Column(String(30), default="other")  # academic, sports, cultural, service, other
+    level = Column(String(30), default="school")    # school .. international
+    awarded_on = Column(Date, nullable=True)
+    description = Column(String(500), nullable=True)
+    awarded_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class SportsMatch(Base):
+    """A fixture the school played, with the result and who was in the squad."""
+    __tablename__ = "sports_matches"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    sport = Column(String(60), nullable=False)
+    team = Column(String(80), nullable=True)
+    opponent = Column(String(120), nullable=False)
+    played_on = Column(Date, nullable=True)
+    venue = Column(String(120), nullable=True)
+    result = Column(String(20), default="won")   # won, lost, drawn, cancelled
+    score_for = Column(Integer, nullable=True)
+    score_against = Column(Integer, nullable=True)
+    squad = Column(JSON, default=list)           # student profile ids
+    notes = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
