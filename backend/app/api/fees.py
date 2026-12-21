@@ -823,16 +823,30 @@ async def delete_invoice(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
-    payments = (
+    # A voided payment is not a live payment: the row stays as the record, but it no
+    # longer holds the invoice. A live payment still blocks the delete.
+    live_payments = (
         await db.execute(
-            select(func.count(FeePayment.id)).where(FeePayment.invoice_id == invoice.id)
+            select(func.count(FeePayment.id)).where(
+                FeePayment.invoice_id == invoice.id, FeePayment.voided_at.is_(None)
+            )
         )
     ).scalar() or 0
-    if payments:
+    if live_payments:
         raise HTTPException(
             status_code=409,
-            detail=f"This invoice has {payments} payment(s) recorded against it. Refund them first, then delete it.",
+            detail=(
+                f"This invoice has {live_payments} live payment(s) recorded against it. "
+                "Void or refund them first, then delete it."
+            ),
         )
+    voided_payments = (
+        await db.execute(
+            select(FeePayment).where(
+                FeePayment.invoice_id == invoice.id, FeePayment.voided_at.isnot(None)
+            )
+        )
+    ).scalars().all()
     refunds = (
         await db.execute(
             select(func.count(FeeRefund.id)).where(FeeRefund.invoice_id == invoice.id)
@@ -845,8 +859,29 @@ async def delete_invoice(
     await db.execute(delete(FeeInstallment).where(FeeInstallment.invoice_id == invoice.id))
     await db.execute(delete(FeeConcession).where(FeeConcession.invoice_id == invoice.id))
     await db.delete(invoice)
+
+    from app.api.deps import record_activity
+
+    await record_activity(
+        db, user.organization_id, user.id, "fees.invoice_delete",
+        entity_type="fee_invoice", entity_id=invoice_id,
+        details={
+            "invoice_number": invoice.invoice_number,
+            "total_amount": invoice.total_amount,
+            "paid_amount": invoice.paid_amount,
+            "voided_payments": [
+                {"id": p.id, "receipt_number": p.receipt_number, "amount": p.amount,
+                 "void_reason": p.void_reason}
+                for p in voided_payments
+            ],
+        },
+    )
     await db.commit()
-    return {"id": invoice_id, "deleted": True}
+    return {
+        "id": invoice_id,
+        "deleted": True,
+        "voided_payments_kept": [p.id for p in voided_payments],
+    }
 
 class VoidPaymentIn(BaseModel):
     reason: str = Field(min_length=3, max_length=300)

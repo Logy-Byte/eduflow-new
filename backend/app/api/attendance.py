@@ -1,6 +1,6 @@
 from datetime import date
 from typing import List, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,11 +39,20 @@ async def _class_in_org(db: AsyncSession, class_id: int, org_id: int) -> bool:
 async def get_class_attendance(
     class_id: int,
     att_date: Optional[date] = None,
+    date_param: Optional[date] = Query(default=None, alias="date"),
     period: Optional[int] = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    target_date = att_date or date.today()
+    # `date` is the name a caller reaches for; it used to be ignored and today's
+    # attendance came back with no error. Accept it, and refuse a request that sends
+    # both names with different dates rather than guessing.
+    if att_date is not None and date_param is not None and att_date != date_param:
+        raise HTTPException(
+            status_code=422,
+            detail="Send either att_date or date, not two different dates",
+        )
+    target_date = att_date or date_param or date.today()
 
     if not await _class_in_org(db, class_id, user.organization_id):
         raise HTTPException(status_code=404, detail="Class not found")
