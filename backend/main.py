@@ -3,10 +3,12 @@ from contextlib import asynccontextmanager
 import re
 import uvicorn
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.observability import error_alerts
 from app.core.db import AsyncSessionLocal, Base, engine
 from app.models import Organization
 from app.seed import ensure_default_plans
@@ -92,6 +94,29 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass
         await engine.dispose()
+
+
+import logging
+
+logger = logging.getLogger("eduflow.errors")
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    """Never let a 500 pass quietly, and never let the alert break the request."""
+    request_id = None
+    try:
+        group = error_alerts.record(request, exc)
+        request_id = group.get("request_id")
+        if group["count"] == 1:
+            error_alerts.schedule(group)
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    except Exception:
+        logger.exception("Could not record an unhandled error")
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "request_id": request_id},
+    )
 
 
 app = FastAPI(
