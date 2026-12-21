@@ -160,6 +160,12 @@ class AppShell extends StatefulWidget {
       permission: 'events.view',
       section: 'Academics',
     ),
+    NavDestinationItem(
+      title: 'Inter-school events',
+      icon: Icons.public_rounded,
+      permission: 'events.manage',
+      section: 'Academics',
+    ),
   ];
 
   @override
