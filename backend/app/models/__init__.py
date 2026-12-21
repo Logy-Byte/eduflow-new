@@ -80,6 +80,7 @@ from app.models.models import (
     Webhook,
     InventoryItem,
     InventoryIssue,
+    AttendanceCorrection,
 )
 
 __all__ = [
@@ -131,4 +132,5 @@ __all__ = [
     "Webhook",
     "InventoryItem",
     "InventoryIssue",
+    "AttendanceCorrection",
 ]
