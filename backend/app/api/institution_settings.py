@@ -18,6 +18,9 @@ from app.models import InstitutionSettings, User
 router = APIRouter(prefix="/institution-settings", tags=["Institution Settings"])
 
 DEFAULTS = {
+    "school_wing_enabled": True,
+    "college_wing_enabled": False,
+    "term_model": "year",
     "attendance_mode": "daily",
     "grading_scheme": "percentage",
     "fee_cycle": "monthly",
@@ -26,6 +29,7 @@ DEFAULTS = {
 }
 
 ALLOWED = {
+    "term_model": {"year", "semester"},
     "attendance_mode": {"daily", "period"},
     "grading_scheme": {"percentage", "letter", "gpa"},
     "fee_cycle": {"monthly", "quarterly", "term", "annual"},
@@ -35,6 +39,9 @@ ALLOWED = {
 
 
 class SettingsUpdate(BaseModel):
+    school_wing_enabled: Optional[bool] = None
+    college_wing_enabled: Optional[bool] = None
+    term_model: Optional[str] = None
     attendance_mode: Optional[str] = None
     grading_scheme: Optional[str] = None
     fee_cycle: Optional[str] = None
@@ -54,7 +61,7 @@ def _payload(row: Optional[InstitutionSettings]) -> dict:
     if row is not None:
         for key in DEFAULTS:
             value = getattr(row, key, None)
-            if value:
+            if value is not None:
                 data[key] = value
         data["notification_toggles"] = dict(row.notification_toggles or {})
         data["updated_at"] = row.updated_at.isoformat() if row.updated_at else None
@@ -110,6 +117,14 @@ async def update_settings(
         if key in ("razorpay_key_secret", "razorpay_webhook_secret") and not str(value).strip():
             continue
         setattr(row, key, value)
+    # A college cannot be switched on without a term model that matches it, and a
+    # school-only institution always keeps the year model.
+    school_on = changes.get("school_wing_enabled", getattr(row, "school_wing_enabled", True))
+    college_on = changes.get("college_wing_enabled", getattr(row, "college_wing_enabled", False))
+    if not school_on and not college_on:
+        raise HTTPException(status_code=422, detail="Turn on at least one wing: school or college")
+    if college_on and not school_on:
+        row.term_model = "semester"
     row.updated_by = user.id
     await db.commit()
     await db.refresh(row)

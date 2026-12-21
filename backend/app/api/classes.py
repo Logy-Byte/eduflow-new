@@ -19,6 +19,9 @@ router = APIRouter(prefix="/classes", tags=["Classes, Batches & Rooms"])
 
 class SchoolClassUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=80)
+    programme_id: Optional[int] = None
+    semester_number: Optional[int] = None
+    wing: Optional[str] = None
     section: Optional[str] = Field(None, min_length=1, max_length=20)
     campus_id: Optional[int] = None
     shift_id: Optional[int] = None
@@ -72,6 +75,9 @@ def _class_out(c: SchoolClass) -> dict:
         "room_id": c.room_id,
         "class_teacher_id": c.class_teacher_id,
         "capacity": c.capacity,
+        "programme_id": c.programme_id,
+        "semester_number": c.semester_number,
+        "wing": c.wing or "school",
     }
 
 
@@ -106,6 +112,9 @@ async def list_classes(
             "room_id": c.room_id,
             "class_teacher_id": c.class_teacher_id,
             "capacity": c.capacity,
+        "programme_id": c.programme_id,
+        "semester_number": c.semester_number,
+        "wing": c.wing or "school",
         }
         for c in classes
     ]
@@ -128,6 +137,9 @@ async def create_class(
         room_id=data.room_id,
         class_teacher_id=data.class_teacher_id,
         capacity=data.capacity,
+        programme_id=data.programme_id,
+        semester_number=data.semester_number,
+        wing=data.wing or "school",
     )
     db.add(c)
     await db.commit()
@@ -150,6 +162,9 @@ async def create_class(
         "room_id": c.room_id,
         "class_teacher_id": c.class_teacher_id,
         "capacity": c.capacity,
+        "programme_id": c.programme_id,
+        "semester_number": c.semester_number,
+        "wing": c.wing or "school",
     }
 
 
@@ -538,6 +553,9 @@ async def class_overview(
             "name": c.name,
             "section": c.section,
             "capacity": c.capacity,
+        "programme_id": c.programme_id,
+        "semester_number": c.semester_number,
+        "wing": c.wing or "school",
             "shift_id": c.shift_id,
             "shift_name": c.shift.name if c.shift else None,
             "campus_name": c.campus.name if c.campus else None,

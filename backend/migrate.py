@@ -14,6 +14,27 @@ async def init_db_schema():
         await conn.run_sync(Base.metadata.create_all)
         # Ensure new DNS columns exist on existing databases
         await conn.exec_driver_sql(
+            "ALTER TABLE campuses ADD COLUMN IF NOT EXISTS wing VARCHAR(20) DEFAULT 'school'"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE school_classes ADD COLUMN IF NOT EXISTS programme_id INTEGER"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE school_classes ADD COLUMN IF NOT EXISTS semester_number INTEGER"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE school_classes ADD COLUMN IF NOT EXISTS wing VARCHAR(20) DEFAULT 'school'"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE institution_settings ADD COLUMN IF NOT EXISTS school_wing_enabled BOOLEAN DEFAULT TRUE"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE institution_settings ADD COLUMN IF NOT EXISTS college_wing_enabled BOOLEAN DEFAULT FALSE"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE institution_settings ADD COLUMN IF NOT EXISTS term_model VARCHAR(20) DEFAULT 'year'"
+        )
+        await conn.exec_driver_sql(
             "ALTER TABLE fee_invoices ADD COLUMN IF NOT EXISTS tax_rate DOUBLE PRECISION DEFAULT 0"
         )
         await conn.exec_driver_sql(
