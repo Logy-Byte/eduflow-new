@@ -362,7 +362,8 @@ async def assign_student(
         onboard = (
             await db.execute(
                 select(func.count(TransportAssignment.id)).where(
-                    TransportAssignment.vehicle_id == data.vehicle_id
+                    TransportAssignment.vehicle_id == data.vehicle_id,
+                    TransportAssignment.student_id != data.student_id,
                 )
             )
         ).scalar_one()
