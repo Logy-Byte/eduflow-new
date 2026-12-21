@@ -182,7 +182,9 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
       case 17:
         return const PromotionsScreen();
       case 18:
-        return const HolidaysEventsScreen();
+        return const HolidaysEventsScreen(mode: 'holidays');
+      case 19:
+        return const HolidaysEventsScreen(mode: 'events');
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }
