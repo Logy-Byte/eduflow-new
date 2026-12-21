@@ -789,7 +789,9 @@ async def archive_student(
     active student. Restore by setting status back to active."""
     profile = (
         await db.execute(
-            select(StudentProfile).where(
+            select(StudentProfile)
+            .options(selectinload(StudentProfile.user))
+            .where(
                 StudentProfile.id == profile_id,
                 StudentProfile.organization_id == user.organization_id,
             )
