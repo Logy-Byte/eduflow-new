@@ -56,6 +56,11 @@ async def _login(ac, email, password):
                          headers={"X-Tenant-Slug": SLUG})
 
 
+def _reset_calls(sent):
+    """Registering the school sends its own mail; only count the reset ones."""
+    return [c for c in sent if c["template_key"] == "password_reset"]
+
+
 def _token_from(call):
     link = call["context"]["reset_url"]
     assert "/reset-password?token=" in link
@@ -70,12 +75,13 @@ async def test_known_address_gets_a_link_and_the_link_changes_the_password(sent)
                           headers={"X-Tenant-Slug": SLUG})
         assert r.status_code == 200, r.text
         assert r.json()["status"] == "sent"
-        assert len(sent) == 1 and sent[0]["template_key"] == "password_reset"
-        assert sent[0]["to"] == ADMIN
-        assert sent[0]["context"]["school_name"] == "Reset Flow School"
-        assert sent[0]["context"]["valid_minutes"] == 30
+        calls = _reset_calls(sent)
+        assert len(calls) == 1
+        assert calls[0]["to"] == ADMIN
+        assert calls[0]["context"]["school_name"] == "Reset Flow School"
+        assert calls[0]["context"]["valid_minutes"] == 30
 
-        token = _token_from(sent[0])
+        token = _token_from(calls[0])
         done = await ac.post("/api/auth/reset-password", json={"token": token, "new_password": NEWPASS})
         assert done.status_code == 200, done.text
 
@@ -88,7 +94,7 @@ async def test_the_same_link_cannot_be_used_twice(sent):
     async with _client() as ac:
         await _setup(ac)
         await ac.post("/api/auth/forgot-password", json={"email": ADMIN}, headers={"X-Tenant-Slug": SLUG})
-        token = _token_from(sent[0])
+        token = _token_from(_reset_calls(sent)[0])
         assert (await ac.post("/api/auth/reset-password", json={"token": token, "new_password": NEWPASS})).status_code == 200
         again = await ac.post("/api/auth/reset-password", json={"token": token, "new_password": "third-long-pass"})
         assert again.status_code == 400
@@ -103,7 +109,7 @@ async def test_unknown_address_answers_the_same_and_sends_nothing(sent):
                           headers={"X-Tenant-Slug": SLUG})
         assert r.status_code == 200
         assert r.json()["status"] == "sent"
-        assert sent == []
+        assert _reset_calls(sent) == []
 
 
 @pytest.mark.asyncio
