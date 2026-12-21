@@ -83,7 +83,8 @@ async def test_a_student_rides_one_route_and_a_full_bus_is_refused():
 
         # The same student moved to another stop replaces the old assignment.
         again = await ac.post("/api/transport/assignments", json={
-            "student_id": sid, "route_id": rid, "direction": "pickup"}, headers=h)
+            "student_id": sid, "route_id": rid, "stop_id": stop["id"],
+            "vehicle_id": bus["id"], "direction": "pickup"}, headers=h)
         assert again.status_code == 200
         assert again.json()["replaced"] == 1
         assert len((await ac.get(f"/api/transport/assignments?student_id={sid}", headers=h)).json()) == 1
