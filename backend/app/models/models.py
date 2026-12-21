@@ -528,6 +528,10 @@ class FeePayment(Base):
     transaction_reference = Column(String(120), nullable=True)
     receipt_number = Column(String(60), nullable=False)
     paid_at = Column(DateTime(timezone=True), default=utcnow)
+    # A voided payment stays on record: who undid it, when, and why.
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    void_reason = Column(String(300), nullable=True)
 
     invoice = relationship("FeeInvoice")
 

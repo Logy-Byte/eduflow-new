@@ -847,3 +847,73 @@ async def delete_invoice(
     await db.delete(invoice)
     await db.commit()
     return {"id": invoice_id, "deleted": True}
+
+class VoidPaymentIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/payments/{payment_id}/void")
+async def void_payment(
+    payment_id: int,
+    data: VoidPaymentIn,
+    user: User = Depends(require_permission("fees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo a payment recorded by mistake. The payment row stays, marked void with the
+    reason and who voided it; the invoice goes back to what is actually owed. A payment
+    with a refund against it cannot be voided, because the refund would point at nothing."""
+    payment = (
+        await db.execute(
+            select(FeePayment).where(
+                FeePayment.id == payment_id,
+                FeePayment.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    if getattr(payment, "voided_at", None) is not None:
+        raise HTTPException(status_code=409, detail="This payment has already been voided")
+
+    refunds = (
+        await db.execute(
+            select(func.count(FeeRefund.id)).where(FeeRefund.payment_id == payment.id)
+        )
+    ).scalar() or 0
+    if refunds:
+        raise HTTPException(
+            status_code=409,
+            detail="This payment has a refund against it. Reverse the refund first, then void the payment.",
+        )
+
+    invoice = await db.get(FeeInvoice, payment.invoice_id)
+    if not invoice or invoice.organization_id != user.organization_id:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    payment.voided_at = datetime.now(timezone.utc)
+    payment.voided_by = user.id
+    payment.void_reason = data.reason
+    invoice.paid_amount = max(_money(invoice.paid_amount - payment.amount), 0.0)
+    invoice.status = _invoice_status(invoice)
+
+    from app.api.deps import record_activity
+
+    await record_activity(
+        db, user.organization_id, user.id, "fees.payment_void",
+        entity_type="fee_payment", entity_id=payment.id,
+        details={
+            "reason": data.reason,
+            "amount": payment.amount,
+            "receipt_number": payment.receipt_number,
+            "invoice_id": invoice.id,
+        },
+    )
+    await db.commit()
+    return {
+        "id": payment.id,
+        "voided": True,
+        "void_reason": payment.void_reason,
+        "invoice_id": invoice.id,
+        "invoice_paid_amount": invoice.paid_amount,
+        "invoice_status": invoice.status,
+    }
