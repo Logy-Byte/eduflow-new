@@ -964,9 +964,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildOnboardingChecklist(Map<dynamic, dynamic> kpis, bool isDark) {
-    final hasClasses = HierarchyAdapter.asInt(kpis['total_classes']) > 0;
-    final hasTeachers = HierarchyAdapter.asInt(kpis['total_teachers']) > 0;
-    final hasStudents = HierarchyAdapter.asInt(kpis['total_students']) > 0;
+    final hasClasses = (HierarchyAdapter.asInt(kpis['total_classes']) ?? 0) > 0;
+    final hasTeachers = (HierarchyAdapter.asInt(kpis['total_teachers']) ?? 0) > 0;
+    final hasStudents = (HierarchyAdapter.asInt(kpis['total_students']) ?? 0) > 0;
     return EduFlowCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
