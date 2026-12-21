@@ -1649,3 +1649,14 @@ class SportsMatch(Base):
     squad = Column(JSON, default=list)           # student profile ids
     notes = Column(String(500), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class ChatRead(Base):
+    """A read receipt: this person opened this message at this time."""
+    __tablename__ = "chat_reads"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    message_id = Column(Integer, ForeignKey("chat_messages.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    read_at = Column(DateTime(timezone=True), default=utcnow)
