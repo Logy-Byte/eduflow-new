@@ -1554,3 +1554,17 @@ class FeeReminderLog(Base):
     note = Column(String(300), nullable=True)
     sent_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     sent_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class GradeScale(Base):
+    """A grade scale a school sets itself: bands of percentage, a letter and points each."""
+    __tablename__ = "grade_scales"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(80), nullable=False)
+    board = Column(String(60), nullable=True)
+    pass_percent = Column(Float, default=35)
+    bands = Column(JSON, default=list)     # [{min_percent, max_percent, grade, points}]
+    is_default = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
