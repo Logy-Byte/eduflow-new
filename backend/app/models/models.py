@@ -896,6 +896,11 @@ class InstitutionSettings(Base):
     marks_visibility = Column(String(20), default="after_publish", nullable=False)
     # One switch per major action for the notification matrix: {"fee_invoice_raised": true, ...}
     notification_toggles = Column(JSON, default=dict)
+    # Online fee payment. Off unless the school turns it on and adds its own keys.
+    payments_enabled = Column(Boolean, default=False, nullable=False)
+    razorpay_key_id = Column(String(120), nullable=True)
+    razorpay_key_secret = Column(String(255), nullable=True)
+    razorpay_webhook_secret = Column(String(255), nullable=True)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
@@ -921,3 +926,27 @@ class EventSchoolInvite(Base):
     invited_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     invited_at = Column(DateTime(timezone=True), default=utcnow)
     responded_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class PaymentOrder(Base):
+    """One attempt to pay one invoice online.
+
+    The invoice stays unpaid until the provider confirms the payment.
+    """
+    __tablename__ = "payment_orders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    invoice_id = Column(Integer, ForeignKey("fee_invoices.id"), nullable=False, index=True)
+    provider = Column(String(30), nullable=False, default="razorpay")
+    provider_order_id = Column(String(120), nullable=True, index=True)
+    provider_payment_id = Column(String(120), nullable=True)
+    amount = Column(Float, nullable=False)
+    currency = Column(String(10), nullable=False, default="INR")
+    # created | paid | failed | cancelled
+    status = Column(String(20), nullable=False, default="created")
+    receipt = Column(String(60), nullable=True)
+    failure_reason = Column(Text, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
