@@ -457,7 +457,7 @@ class _SidebarView extends StatelessWidget {
             onToggleCollapse: onToggleCollapse,
             auth: auth,
             isDark: isDark,
-            onOpenSettings: widget.onDestinationSelected,
+            onOpenSettings: onDestinationSelected,
           ),
 
           // 2. Campus Switcher
