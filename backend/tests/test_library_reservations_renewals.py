@@ -86,5 +86,6 @@ async def test_a_loan_renews_twice_and_then_refuses():
         out2 = await ac.post("/api/library/issue", json={
             "book_id": book_id, "user_id": me["id"], "due_date": "2030-01-31"}, headers=h)
         assert out2.status_code == 200, out2.text
-        assert (await ac.post(f"/api/library/issues/{out2.json()["issue_id"]}/renew", headers=h)).status_code == 200
+        second_id = out2.json()["issue_id"]
+        assert (await ac.post(f"/api/library/issues/{second_id}/renew", headers=h)).status_code == 200
         assert (await ac.post("/api/library/issues/999999/renew", headers=h)).status_code == 404
