@@ -48,6 +48,48 @@ class _FeesScreenState extends State<FeesScreen> {
   void initState() {
     super.initState();
     _loadFees();
+    _checkOnlinePayment();
+  }
+
+  bool _onlinePaymentReady = false;
+  bool _payingOnline = false;
+
+  Future<void> _checkOnlinePayment() async {
+    try {
+      final status = await ApiService().get('/payments/status');
+      final ready = status['enabled'] == true && status['keys_configured'] == true;
+      if (mounted && ready != _onlinePaymentReady) {
+        setState(() => _onlinePaymentReady = ready);
+      }
+    } catch (_) {
+      if (mounted && _onlinePaymentReady) setState(() => _onlinePaymentReady = false);
+    }
+  }
+
+  Future<void> _payOnline(Map<String, dynamic> inv) async {
+    setState(() => _payingOnline = true);
+    try {
+      final order = await ApiService().post('/payments/orders', {'invoice_id': inv['id']});
+      if (!mounted) return;
+      final orderId = order['order_id'] ?? order['id'] ?? '';
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Razorpay order created'),
+          content: Text(
+            'Order $orderId for invoice ${inv['invoice_number'] ?? inv['id']}. '
+            'Complete the card payment in the Razorpay checkout; the payment is recorded here once Razorpay confirms it.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _payingOnline = false);
+    }
   }
 
   Future<void> _loadFees() async {
@@ -126,6 +168,57 @@ class _FeesScreenState extends State<FeesScreen> {
                       ],
                     ),
                   ),
+                  FutureBuilder<Map<String, dynamic>>(
+                    future: ApiService().get('/payments/status').catchError((_) => <String, dynamic>{}),
+                    builder: (context, snap) {
+                      final st = snap.data;
+                      if (st == null || st.isEmpty) return const SizedBox.shrink();
+                      final onlineOn = st['enabled'] == true;
+                      final keysReady = st['keys_configured'] == true;
+                      final message = !onlineOn
+                          ? 'Online payment is off for this school. Payments are recorded here as usual.'
+                          : (!keysReady
+                              ? 'Online payment is switched on, but no Razorpay keys are saved yet, so card payment would fail at checkout.'
+                              : 'Online payment is on. Card payments are handled by Razorpay.');
+                      return Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.5),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              onlineOn ? Icons.credit_card_rounded : Icons.money_off_rounded,
+                              size: 18,
+                              color: Theme.of(context).colorScheme.onSurface.withOpacity(0.7),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                message,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Theme.of(context).colorScheme.onSurface.withOpacity(0.75),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  if (_onlinePaymentReady)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: OutlinedButton.icon(
+                        onPressed: _payingOnline ? null : () => _payOnline(inv),
+                        icon: const Icon(Icons.credit_card_rounded, size: 18),
+                        label: Text(_payingOnline ? 'Opening checkout...' : 'Pay online'),
+                      ),
+                    ),
                   TextField(
                     controller: amountCtrl,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
