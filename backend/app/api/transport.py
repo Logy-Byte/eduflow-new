@@ -60,6 +60,20 @@ class AssignmentCreate(BaseModel):
     direction: str = "both"
 
 
+async def _vehicle(db: AsyncSession, org_id: int, vehicle_id: int) -> TransportVehicle:
+    row = (
+        await db.execute(
+            select(TransportVehicle).where(
+                TransportVehicle.id == vehicle_id,
+                TransportVehicle.organization_id == org_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Vehicle not found")
+    return row
+
+
 async def _route(db: AsyncSession, org_id: int, route_id: int) -> TransportRoute:
     row = (
         await db.execute(

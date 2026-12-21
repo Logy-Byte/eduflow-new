@@ -22,7 +22,8 @@ TEMPLATE_VARIABLES: Dict[str, tuple] = {
 # Value -> every template name that means it. The first name is the documented one.
 ALIASES: Dict[str, tuple] = {
     # Notice and task mail: the live notice template shows a title and a body.
-    "notice_title": ("notice_title", "title", "heading", "notice_heading", "task_title"),
+    "notice_title": ("notice_title", "title", "heading", "notice_heading", "task_title",
+                     "subject_title", "notice_subject", "subject"),
     "notice_body": ("notice_body", "body", "message", "content", "notice_message"),
     # Product or workspace name in subjects such as "Welcome to <product>".
     "product_name": ("platform_name", "product_name", "app_name", "workspace_name", "product"),
@@ -30,22 +31,23 @@ ALIASES: Dict[str, tuple] = {
     "first_name": ("first_name", "given_name"),
     "payment_method": ("payment_method", "method", "payment_mode", "paid_via"),
     "paid_on": ("paid_on", "payment_date", "paid_date", "date"),
-    "currency": ("currency", "currency_code"),
+    "currency": ("currency", "currency_code", "currency_symbol", "amount_currency"),
     "pay_url": ("pay_url", "payment_url", "pay_link", "payment_link", "receipt_url"),
-    "event_name": ("event_name", "event", "event_title"),
+    "event_name": ("event_name", "event", "event_title", "name", "title"),
     "event_details": ("event_details", "details", "description"),
     "venue": ("venue", "location", "place"),
     "class_name": ("class_name", "class", "grade"),
     "instructions": ("instructions", "exam_instructions", "notes"),
     "student_name": ("student_name", "student", "child_name"),
-    "recipient_name": ("name", "recipient_name", "parent_name", "guardian_name", "full_name"),
+    "recipient_name": ("name", "recipient_name", "parent_name", "guardian_name", "full_name",
+                       "first_name", "greeting_name", "user_name"),
     "fee_amount": ("fee_amount", "amount", "amount_due", "balance", "total_amount"),
     "invoice_number": ("invoice_number", "invoice_id", "invoice_no", "invoice"),
     "fee_head": ("fee_type", "fee_head", "fee_category", "head"),
     "due_date": ("due_date", "due_on", "payment_due_date"),
     "school_name": ("school_name", "institution_name", "organisation_name", "organization_name"),
-    "exam_name": ("exam_name", "exam", "examination_name"),
-    "start_date": ("start_date", "starts_on", "exam_start_date"),
+    "exam_name": ("exam_name", "exam", "examination_name", "title"),
+    "start_date": ("start_date", "starts_on", "exam_start_date", "event_date"),
     "username": ("username", "login_username", "user_name"),
     "login_url": ("login_url", "login_link", "portal_url", "payment_portal_url"),
     "reset_link": ("reset_link", "reset_url", "password_reset_link"),
@@ -119,6 +121,13 @@ def build_context(
             continue
         for name in names:
             context[name] = value
+    # A currency is shown as a code or a symbol depending on the template; fill both.
+    if context.get("currency"):
+        code = str(context["currency"]).upper()
+        symbol = {"INR": "\u20b9", "USD": "$", "EUR": "\u20ac", "GBP": "\u00a3"}.get(code, code)
+        context["currency_code"] = code
+        context["currency_symbol"] = symbol
+        context["amount_currency"] = code
     for key, value in (extra or {}).items():
         if value is not None and value != "":
             context[key] = value
