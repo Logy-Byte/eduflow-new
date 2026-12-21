@@ -239,6 +239,9 @@ class StudentEnroll(BaseModel):
 
 class StudentUpdate(BaseModel):
     full_name: Optional[str] = None
+    dob: Optional[date] = None
+    gender: Optional[str] = None
+    blood_group: Optional[str] = None
     class_id: Optional[int] = None
     shift_id: Optional[int] = None
     roll_number: Optional[str] = None

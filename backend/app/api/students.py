@@ -86,6 +86,7 @@ async def list_students(
     class_id: Optional[int] = None,
     shift_id: Optional[int] = None,
     search: Optional[str] = None,
+    include_archived: bool = False,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -108,6 +109,11 @@ async def list_students(
         query = query.where(StudentProfile.class_id == class_id)
     if shift_id:
         query = query.where(StudentProfile.shift_id == shift_id)
+    if not include_archived:
+        # An archived student is off the active list, but their records stay.
+        query = query.where(
+            (StudentProfile.status.is_(None)) | (StudentProfile.status != "archived")
+        )
 
     res = await db.execute(query.order_by(StudentProfile.roll_number, StudentProfile.id))
     profiles = res.scalars().all()
@@ -279,6 +285,14 @@ async def update_student(
 
     if data.full_name:
         profile.user.full_name = data.full_name
+    if data.dob is not None:
+        profile.dob = data.dob
+    if data.gender is not None:
+        if data.gender not in ("male", "female", "other"):
+            raise HTTPException(status_code=422, detail="gender must be male, female or other")
+        profile.gender = data.gender
+    if data.blood_group is not None:
+        profile.blood_group = data.blood_group
     if data.class_id is not None:
         profile.class_id = data.class_id
     if data.shift_id is not None:
@@ -763,3 +777,48 @@ async def bulk_import_students(
 
     await db.commit()
     return {"imported": imported, "skipped": skipped, "errors": errors[:20]}
+
+@router.delete("/{profile_id}")
+async def archive_student(
+    profile_id: int,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Archive a student rather than deleting them. Fees, attendance, marks and
+    documents all point at this record, so the row stays; it just stops being an
+    active student. Restore by setting status back to active."""
+    profile = (
+        await db.execute(
+            select(StudentProfile)
+            .options(selectinload(StudentProfile.user))
+            .where(
+                StudentProfile.id == profile_id,
+                StudentProfile.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Student record not found")
+    if profile.status == "archived":
+        return {"id": profile.id, "status": profile.status, "already_archived": True}
+
+    open_invoices = (
+        await db.execute(
+            select(func.count(FeeInvoice.id)).where(
+                FeeInvoice.student_id == profile.id,
+                FeeInvoice.organization_id == user.organization_id,
+                FeeInvoice.status != "paid",
+            )
+        )
+    ).scalar() or 0
+    profile.status = "archived"
+    # The sign-in closes too, so an archived student cannot keep using the app.
+    if profile.user:
+        profile.user.is_active = False
+    await db.commit()
+    return {
+        "id": profile.id,
+        "status": profile.status,
+        "open_invoices": open_invoices,
+        "note": "Archived. Records are kept; the student is off the active list.",
+    }
