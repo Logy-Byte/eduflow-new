@@ -34,6 +34,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   List<dynamic> _studentLeaves = [];
   String? _error;
   bool _requiresSignIn = false;
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _sheetKey = GlobalKey();
 
   bool get _canMark =>
       context.read<AuthProvider>().hasPermission('attendance.mark');
@@ -207,6 +209,23 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       _attendanceMap.values.where((v) => v == 'absent').length;
   int get _lateCount => _attendanceMap.values.where((v) => v == 'late').length;
 
+  void _scrollToSheet() {
+    final sheetContext = _sheetKey.currentContext;
+    if (sheetContext == null) return;
+    Scrollable.ensureVisible(
+      sheetContext,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeInOut,
+      alignment: 0.0,
+    );
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
   double? get _attendanceRate {
     final total = _attendanceMap.length;
     if (total == 0) return null;
@@ -223,6 +242,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       body: SingleChildScrollView(
+        controller: _scrollController,
         physics: const BouncingScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Column(
@@ -435,7 +455,12 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 ),
                 GestureDetector(
                   onTap: () {
-                    setState(() => _showMarkingSheet = !_showMarkingSheet);
+                    final opening = !_showMarkingSheet;
+                    setState(() => _showMarkingSheet = opening);
+                    if (opening) {
+                      WidgetsBinding.instance
+                          .addPostFrameCallback((_) => _scrollToSheet());
+                    }
                   },
                   child: Text(
                     _showMarkingSheet ? 'Close Sheet ✕' : 'View All  ›',
@@ -469,12 +494,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   name: name,
                   percent: null,
                   isSelected: isSelected,
-                  onTap: () {
+                  onTap: () async {
                     setState(() {
                       _selectedClassId = c['id'];
                       _showMarkingSheet = true;
                     });
-                    _loadAttendanceSheet();
+                    await _loadAttendanceSheet();
+                    if (!mounted) return;
+                    WidgetsBinding.instance
+                        .addPostFrameCallback((_) => _scrollToSheet());
                   },
                 );
               }),
@@ -483,6 +511,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             if (_showMarkingSheet && _students.isNotEmpty) ...[
               const SizedBox(height: 20),
               Row(
+                key: _sheetKey,
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
