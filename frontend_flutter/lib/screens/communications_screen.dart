@@ -162,13 +162,24 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
           if (_channel == 'call') 'consent': _consentCtrl.text.trim(),
         });
       }
-      final count = res is Map ? (res['total'] ?? 0) : 0;
+      final total = res is Map ? (res['total'] ?? 0) : 0;
+      final sent = res is Map ? (res['sent'] ?? total) : total;
+      final failed = res is Map ? (res['failed'] ?? 0) : 0;
+      final error = res is Map ? res['error'] : null;
       if (!mounted) return;
       setState(() => _sending = false);
-      EduFlowToast.showSuccess(
-        context,
-        'Dispatched $_channel ($_category) to $count recipient(s).',
-      );
+      if (failed is int && failed > 0) {
+        EduFlowToast.showError(
+          context,
+          '$failed of $total could not be sent'
+          '${error is String && error.isNotEmpty ? ': $error' : '.'}',
+        );
+      } else {
+        EduFlowToast.showSuccess(
+          context,
+          'Dispatched $_channel ($_category) to $sent recipient(s).',
+        );
+      }
       _recipientsCtrl.clear();
       _messageCtrl.clear();
       await _loadData();
