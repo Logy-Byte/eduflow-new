@@ -625,6 +625,63 @@ class ClubMembership(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
+class TransportRoute(Base):
+    """A school bus route: where it starts, where it ends, and the stops between."""
+    __tablename__ = "transport_routes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    name = Column(String(120), nullable=False)
+    code = Column(String(30), nullable=True)
+    start_point = Column(String(150), nullable=True)
+    end_point = Column(String(150), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class TransportStop(Base):
+    __tablename__ = "transport_stops"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    route_id = Column(Integer, ForeignKey("transport_routes.id"), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    sequence = Column(Integer, default=1)
+    pickup_time = Column(String(10), nullable=True)   # HH:MM
+    drop_time = Column(String(10), nullable=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+
+
+class TransportVehicle(Base):
+    __tablename__ = "transport_vehicles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    route_id = Column(Integer, ForeignKey("transport_routes.id"), nullable=True)
+    registration = Column(String(30), nullable=False)
+    capacity = Column(Integer, default=40)
+    driver_name = Column(String(120), nullable=True)
+    driver_phone = Column(String(40), nullable=True)
+    attendant_name = Column(String(120), nullable=True)
+    is_active = Column(Boolean, default=True)
+
+
+class TransportAssignment(Base):
+    """A student's place on a route: which stop, which bus, and in which direction."""
+    __tablename__ = "transport_assignments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    route_id = Column(Integer, ForeignKey("transport_routes.id"), nullable=False)
+    stop_id = Column(Integer, ForeignKey("transport_stops.id"), nullable=True)
+    vehicle_id = Column(Integer, ForeignKey("transport_vehicles.id"), nullable=True)
+    direction = Column(String(20), default="both")  # pickup, drop, both
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class Programme(Base):
     """A college programme (course of study) with its semesters. School wings never use this."""
     __tablename__ = "programmes"
