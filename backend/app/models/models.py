@@ -682,6 +682,78 @@ class TransportAssignment(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
+class HostelBlock(Base):
+    """A hostel block, with its warden and who it houses."""
+    __tablename__ = "hostel_blocks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    name = Column(String(120), nullable=False)
+    warden_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    gender = Column(String(20), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class HostelRoom(Base):
+    __tablename__ = "hostel_rooms"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    block_id = Column(Integer, ForeignKey("hostel_blocks.id"), nullable=False, index=True)
+    room_number = Column(String(20), nullable=False)
+    floor = Column(String(20), nullable=True)
+    capacity = Column(Integer, default=2)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class HostelBed(Base):
+    __tablename__ = "hostel_beds"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    room_id = Column(Integer, ForeignKey("hostel_rooms.id"), nullable=False, index=True)
+    bed_number = Column(String(20), nullable=False)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=True)
+    status = Column(String(20), default="free")
+
+
+class HostelOutPass(Base):
+    __tablename__ = "hostel_out_passes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    from_date = Column(Date, nullable=False)
+    to_date = Column(Date, nullable=False)
+    reason = Column(String(300), nullable=True)
+    status = Column(String(20), default="requested")
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class MessPlan(Base):
+    __tablename__ = "mess_plans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    monthly_amount = Column(Float, default=0.0)
+    meals = Column(String(200), nullable=True)
+    is_active = Column(Boolean, default=True)
+
+
+class MessSubscription(Base):
+    __tablename__ = "mess_subscriptions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    plan_id = Column(Integer, ForeignKey("mess_plans.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class Programme(Base):
     """A college programme (course of study) with its semesters. School wings never use this."""
     __tablename__ = "programmes"
