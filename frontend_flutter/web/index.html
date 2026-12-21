@@ -50,6 +50,25 @@
   </div>
   <script src="flutter.js" defer></script>
   <script>
+    // If the engine has not taken over within 15 seconds, say so and offer a
+    // reload instead of spinning forever.
+    function showBootFallback(message) {
+      var el = document.getElementById('loading');
+      if (!el) return;
+      var note = document.getElementById('boot-fallback');
+      if (!note) {
+        note = document.createElement('div');
+        note.id = 'boot-fallback';
+        note.style.cssText = 'margin-top:10px;font-size:13px;color:#6b7280;text-align:center;max-width:320px';
+        note.innerHTML = (message ? message + '<br>' : '') +
+          '<a href="#" onclick="location.reload();return false;" style="color:#4f46e5;font-weight:600">Reload the page</a>';
+        el.appendChild(note);
+      }
+    }
+    window.setTimeout(function() {
+      if (document.getElementById('loading')) showBootFallback('Still starting up.');
+    }, 15000);
+
     window.addEventListener('load', function(ev) {
       _flutter.loader.loadEntrypoint({
         serviceWorker: {
@@ -59,6 +78,8 @@
           engineInitializer.initializeEngine().then(function(appRunner) {
             document.getElementById('loading').remove();
             appRunner.runApp();
+          }).catch(function(err) {
+            showBootFallback('The app could not start. ' + (err && err.message ? err.message : ''));
           });
         }
       });

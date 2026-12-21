@@ -29,7 +29,13 @@ import 'screens/holidays_events_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final authProvider = AuthProvider();
-  await authProvider.init();
+  try {
+    // A slow or unreachable backend must never leave the app stuck on the
+    // browser's loading screen: boot anyway and let the screens report errors.
+    await authProvider.init().timeout(const Duration(seconds: 10));
+  } catch (_) {
+    // Ignored on purpose - the login screen is still usable.
+  }
 
   runApp(
     MultiProvider(
