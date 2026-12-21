@@ -42,7 +42,11 @@ async def directory(
     people = (await db.execute(query.order_by(User.full_name))).scalars().all()
 
     if staff:
-        allowed = [p for p in people if p.user_type in STAFF_TYPES or p.user_type == "parent"]
+        # Staff can write to other staff, to parents, and to the students they look after.
+        allowed = [
+            p for p in people
+            if p.user_type in STAFF_TYPES or p.user_type in ("parent", "student")
+        ]
     else:
         # A parent or student writes to the school's staff; a stranger in the same school
         # who is neither staff nor one of their own children is not in the directory.
