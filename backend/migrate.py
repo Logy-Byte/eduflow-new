@@ -71,6 +71,9 @@ async def init_db_schema():
             "ALTER TABLE institution_settings ADD COLUMN IF NOT EXISTS razorpay_webhook_secret VARCHAR(255)"
         )
         await conn.exec_driver_sql(
+            "ALTER TABLE institution_settings ADD COLUMN IF NOT EXISTS notification_policy JSONB"
+        )
+        await conn.exec_driver_sql(
             "ALTER TABLE timetable_slots ALTER COLUMN subject_id DROP NOT NULL"
         )
         await conn.exec_driver_sql(

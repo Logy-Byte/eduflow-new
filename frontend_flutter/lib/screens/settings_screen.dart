@@ -14,6 +14,7 @@ import '../widgets/domain_dns_card.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/plans_view.dart';
 import '../widgets/setup_forms.dart';
+import 'notification_policy_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -552,6 +553,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Widget _policyLinkCard(bool isDark) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.policy_outlined),
+        title: const Text('Notification policy',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+        subtitle: const Text(
+          'Who hears about each event - parent, teacher, admin - through which channels, at what severity.',
+          style: TextStyle(fontSize: 12),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const NotificationPolicyScreen()),
+        ),
+      ),
+    );
+  }
+
   Widget _documentChecklistCard(bool isDark) {
     return Card(
       child: Padding(
@@ -782,6 +801,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _documentChecklistCard(isDark),
                   const SizedBox(height: 16),
                   _paymentsCard(isDark),
+                  const SizedBox(height: 16),
+                  _policyLinkCard(isDark),
                   const SizedBox(height: 16),
                   // Tier 2 Organization Admins Console & All 3 Institution Models
                   Card(
