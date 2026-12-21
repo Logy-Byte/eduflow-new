@@ -78,6 +78,8 @@ from app.models.models import (
     SavedReport,
     ApiKey,
     Webhook,
+    InventoryItem,
+    InventoryIssue,
 )
 
 __all__ = [
@@ -127,4 +129,6 @@ __all__ = [
     "SavedReport",
     "ApiKey",
     "Webhook",
+    "InventoryItem",
+    "InventoryIssue",
 ]
