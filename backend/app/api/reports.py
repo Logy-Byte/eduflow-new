@@ -1,7 +1,7 @@
 """Institutional Reports & Analytics API (Attendance, Fees, Academics, Payroll)."""
 from datetime import date, timedelta
 from typing import Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -181,3 +181,193 @@ async def payroll_summary_report(
         "paid_count": sum(1 for r in rows if r.status == "paid"),
         "pending_count": sum(1 for r in rows if r.status != "paid"),
     }
+
+
+# --- Exports and the audit trail ----------------------------------------------
+
+def _csv_response(rows, headers, filename: str):
+    import csv
+    import io
+    from fastapi.responses import StreamingResponse
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(headers)
+    writer.writerows(rows)
+    buffer.seek(0)
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/export")
+async def export_report(
+    report: str,
+    user: User = Depends(require_permission("reports.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    """CSV for the four report areas, so a school can take the numbers into Excel.
+    Students, invoices, payments and attendance are the rows a school actually asks for."""
+    from app.api.deps import has_any_permission, own_student_ids
+    from app.models import StudentProfile
+
+    org = user.organization_id
+    today = date.today().isoformat()
+
+    if report == "students":
+        rows = (
+            await db.execute(
+                select(StudentProfile)
+                .options(selectinload(StudentProfile.user))
+                .where(StudentProfile.organization_id == org)
+            )
+        ).scalars().all()
+        if not has_any_permission(user, "students.manage", "reports.view"):
+            own = await own_student_ids(db, user)
+            rows = [r for r in rows if r.id in own]
+        data = [
+            [
+                r.admission_number or "",
+                r.user.full_name if r.user else "",
+                r.user.email if r.user else "",
+                r.roll_number or "",
+                r.class_id or "",
+                r.dob.isoformat() if r.dob else "",
+                r.gender or "",
+                r.blood_group or "",
+                r.parent_name or "",
+                r.parent_phone or "",
+                r.status or "",
+            ]
+            for r in rows
+        ]
+        return _csv_response(
+            data,
+            ["Admission no", "Name", "Email", "Roll", "Class id", "Date of birth",
+             "Gender", "Blood group", "Parent", "Parent phone", "Status"],
+            f"students-{today}.csv",
+        )
+
+    if report == "invoices":
+        rows = (
+            await db.execute(select(FeeInvoice).where(FeeInvoice.organization_id == org))
+        ).scalars().all()
+        data = [
+            [
+                r.invoice_number,
+                r.student_id,
+                r.title or "",
+                r.total_amount,
+                r.paid_amount,
+                round(float(r.total_amount or 0) - float(r.paid_amount or 0), 2),
+                r.due_date.isoformat() if r.due_date else "",
+                r.status,
+                getattr(r, "tax_amount", 0) or 0,
+            ]
+            for r in rows
+        ]
+        return _csv_response(
+            data,
+            ["Invoice", "Student id", "Title", "Total", "Paid", "Balance", "Due date", "Status", "Tax"],
+            f"invoices-{today}.csv",
+        )
+
+    if report == "payments":
+        rows = (
+            await db.execute(select(FeePayment).where(FeePayment.organization_id == org))
+        ).scalars().all()
+        data = [
+            [
+                r.receipt_number,
+                r.invoice_id,
+                r.amount,
+                r.payment_method or "",
+                r.transaction_reference or "",
+                r.paid_at.isoformat() if r.paid_at else "",
+            ]
+            for r in rows
+        ]
+        return _csv_response(
+            data,
+            ["Receipt", "Invoice id", "Amount", "Method", "Reference", "Paid at"],
+            f"payments-{today}.csv",
+        )
+
+    if report == "attendance":
+        rows = (
+            await db.execute(
+                select(StudentAttendance).where(StudentAttendance.organization_id == org)
+            )
+        ).scalars().all()
+        data = [
+            [
+                r.student_id,
+                r.class_id,
+                r.date.isoformat() if getattr(r, "date", None) else "",
+                getattr(r, "status", ""),
+            ]
+            for r in rows
+        ]
+        return _csv_response(
+            data, ["Student id", "Class id", "Date", "Status"], f"attendance-{today}.csv"
+        )
+
+    raise HTTPException(
+        status_code=422,
+        detail="report must be students, invoices, payments or attendance",
+    )
+
+
+@router.get("/audit-trail")
+async def audit_trail(
+    action: Optional[str] = None,
+    entity_type: Optional[str] = None,
+    user_id: Optional[int] = None,
+    start: Optional[date] = None,
+    end: Optional[date] = None,
+    limit: int = 200,
+    user: User = Depends(require_permission("reports.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Who did what, newest first. The activity log has been written all along; this is
+    the read side the settings screen needs."""
+    from app.models import ActivityLog
+
+    query = select(ActivityLog).where(ActivityLog.organization_id == user.organization_id)
+    if action:
+        query = query.where(ActivityLog.action.ilike(f"%{action}%"))
+    if entity_type:
+        query = query.where(ActivityLog.entity_type == entity_type)
+    if user_id:
+        query = query.where(ActivityLog.user_id == user_id)
+    if start:
+        query = query.where(ActivityLog.created_at >= start)
+    if end:
+        query = query.where(ActivityLog.created_at <= end)
+    rows = (
+        await db.execute(query.order_by(ActivityLog.created_at.desc()).limit(min(limit, 1000)))
+    ).scalars().all()
+    names = {
+        uid: name
+        for uid, name in (
+            await db.execute(
+                select(User.id, User.full_name).where(User.organization_id == user.organization_id)
+            )
+        ).all()
+    }
+    return [
+        {
+            "id": r.id,
+            "action": r.action,
+            "entity_type": r.entity_type,
+            "entity_id": r.entity_id,
+            "user_id": r.user_id,
+            "user_name": names.get(r.user_id),
+            "details": r.details or {},
+            "ip_address": r.ip_address,
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
