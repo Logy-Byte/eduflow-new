@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import List, Optional
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException
@@ -6,9 +6,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, has_any_permission, require_permission
 from app.core.db import get_db
-from app.models import BookIssue, LibraryBook, User
+from app.models import BookIssue, BookReservation, LibraryBook, User
 from app.schemas.schemas import BookIssueRequest, LibraryBookCreate, LibraryBookOut, ReturnBookRequest
 
 router = APIRouter(prefix="/library", tags=["Library Management"])
@@ -217,3 +217,166 @@ async def delete_book(
     await db.delete(book)
     await db.commit()
     return {"deleted": True, "id": book_id}
+
+
+# --- Reservations and renewals ---------------------------------------------------
+
+LOAN_DAYS = 14
+MAX_RENEWALS = 2
+
+
+class ReservationIn(BaseModel):
+    user_id: Optional[int] = None
+
+
+@router.post("/books/{book_id}/reserve")
+async def reserve_book(
+    book_id: int,
+    data: Optional[ReservationIn] = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Join the queue for a book. Staff can reserve for someone else; anyone else
+    reserves for themselves. A free copy makes the reservation ready straight away."""
+    book = await _get_own_book(db, user, book_id)
+    target_user = (data.user_id if data and data.user_id else user.id)
+    if target_user != user.id and not has_any_permission(user, "library.manage"):
+        raise HTTPException(status_code=403, detail="You can only reserve a book for yourself")
+    existing = (
+        await db.execute(
+            select(BookReservation).where(
+                BookReservation.book_id == book.id,
+                BookReservation.user_id == target_user,
+                BookReservation.status.in_(("waiting", "ready")),
+            )
+        )
+    ).scalar_one_or_none()
+    if existing:
+        return {"id": existing.id, "status": existing.status, "already": True}
+
+    out = await _copies_out(db, book.id)
+    waiting = (
+        await db.execute(
+            select(func.count(BookReservation.id)).where(
+                BookReservation.book_id == book.id, BookReservation.status == "waiting"
+            )
+        )
+    ).scalar_one()
+    ready = out < (book.total_copies or 0) and waiting == 0
+    row = BookReservation(
+        organization_id=user.organization_id,
+        book_id=book.id,
+        user_id=target_user,
+        status="ready" if ready else "waiting",
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"id": row.id, "status": row.status, "position": 0 if ready else waiting + 1, "already": False}
+
+
+@router.get("/reservations")
+async def list_reservations(
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    query = select(BookReservation).where(
+        BookReservation.organization_id == user.organization_id,
+        BookReservation.status.in_(("waiting", "ready")),
+    )
+    if not has_any_permission(user, "library.manage", "library.view"):
+        query = query.where(BookReservation.user_id == user.id)
+    rows = (await db.execute(query.order_by(BookReservation.created_at))).scalars().all()
+    titles = {
+        bid: title
+        for bid, title in (
+            await db.execute(
+                select(LibraryBook.id, LibraryBook.title).where(
+                    LibraryBook.organization_id == user.organization_id
+                )
+            )
+        ).all()
+    }
+    return [
+        {
+            "id": r.id,
+            "book_id": r.book_id,
+            "book_title": titles.get(r.book_id),
+            "user_id": r.user_id,
+            "status": r.status,
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
+
+
+@router.delete("/reservations/{reservation_id}")
+async def cancel_reservation(
+    reservation_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(
+            select(BookReservation).where(
+                BookReservation.id == reservation_id,
+                BookReservation.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Reservation not found")
+    if row.user_id != user.id and not has_any_permission(user, "library.manage"):
+        raise HTTPException(status_code=404, detail="Reservation not found")
+    row.status = "cancelled"
+    await db.commit()
+    return {"id": row.id, "status": row.status}
+
+
+@router.post("/issues/{issue_id}/renew")
+async def renew_issue(
+    issue_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Extend one loan by the loan period. Refused when the book is already returned,
+    when the renewals are used up, or when someone is waiting for that book."""
+    row = (
+        await db.execute(
+            select(BookIssue).where(
+                BookIssue.id == issue_id, BookIssue.organization_id == user.organization_id
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Issue record not found")
+    if row.user_id != user.id and not has_any_permission(user, "library.manage"):
+        raise HTTPException(status_code=404, detail="Issue record not found")
+    if row.return_date is not None or row.status == "returned":
+        raise HTTPException(status_code=409, detail="This copy has already been returned")
+    if (row.renewals or 0) >= MAX_RENEWALS:
+        raise HTTPException(
+            status_code=409, detail=f"This loan has already been renewed {MAX_RENEWALS} times"
+        )
+    waiting = (
+        await db.execute(
+            select(func.count(BookReservation.id)).where(
+                BookReservation.book_id == row.book_id,
+                BookReservation.status == "waiting",
+            )
+        )
+    ).scalar_one()
+    if waiting:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{waiting} reader(s) are waiting for this book, so it cannot be renewed",
+        )
+    base = row.due_date or date.today()
+    row.due_date = base + timedelta(days=LOAN_DAYS)
+    row.renewals = (row.renewals or 0) + 1
+    await db.commit()
+    return {
+        "id": row.id,
+        "due_date": row.due_date,
+        "renewals": row.renewals,
+        "renewals_left": MAX_RENEWALS - row.renewals,
+    }
