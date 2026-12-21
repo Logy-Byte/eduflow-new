@@ -86,7 +86,7 @@ class _InterSchoolEventsScreenState extends State<InterSchoolEventsScreen> {
       EduFlowToast.show(context, 'Create an event first');
       return;
     }
-    Map<String, dynamic> event = (_events.first as Map).cast<String, dynamic>();
+    Map<String, dynamic>? event;
     final schoolCtl = TextEditingController();
     final outsideCtl = TextEditingController();
     final ok = await showDialog<bool>(
@@ -100,6 +100,7 @@ class _InterSchoolEventsScreenState extends State<InterSchoolEventsScreen> {
               children: [
                 DropdownButtonFormField<Map<String, dynamic>>(
                   value: event,
+                  hint: const Text('Choose an event'),
                   decoration: const InputDecoration(labelText: 'Event'),
                   items: [
                     for (final e in _events)
@@ -131,18 +132,28 @@ class _InterSchoolEventsScreenState extends State<InterSchoolEventsScreen> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Invite')),
+            FilledButton(
+              onPressed: () {
+                if (event == null) {
+                  EduFlowToast.show(c, 'Pick an event first');
+                  return;
+                }
+                Navigator.pop(c, true);
+              },
+              child: const Text('Invite'),
+            ),
           ],
         ),
       ),
     );
-    if (ok != true) return;
+    if (ok != true || event == null) return;
+    final chosenEvent = event!;
     final body = <String, dynamic>{};
     if (schoolCtl.text.trim().isNotEmpty) body['partner_slug'] = schoolCtl.text.trim();
     if (outsideCtl.text.trim().isNotEmpty) body['partner_name'] = outsideCtl.text.trim();
     if (body.isEmpty) return;
     try {
-      await ApiService().post('/events/${event['id']}/invite', body);
+      await ApiService().post('/events/${chosenEvent['id']}/invite', body);
       if (!mounted) return;
       EduFlowToast.showSuccess(context, 'School added to the event');
     } catch (e) {
