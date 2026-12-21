@@ -1686,3 +1686,17 @@ class RotationCycle(Base):
     starts_on = Column(Date, nullable=False)
     is_default = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class DeviceToken(Base):
+    """A phone that wants this person's push notifications."""
+    __tablename__ = "device_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    token = Column(String(4096), nullable=False, unique=True)
+    platform = Column(String(20), default="android")   # android, ios, web
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    last_seen_at = Column(DateTime(timezone=True), default=utcnow)
