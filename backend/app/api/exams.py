@@ -334,17 +334,20 @@ async def batch_enter_grades(
         rec = existing.scalar_one_or_none()
         letter = (entry.grade_letter or "").strip()
         if not letter:
-            pct = (entry.marks_obtained / max_marks * 100) if entry.marks_obtained is not None else None
+            pct = (round(float(entry.marks_obtained), 2) / max_marks * 100) if entry.marks_obtained is not None else None
             letter = _grade_from_pct(pct) if pct is not None else ""
+        # Store the rounded mark, not the float the browser sent: 586.69999999999999
+        # came from storing the raw value.
+        rounded = round(float(entry.marks_obtained), 2) if entry.marks_obtained is not None else None
         if rec:
-            rec.marks_obtained = entry.marks_obtained
+            rec.marks_obtained = rounded
             rec.grade_letter = letter or None
             rec.remarks = entry.remarks
         else:
             rec = StudentGrade(
                 exam_schedule_id=data.exam_schedule_id,
                 student_id=entry.student_id,
-                marks_obtained=entry.marks_obtained,
+                marks_obtained=rounded,
                 grade_letter=letter or None,
                 remarks=entry.remarks,
             )
@@ -448,14 +451,30 @@ async def get_exam_results(
 
     rows = list(by_student.values())
     for r in rows:
+        r["total_obtained"] = round(r["total_obtained"], 2)
+        r["total_max"] = round(r["total_max"], 2)
         pct = round((r["total_obtained"] / r["total_max"] * 100.0), 2) if r["total_max"] > 0 else 0.0
         r["percentage"] = pct
         r["overall_grade"] = _grade_from_pct(pct)
         r["result"] = "PASS" if (r["passed_all"] and r["subjects"]) else "FAIL"
 
-    rows.sort(key=lambda x: (-x["percentage"], -x["total_obtained"]))
-    for idx, r in enumerate(rows, start=1):
-        r["rank"] = idx
+    # Rank inside one scope only: the same class sitting the same paper total. Two
+    # students with different totals are not comparable, so they never share a rank
+    # list - that is how 784.5/800 used to sit below 588.8/600.
+    scopes = {}
+    for r in rows:
+        scopes.setdefault((r["class_id"], r["total_max"]), []).append(r)
+    for (scope_class, scope_total), group in scopes.items():
+        group.sort(key=lambda x: (-x["percentage"], -x["total_obtained"]))
+        for idx, r in enumerate(group, start=1):
+            r["rank"] = idx
+            r["rank_scope"] = {
+                "class_id": scope_class,
+                "total_marks": scope_total,
+                "students_ranked": len(group),
+            }
+
+    rows.sort(key=lambda x: (x["class_id"] or 0, -x["percentage"], -x["total_obtained"]))
 
     if not can_view_all:
         own = await own_student_ids(db, user)

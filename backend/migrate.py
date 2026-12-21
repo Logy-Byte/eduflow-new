@@ -14,6 +14,24 @@ async def init_db_schema():
         await conn.run_sync(Base.metadata.create_all)
         # Ensure new DNS columns exist on existing databases
         await conn.exec_driver_sql(
+            "ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS voided_by INTEGER"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS void_reason VARCHAR(300)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS student_id INTEGER"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(60)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE fee_payments ALTER COLUMN invoice_id DROP NOT NULL"
+        )
+        await conn.exec_driver_sql(
             "ALTER TABLE book_issues ADD COLUMN IF NOT EXISTS renewals INTEGER DEFAULT 0"
         )
         await conn.exec_driver_sql(

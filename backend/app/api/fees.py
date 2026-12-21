@@ -211,6 +211,8 @@ async def record_payment(
     payment = FeePayment(
         organization_id=user.organization_id,
         invoice_id=invoice.id,
+        student_id=invoice.student_id,
+        invoice_number=invoice.invoice_number,
         amount=data.amount,
         payment_method=data.payment_method,
         transaction_reference=data.transaction_reference or receipt_no,
@@ -414,8 +416,12 @@ async def fee_receipt(
     row = (
         await db.execute(
             select(FeePayment, FeeInvoice, StudentProfile, User)
-            .join(FeeInvoice, FeePayment.invoice_id == FeeInvoice.id)
-            .outerjoin(StudentProfile, FeeInvoice.student_id == StudentProfile.id)
+            # Outer, so a voided payment kept after its invoice was deleted still prints.
+            .outerjoin(FeeInvoice, FeePayment.invoice_id == FeeInvoice.id)
+            .outerjoin(
+                StudentProfile,
+                func.coalesce(FeeInvoice.student_id, FeePayment.student_id) == StudentProfile.id,
+            )
             .outerjoin(User, StudentProfile.user_id == User.id)
             .where(FeePayment.id == payment_id, FeePayment.organization_id == user.organization_id)
         )
@@ -424,9 +430,10 @@ async def fee_receipt(
         raise HTTPException(status_code=404, detail="Receipt not found")
     payment, invoice, student, student_user = row
 
-    if not has_any_permission(user, "fees.manage", "fees.collect", "reports.view"):
-        own = await own_student_ids(db, user)
-        if invoice.student_id not in own:
+    staff = has_any_permission(user, "fees.manage", "fees.collect", "reports.view")
+    if not staff:
+        own = await own_student_ids(db, user) if invoice is not None else set()
+        if invoice is None or invoice.student_id not in own:
             raise HTTPException(status_code=404, detail="Receipt not found")
 
     org = await db.get(Organization, user.organization_id)
@@ -443,7 +450,25 @@ async def fee_receipt(
             .replace('"', "&quot;")
         )
 
-    balance = max(invoice.total_amount - invoice.paid_amount, 0)
+    balance = max(invoice.total_amount - invoice.paid_amount, 0) if invoice is not None else 0.0
+    invoice_label = (
+        f"{invoice.invoice_number} - {invoice.title}"
+        if invoice is not None
+        else "Invoice deleted (voided payment kept on record)"
+    )
+    if payment.voided_at:
+        voided_on = payment.voided_at.strftime("%d %b %Y, %I:%M %p")
+        invoice_label += f" - VOIDED {voided_on}"
+        if payment.void_reason:
+            invoice_label += f": {payment.void_reason}"
+    if invoice is not None:
+        footer = (
+            f"Invoice total Rs {invoice.total_amount:,.2f} - paid to date "
+            f"Rs {invoice.paid_amount:,.2f} - balance Rs {balance:,.2f}"
+        )
+    else:
+        footer = "The invoice this payment was recorded against has been deleted. This receipt is the record of the payment."
+
     html = f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>Receipt {esc(payment.receipt_number)}</title>
 <style>
@@ -462,13 +487,13 @@ async def fee_receipt(
  <table>
   <tr><td>Receipt number</td><td>{esc(payment.receipt_number)}</td></tr>
   <tr><td>Student</td><td>{esc(student_name)}{esc(roll_bit)}</td></tr>
-  <tr><td>Invoice</td><td>{esc(invoice.invoice_number)} - {esc(invoice.title)}</td></tr>
+  <tr><td>Invoice</td><td>{esc(invoice_label)}</td></tr>
   <tr><td>Paid on</td><td>{esc(paid_on)}</td></tr>
   <tr><td>Method</td><td>{esc((payment.payment_method or "").upper())}</td></tr>
   <tr><td>Reference</td><td>{esc(payment.transaction_reference)}</td></tr>
   <tr class="total"><td>Amount paid</td><td>Rs {payment.amount:,.2f}</td></tr>
  </table>
- <div class="foot">Invoice total Rs {invoice.total_amount:,.2f} - paid to date Rs {invoice.paid_amount:,.2f} - balance Rs {balance:,.2f}</div>
+ <div class="foot">{esc(footer)}</div>
 </div>
 </body></html>"""
     return HTMLResponse(content=html)
@@ -823,16 +848,30 @@ async def delete_invoice(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
-    payments = (
+    # A voided payment is not a live payment: the row stays as the record, but it no
+    # longer holds the invoice. A live payment still blocks the delete.
+    live_payments = (
         await db.execute(
-            select(func.count(FeePayment.id)).where(FeePayment.invoice_id == invoice.id)
+            select(func.count(FeePayment.id)).where(
+                FeePayment.invoice_id == invoice.id, FeePayment.voided_at.is_(None)
+            )
         )
     ).scalar() or 0
-    if payments:
+    if live_payments:
         raise HTTPException(
             status_code=409,
-            detail=f"This invoice has {payments} payment(s) recorded against it. Refund them first, then delete it.",
+            detail=(
+                f"This invoice has {live_payments} live payment(s) recorded against it. "
+                "Void or refund them first, then delete it."
+            ),
         )
+    voided_payments = (
+        await db.execute(
+            select(FeePayment).where(
+                FeePayment.invoice_id == invoice.id, FeePayment.voided_at.isnot(None)
+            )
+        )
+    ).scalars().all()
     refunds = (
         await db.execute(
             select(func.count(FeeRefund.id)).where(FeeRefund.invoice_id == invoice.id)
@@ -844,6 +883,103 @@ async def delete_invoice(
         )
     await db.execute(delete(FeeInstallment).where(FeeInstallment.invoice_id == invoice.id))
     await db.execute(delete(FeeConcession).where(FeeConcession.invoice_id == invoice.id))
+    # Keep the payment rows and their identity, then let the invoice go.
+    for p in voided_payments:
+        p.invoice_id = None
+        p.student_id = p.student_id or invoice.student_id
+        p.invoice_number = p.invoice_number or invoice.invoice_number
+    await db.flush()
     await db.delete(invoice)
+
+    from app.api.deps import record_activity
+
+    await record_activity(
+        db, user.organization_id, user.id, "fees.invoice_delete",
+        entity_type="fee_invoice", entity_id=invoice_id,
+        details={
+            "invoice_number": invoice.invoice_number,
+            "total_amount": invoice.total_amount,
+            "paid_amount": invoice.paid_amount,
+            "voided_payments": [
+                {"id": p.id, "receipt_number": p.receipt_number, "amount": p.amount,
+                 "void_reason": p.void_reason}
+                for p in voided_payments
+            ],
+        },
+    )
     await db.commit()
-    return {"id": invoice_id, "deleted": True}
+    return {
+        "id": invoice_id,
+        "deleted": True,
+        "voided_payments_kept": [p.id for p in voided_payments],
+    }
+
+class VoidPaymentIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/payments/{payment_id}/void")
+async def void_payment(
+    payment_id: int,
+    data: VoidPaymentIn,
+    user: User = Depends(require_permission("fees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo a payment recorded by mistake. The payment row stays, marked void with the
+    reason and who voided it; the invoice goes back to what is actually owed. A payment
+    with a refund against it cannot be voided, because the refund would point at nothing."""
+    payment = (
+        await db.execute(
+            select(FeePayment).where(
+                FeePayment.id == payment_id,
+                FeePayment.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    if getattr(payment, "voided_at", None) is not None:
+        raise HTTPException(status_code=409, detail="This payment has already been voided")
+
+    refunds = (
+        await db.execute(
+            select(func.count(FeeRefund.id)).where(FeeRefund.payment_id == payment.id)
+        )
+    ).scalar() or 0
+    if refunds:
+        raise HTTPException(
+            status_code=409,
+            detail="This payment has a refund against it. Reverse the refund first, then void the payment.",
+        )
+
+    invoice = await db.get(FeeInvoice, payment.invoice_id)
+    if not invoice or invoice.organization_id != user.organization_id:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    payment.voided_at = datetime.now(timezone.utc)
+    payment.voided_by = user.id
+    payment.void_reason = data.reason
+    invoice.paid_amount = max(_money(invoice.paid_amount - payment.amount), 0.0)
+    invoice.status = _invoice_status(invoice)
+
+    from app.api.deps import record_activity
+
+    await record_activity(
+        db, user.organization_id, user.id, "fees.payment_void",
+        entity_type="fee_payment", entity_id=payment.id,
+        details={
+            "reason": data.reason,
+            "amount": payment.amount,
+            "receipt_number": payment.receipt_number,
+            "invoice_id": invoice.id,
+        },
+    )
+    await db.commit()
+    return {
+        "id": payment.id,
+        "voided": True,
+        "void_reason": payment.void_reason,
+        "invoice_id": invoice.id,
+        "invoice_paid_amount": invoice.paid_amount,
+        "invoice_status": invoice.status,
+    }

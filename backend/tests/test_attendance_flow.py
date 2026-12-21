@@ -97,3 +97,29 @@ async def test_attendance_is_isolated_between_schools():
         assert (await ac.post("/api/attendance/batch", json={"class_id": bcid, "date": DAY, "attendances": [
             {"student_id": bsid, "status": "present"}]}, headers=b)).status_code == 200
         assert len((await ac.get(f"/api/attendance/class?class_id={bcid}&att_date={DAY}", headers=b)).json()) == 1
+
+
+@pytest.mark.asyncio
+async def test_class_attendance_accepts_date_and_refuses_two_different_dates():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8020") as ac:
+        h = await _school(ac, "attb")
+        cid, sid = await _class_with_student(ac, h, "attb")
+        marked = await ac.post("/api/attendance/batch", json={
+            "class_id": cid, "date": DAY,
+            "attendances": [{"student_id": sid, "status": "present"}]}, headers=h)
+        assert marked.status_code == 200, marked.text
+
+        # `date` is the name a caller reaches for; it must be honoured, not ignored.
+        by_alias = await ac.get(f"/api/attendance/class?class_id={cid}&date={DAY}", headers=h)
+        assert by_alias.status_code == 200, by_alias.text
+        assert [r["student_id"] for r in by_alias.json()] == [sid]
+
+        # A day with nothing marked stays empty rather than falling back to today.
+        other = await ac.get(f"/api/attendance/class?class_id={cid}&date=2029-05-05", headers=h)
+        assert other.status_code == 200
+        assert other.json() == []
+
+        # Two different dates in one request is refused instead of silently picking one.
+        both = await ac.get(
+            f"/api/attendance/class?class_id={cid}&att_date={DAY}&date=2029-05-05", headers=h)
+        assert both.status_code == 422
