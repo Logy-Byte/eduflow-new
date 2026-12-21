@@ -41,6 +41,11 @@ class SettingsUpdate(BaseModel):
     academic_year_structure: Optional[str] = None
     marks_visibility: Optional[str] = None
     notification_toggles: Optional[Dict[str, bool]] = None
+    # Online payment. The secret is write-only: it is never returned.
+    payments_enabled: Optional[bool] = None
+    razorpay_key_id: Optional[str] = None
+    razorpay_key_secret: Optional[str] = None
+    razorpay_webhook_secret: Optional[str] = None
 
 
 def _payload(row: Optional[InstitutionSettings]) -> dict:
@@ -53,8 +58,16 @@ def _payload(row: Optional[InstitutionSettings]) -> dict:
                 data[key] = value
         data["notification_toggles"] = dict(row.notification_toggles or {})
         data["updated_at"] = row.updated_at.isoformat() if row.updated_at else None
+        data["payments_enabled"] = bool(row.payments_enabled)
+        data["razorpay_key_id"] = row.razorpay_key_id or ""
+        data["razorpay_key_secret_set"] = bool((row.razorpay_key_secret or "").strip())
+        data["razorpay_webhook_secret_set"] = bool((row.razorpay_webhook_secret or "").strip())
     else:
         data["updated_at"] = None
+        data["payments_enabled"] = False
+        data["razorpay_key_id"] = ""
+        data["razorpay_key_secret_set"] = False
+        data["razorpay_webhook_secret_set"] = False
     data["allowed"] = {k: sorted(v) for k, v in ALLOWED.items()}
     return data
 
@@ -93,6 +106,8 @@ async def update_settings(
         db.add(row)
     for key, value in changes.items():
         if value is None:
+            continue
+        if key in ("razorpay_key_secret", "razorpay_webhook_secret") and not str(value).strip():
             continue
         setattr(row, key, value)
     row.updated_by = user.id

@@ -29,6 +29,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Map<String, dynamic>? _feeSummary;
   Map<String, dynamic>? _institutionSettings;
   Map<String, dynamic>? _notificationMatrix;
+  Map<String, dynamic>? _paymentStatus;
+  List<dynamic> _documentRequirements = [];
+  final TextEditingController _rzpKeyId = TextEditingController();
+  final TextEditingController _rzpKeySecret = TextEditingController();
   List<dynamic> _workload = [];
   String? _setupError;
   bool _isLoading = true;
@@ -70,6 +74,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final matrix = await ApiService()
           .get('/notification-matrix')
           .catchError((_) => null);
+      final payments = await ApiService()
+          .get('/payments/status')
+          .catchError((_) => null);
+      final docs = await ApiService()
+          .get('/admissions/requirements')
+          .catchError((_) => const []);
       if (!mounted) return;
       setState(() {
         _years = years is List ? years : [];
@@ -80,6 +90,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
             inst is Map ? Map<String, dynamic>.from(inst) : null;
         _notificationMatrix =
             matrix is Map ? Map<String, dynamic>.from(matrix) : null;
+        _paymentStatus =
+            payments is Map ? Map<String, dynamic>.from(payments) : null;
+        _documentRequirements = docs is List ? docs : [];
+        final settings = _institutionSettings;
+        if (settings != null && (settings['razorpay_key_id'] ?? '') != '') {
+          _rzpKeyId.text = settings['razorpay_key_id'].toString();
+        }
         _setupError = null;
       });
     } catch (e) {
@@ -378,6 +395,211 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _savePaymentSetting(Map<String, dynamic> body) async {
+    try {
+      final res = await ApiService().patch('/institution-settings', body);
+      if (!mounted) return;
+      setState(() {
+        if (res is Map) {
+          _institutionSettings = Map<String, dynamic>.from(res);
+        }
+      });
+      final status = await ApiService().get('/payments/status').catchError((_) => null);
+      if (!mounted) return;
+      setState(() {
+        if (status is Map) _paymentStatus = Map<String, dynamic>.from(status);
+      });
+      _toast('Saved');
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
+  Widget _paymentsCard(bool isDark) {
+    final status = _paymentStatus ?? const {};
+    final enabled = status['enabled'] == true;
+    final keysSet = status['keys_configured'] == true;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Online fee payment (Razorpay)',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 4),
+            const Text(
+              'Off until you turn it on. With it off, nothing is sent to Razorpay and the school records payments as it does today.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            ),
+            SwitchListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Accept online fee payment', style: TextStyle(fontSize: 13.5)),
+              value: enabled,
+              onChanged: (v) => _savePaymentSetting({'payments_enabled': v}),
+            ),
+            if (enabled && !keysSet)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'No Razorpay keys yet. Payments will fail at checkout until the key id and secret are saved here.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFFB91C1C)),
+                ),
+              ),
+            TextField(
+              controller: _rzpKeyId,
+              decoration: const InputDecoration(
+                labelText: 'Razorpay key id',
+                hintText: 'rzp_live_... or rzp_test_...',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _rzpKeySecret,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: 'Razorpay key secret',
+                hintText: keysSet ? 'Saved - type a new one to replace it' : 'Paste the secret',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                FilledButton(
+                  onPressed: () {
+                    final body = <String, dynamic>{};
+                    if (_rzpKeyId.text.trim().isNotEmpty) {
+                      body['razorpay_key_id'] = _rzpKeyId.text.trim();
+                    }
+                    if (_rzpKeySecret.text.trim().isNotEmpty) {
+                      body['razorpay_key_secret'] = _rzpKeySecret.text.trim();
+                      body['razorpay_webhook_secret'] = _rzpKeySecret.text.trim();
+                    }
+                    if (body.isEmpty) return;
+                    _rzpKeySecret.clear();
+                    _savePaymentSetting(body);
+                  },
+                  child: const Text('Save keys'),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  keysSet ? 'Keys saved' : 'No keys saved',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: keysSet ? const Color(0xFF047857) : const Color(0xFFB91C1C),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Webhook URL for Razorpay: /api/payments/webhook',
+              style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _addRequirement() async {
+    final nameCtl = TextEditingController();
+    final daysCtl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Add a required document'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtl,
+              decoration: const InputDecoration(labelText: 'Document name'),
+            ),
+            TextField(
+              controller: daysCtl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Days allowed after admission (optional)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Add')),
+        ],
+      ),
+    );
+    if (ok != true || nameCtl.text.trim().length < 2) return;
+    try {
+      await ApiService().post('/admissions/requirements', {
+        'name': nameCtl.text.trim(),
+        'due_days': int.tryParse(daysCtl.text.trim()),
+        'is_required': true,
+        'is_active': true,
+      });
+      await _loadSetup();
+      _toast('Checklist item added');
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
+  Widget _documentChecklistCard(bool isDark) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text('Admission documents',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                ),
+                TextButton.icon(
+                  onPressed: _addRequirement,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add'),
+                ),
+              ],
+            ),
+            const Text(
+              'Admission never waits for these. Every student gets a line per item and the list of who is still missing what is exportable.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            ),
+            const SizedBox(height: 8),
+            if (_documentRequirements.isEmpty)
+              const Text('No documents on the checklist yet.',
+                  style: TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)))
+            else
+              for (final r in _documentRequirements)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text((r['name'] ?? '').toString(),
+                      style: const TextStyle(fontSize: 13.5)),
+                  subtitle: Text(
+                    (r['due_days'] == null)
+                        ? 'No due date'
+                        : 'Due ${r['due_days']} days after admission',
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _notificationMatrixCard(bool isDark) {
     final m = _notificationMatrix;
     if (m == null) return const SizedBox.shrink();
@@ -556,6 +778,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _institutionSettingsCard(isDark),
                   const SizedBox(height: 16),
                   _notificationMatrixCard(isDark),
+                  const SizedBox(height: 16),
+                  _documentChecklistCard(isDark),
+                  const SizedBox(height: 16),
+                  _paymentsCard(isDark),
                   const SizedBox(height: 16),
                   // Tier 2 Organization Admins Console & All 3 Institution Models
                   Card(
