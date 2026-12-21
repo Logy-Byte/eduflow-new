@@ -52,7 +52,7 @@ async def test_reservation_is_ready_when_a_copy_is_free_and_waiting_when_not():
 
         # Taking the only copy out leaves the next reservation waiting.
         out = await ac.post("/api/library/issue", json={
-            "book_id": book_id, "user_id": 1, "days": 14}, headers=h)
+            "book_id": book_id, "user_id": 1, "due_date": "2030-01-31"}, headers=h)
         assert out.status_code in (200, 201, 422), out.text
         listed = await ac.get("/api/library/reservations", headers=h)
         assert listed.status_code == 200
@@ -69,7 +69,7 @@ async def test_a_loan_renews_twice_and_then_refuses():
         h, book_id = await _setup(ac)
         me = (await ac.get("/api/auth/me", headers=h)).json()
         out = await ac.post("/api/library/issue", json={
-            "book_id": book_id, "user_id": me["id"], "days": 14}, headers=h)
+            "book_id": book_id, "user_id": me["id"], "due_date": "2030-01-31"}, headers=h)
         assert out.status_code == 200, out.text
         issue_id = out.json()["id"]
 
@@ -84,7 +84,7 @@ async def test_a_loan_renews_twice_and_then_refuses():
 
         # A waiting reader blocks a renewal on a fresh loan.
         out2 = await ac.post("/api/library/issue", json={
-            "book_id": book_id, "user_id": me["id"], "days": 14}, headers=h)
+            "book_id": book_id, "user_id": me["id"], "due_date": "2030-01-31"}, headers=h)
         assert out2.status_code == 200, out2.text
         assert (await ac.post(f"/api/library/issues/{out2.json()['id']}/renew", headers=h)).status_code == 200
         assert (await ac.post("/api/library/issues/999999/renew", headers=h)).status_code == 404
