@@ -40,6 +40,8 @@ from app.models.models import (
     CommunicationLog,
     InstitutionSettings,
     PaymentOrder,
+    DocumentRequirement,
+    StudentDocument,
     EventSchoolInvite,
     CommunicationCampaign,
     CommunicationOptOut,

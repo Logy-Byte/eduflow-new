@@ -330,13 +330,18 @@ class StudentAttendance(Base):
     date = Column(Date, nullable=False, default=date.today)
     status = Column(String(20), default="present")  # present, absent, late, excused
     remarks = Column(String(255), nullable=True)
+    # Only set when the institution marks attendance per period.
+    period = Column(Integer, nullable=True)
     marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     student = relationship("StudentProfile")
 
     __table_args__ = (
-        UniqueConstraint("student_id", "date", name="uq_eduflow_student_attendance_date"),
+        # One row per student per day in daily mode, and per period in period mode.
+        UniqueConstraint(
+            "student_id", "date", "period", name="uq_eduflow_student_attendance_day_period"
+        ),
     )
 
 
@@ -905,6 +910,41 @@ class InstitutionSettings(Base):
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
 
+class DocumentRequirement(Base):
+    """One line of an institution's admission document checklist."""
+    __tablename__ = "document_requirements"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    description = Column(Text, nullable=True)
+    is_required = Column(Boolean, default=True)
+    # Days after admission by which the document is expected.
+    due_days = Column(Integer, nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class StudentDocument(Base):
+    """One student's copy of a checklist item: pending, received, verified or rejected."""
+    __tablename__ = "student_documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    requirement_id = Column(Integer, ForeignKey("document_requirements.id"), nullable=True)
+    name = Column(String(120), nullable=False)
+    # pending | received | verified | rejected
+    status = Column(String(20), nullable=False, default="pending")
+    file_name = Column(String(255), nullable=True)
+    file_url = Column(String(500), nullable=True)
+    due_date = Column(Date, nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+    uploaded_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    uploaded_at = Column(DateTime(timezone=True), nullable=True)
+    verified_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 class EventSchoolInvite(Base):
     """One school inviting another to an event, or recording an outside school.
 

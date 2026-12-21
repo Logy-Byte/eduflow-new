@@ -119,6 +119,7 @@ async def dispatch_absentee_notifications(
                     db=db,
                     org_id=rec.organization_id,
                     sent_by=triggered_by_user_id,
+                    action_key="attendance_absent",
                 )
                 already_sent.add((target_phone, ch, rec.organization_id))
                 dispatched_messages += 1
@@ -134,6 +135,7 @@ async def dispatch_absentee_notifications(
                     db=db,
                     org_id=rec.organization_id,
                     sent_by=triggered_by_user_id,
+                    action_key="attendance_absent",
                 )
                 already_sent.add((target_email, "email", rec.organization_id))
                 dispatched_messages += 1

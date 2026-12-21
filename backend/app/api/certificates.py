@@ -170,6 +170,7 @@ async def issue_certificate(
                 "login_url": f"/api/certificates/verify/{cert.verification_code}",
                 "platform_name": user.organization.name if user.organization else "EduFlow",
             },
+            action_key="document_issued",
         )
         if target_user.phone:
             background_tasks.add_task(

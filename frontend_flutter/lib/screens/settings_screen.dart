@@ -28,6 +28,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<dynamic> _shifts = [];
   Map<String, dynamic>? _feeSummary;
   Map<String, dynamic>? _institutionSettings;
+  Map<String, dynamic>? _notificationMatrix;
   List<dynamic> _workload = [];
   String? _setupError;
   bool _isLoading = true;
@@ -66,6 +67,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final inst = await ApiService()
           .get('/institution-settings')
           .catchError((_) => null);
+      final matrix = await ApiService()
+          .get('/notification-matrix')
+          .catchError((_) => null);
       if (!mounted) return;
       setState(() {
         _years = years is List ? years : [];
@@ -74,6 +78,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _workload = workload is List ? workload : [];
         _institutionSettings =
             inst is Map ? Map<String, dynamic>.from(inst) : null;
+        _notificationMatrix =
+            matrix is Map ? Map<String, dynamic>.from(matrix) : null;
         _setupError = null;
       });
     } catch (e) {
@@ -356,6 +362,82 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _toggleAction(String key, bool value) async {
+    try {
+      final res = await ApiService()
+          .patch('/notification-matrix', {'toggles': {key: value}});
+      if (!mounted) return;
+      setState(() {
+        if (res is Map) {
+          _notificationMatrix = Map<String, dynamic>.from(res);
+        }
+      });
+      _toast(value ? 'Mail turned on' : 'Mail turned off');
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
+  Widget _notificationMatrixCard(bool isDark) {
+    final m = _notificationMatrix;
+    if (m == null) return const SizedBox.shrink();
+    final actions = (m['actions'] as List?) ?? const [];
+    final missing = ((m['missing_templates'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toList();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Email notifications',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 4),
+            const Text(
+              'Every major action mails the people it concerns. Turn any of them off for this institution.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            ),
+            if (missing.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Template missing in Mailflow: ${missing.join(', ')}. '
+                  'Actions that need it will not send until it is mapped.',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFFB91C1C)),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            for (final a in actions)
+              SwitchListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text((a['label'] ?? a['key'] ?? '').toString(),
+                    style: const TextStyle(fontSize: 13.5)),
+                subtitle: Text(
+                  'Template: ${a['template']}${(a['template_configured'] == true) ? '' : ' (missing)'}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: (a['template_configured'] == true)
+                        ? const Color(0xFF64748B)
+                        : const Color(0xFFB91C1C),
+                  ),
+                ),
+                value: a['enabled'] == true,
+                onChanged: (v) => _toggleAction((a['key'] ?? '').toString(), v),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _institutionSettingsCard(bool isDark) {
     final s = _institutionSettings;
     if (s == null) return const SizedBox.shrink();
@@ -472,6 +554,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _institutionSettingsCard(isDark),
+                  const SizedBox(height: 16),
+                  _notificationMatrixCard(isDark),
                   const SizedBox(height: 16),
                   // Tier 2 Organization Admins Console & All 3 Institution Models
                   Card(
