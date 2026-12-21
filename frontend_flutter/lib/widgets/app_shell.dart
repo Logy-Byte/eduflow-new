@@ -772,6 +772,22 @@ class _SidebarHeader extends StatelessWidget {
               ],
             ),
           ),
+          if ((auth.user?.permissions.contains('settings.view') ?? false))
+            IconButton(
+              icon: const Icon(Icons.settings_rounded, size: 20),
+              tooltip: 'Institution settings',
+              onPressed: () => widget.onDestinationSelected(12),
+              style: IconButton.styleFrom(
+                backgroundColor: isDark
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : const Color(0xFFF1F5F9),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                padding: const EdgeInsets.all(6),
+                minimumSize: const Size(32, 32),
+              ),
+            ),
           if (isDrawer)
             IconButton(
               icon: const Icon(Icons.close_rounded, size: 20),
