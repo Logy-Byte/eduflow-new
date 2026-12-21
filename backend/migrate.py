@@ -89,6 +89,15 @@ async def init_db_schema():
                 "WHERE is_system = TRUE AND permissions IS NOT NULL "
                 "AND NOT (permissions::jsonb @> '[\"%s\"]'::jsonb)" % (_permission, _permission)
             )
+        # One-time backfill: link a parent login to a student by the parent_email the
+        # school recorded, so those parents keep seeing their children now that the
+        # email alone no longer grants access. Only where no link exists yet.
+        await conn.exec_driver_sql(
+            "UPDATE student_profiles sp SET parent_user_id = u.id FROM users u "
+            "WHERE sp.parent_user_id IS NULL AND u.user_type = 'parent' "
+            "AND u.organization_id = sp.organization_id "
+            "AND lower(sp.parent_email) = lower(u.email)"
+        )
     print("[EduFlow Migration] All database tables created/verified successfully.")
     await engine.dispose()
 

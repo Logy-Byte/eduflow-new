@@ -6,7 +6,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
+from app.api.deps import get_current_user, has_any_permission, is_own_records_only, own_student_ids, require_permission
 from app.core.attendance_stats import summarize
 from app.core.db import get_db
 from app.core.notifications.absentee_scheduler import dispatch_absentee_notifications, scheduler_config
@@ -65,7 +65,7 @@ async def get_class_attendance(
     records = res.scalars().all()
 
     # Staff who mark or manage attendance see the class. Everyone else sees only their own record(s).
-    if not has_any_permission(user, "attendance.mark", "attendance.manage"):
+    if is_own_records_only(user) or not has_any_permission(user, "attendance.mark", "attendance.manage"):
         own = await own_student_ids(db, user)
         records = [r for r in records if r.student_id in own]
 
@@ -174,7 +174,7 @@ async def student_attendance_history(
     db: AsyncSession = Depends(get_db),
 ):
     """Attendance timeline and summary percentage for a student (own records only for student/parent)."""
-    if not has_any_permission(user, "attendance.mark", "attendance.manage"):
+    if is_own_records_only(user) or not has_any_permission(user, "attendance.mark", "attendance.manage"):
         own = await own_student_ids(db, user)
         if student_id not in own:
             raise HTTPException(status_code=403, detail="You may only view your own attendance history")

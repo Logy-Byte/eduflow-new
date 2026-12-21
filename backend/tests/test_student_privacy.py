@@ -127,3 +127,44 @@ async def test_parent_sees_only_explicitly_linked_children_and_fails_closed():
         assert (await ac.get(f"/api/exams/{exam}/grades", headers=unlinked_h)).json() == []
         assert (await ac.get("/api/fees/invoices", headers=unlinked_h)).json() == []
         assert (await ac.get("/api/users", headers=unlinked_h)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_parent_and_student_roles_cannot_be_widened_by_permissions():
+    """A broad permission on the parent or student role must not open the directory.
+
+    The restriction is a role rule, so even a parent or student role that carries
+    students.view, attendance.manage, exams.grade and fees.manage sees only its own
+    linked records. Staff behaviour is unchanged.
+    """
+    wide = ["students.view", "students.manage", "attendance.mark", "attendance.manage",
+            "exams.grade", "exams.manage", "fees.manage", "fees.collect", "reports.view"]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8020") as ac:
+        a, cid, exam, p = await _build(ac)
+        async with AsyncSessionLocal() as db:
+            s1 = (await db.execute(select(StudentProfile).where(StudentProfile.id == p["s1"]))).scalar_one()
+            parent_role = (await db.execute(select(Role).where(Role.organization_id == s1.organization_id, Role.key == "parent"))).scalar_one()
+            student_role = (await db.execute(select(Role).where(Role.organization_id == s1.organization_id, Role.key == "student"))).scalar_one()
+            parent_role.permissions = list(dict.fromkeys(list(parent_role.permissions or []) + wide))
+            student_role.permissions = list(dict.fromkeys(list(student_role.permissions or []) + wide))
+            parent = User(organization_id=s1.organization_id, campus_id=s1.campus_id, role_id=parent_role.id,
+                          email="wideparent@priva.example.com", hashed_password=get_password_hash("parent-long-pass"),
+                          full_name="wide parent", user_type="parent", is_active=True)
+            db.add(parent)
+            await db.flush()
+            s1.parent_user_id = parent.id
+            await db.commit()
+
+        parent_h = await _login(ac, "priva", "wideparent@priva.example.com", "parent-long-pass")
+        student_h = await _login(ac, "priva", "s1@priva.example.com", "another-long-pass")
+
+        for h in (parent_h, student_h):
+            assert [x["id"] for x in (await ac.get("/api/students", headers=h)).json()] == [p["s1"]]
+            att = (await ac.get(f"/api/attendance/class?class_id={cid}&att_date=2030-01-01", headers=h)).json()
+            assert [x["student_id"] for x in att] == [p["s1"]]
+            assert [x["student_id"] for x in (await ac.get(f"/api/exams/{exam}/grades", headers=h)).json()] == [p["s1"]]
+            assert [x["student_id"] for x in (await ac.get("/api/fees/invoices", headers=h)).json()] == [p["s1"]]
+            assert (await ac.get(f"/api/fees/invoices?student_id={p['s2']}", headers=h)).json() == []
+
+        # Staff with the same permissions still see everyone.
+        assert len((await ac.get("/api/students", headers=a)).json()) == 2

@@ -5,7 +5,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
+from app.api.deps import get_current_user, has_any_permission, is_own_records_only, own_student_ids, require_permission
 from app.core.db import get_db
 from app.core.security import get_password_hash
 from app.models import (
@@ -99,7 +99,7 @@ async def list_students(
         .where(StudentProfile.organization_id == user.organization_id)
     )
     # Staff with student access see the directory. Everyone else sees only their own record(s).
-    if not has_any_permission(user, "students.view", "students.manage"):
+    if is_own_records_only(user) or not has_any_permission(user, "students.view", "students.manage"):
         own = await own_student_ids(db, user)
         if not own:
             return []
@@ -405,7 +405,7 @@ async def student_overview(
     db: AsyncSession = Depends(get_db),
 ):
     """360-degree student history: profile, parent contact, attendance, exams taken & missed, fees, leaves, certificates, activity."""
-    if not has_any_permission(user, "students.view", "students.manage"):
+    if is_own_records_only(user) or not has_any_permission(user, "students.view", "students.manage"):
         own = await own_student_ids(db, user)
         if profile_id not in own:
             raise HTTPException(status_code=403, detail="Not permitted to view this student's overview")
