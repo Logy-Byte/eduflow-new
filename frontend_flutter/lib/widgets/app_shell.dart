@@ -457,6 +457,7 @@ class _SidebarView extends StatelessWidget {
             onToggleCollapse: onToggleCollapse,
             auth: auth,
             isDark: isDark,
+            onOpenSettings: onDestinationSelected,
           ),
 
           // 2. Campus Switcher
@@ -692,6 +693,7 @@ class _SidebarHeader extends StatelessWidget {
   final VoidCallback? onToggleCollapse;
   final AuthProvider auth;
   final bool isDark;
+  final ValueChanged<int>? onOpenSettings;
 
   const _SidebarHeader({
     required this.isCollapsed,
@@ -699,6 +701,7 @@ class _SidebarHeader extends StatelessWidget {
     required this.onToggleCollapse,
     required this.auth,
     required this.isDark,
+    this.onOpenSettings,
   });
 
   @override
@@ -776,7 +779,7 @@ class _SidebarHeader extends StatelessWidget {
             IconButton(
               icon: const Icon(Icons.settings_rounded, size: 20),
               tooltip: 'Institution settings',
-              onPressed: () => widget.onDestinationSelected(12),
+              onPressed: () => onOpenSettings?.call(12),
               style: IconButton.styleFrom(
                 backgroundColor: isDark
                     ? Colors.white.withValues(alpha: 0.05)
