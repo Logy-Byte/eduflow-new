@@ -151,7 +151,37 @@ class CommsService:
         db: Optional[AsyncSession] = None,
         org_id: Optional[int] = None,
         sent_by: Optional[int] = None,
+        action_key: Optional[str] = None,
     ) -> Dict[str, Any]:
+        # A switched-off action sends nothing at all, and says so in the log.
+        if action_key:
+            from app.core.notifications import notification_matrix as matrix
+
+            if not await matrix.enabled_for_org(db, org_id, action_key):
+                detail = "Turned off for this institution in the notification matrix."
+                await self._log(
+                    db,
+                    org_id=org_id,
+                    channel="email",
+                    category=category,
+                    recipient_name=recipient_name,
+                    recipient_target=to_email,
+                    subject_or_template=template_key or "",
+                    message_preview=json.dumps(context or {}, default=str)[:400],
+                    status="skipped",
+                    error_detail=detail,
+                    sent_by=sent_by,
+                )
+                return {
+                    "ok": False,
+                    "channel": "email",
+                    "category": category,
+                    "template_key": template_key,
+                    "status": "skipped",
+                    "action": action_key,
+                    "detail": detail,
+                }
+
         cat_info = COMMUNICATION_CATEGORIES.get(category, COMMUNICATION_CATEGORIES["general"])
         chosen_template = template_key or cat_info["default_email_template"]
         ctx = dict(context or {})

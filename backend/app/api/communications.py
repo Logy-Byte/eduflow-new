@@ -176,6 +176,7 @@ async def send_categorized_email(
             db=db,
             org_id=user.organization_id,
             sent_by=user.id,
+            action_key="notice_or_circular",
         )
         results.append({"to": em, **res})
 
