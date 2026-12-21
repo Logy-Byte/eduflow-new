@@ -338,7 +338,10 @@ class StudentAttendance(Base):
     student = relationship("StudentProfile")
 
     __table_args__ = (
-        UniqueConstraint("student_id", "date", name="uq_eduflow_student_attendance_date"),
+        # One row per student per day in daily mode, and per period in period mode.
+        UniqueConstraint(
+            "student_id", "date", "period", name="uq_eduflow_student_attendance_day_period"
+        ),
     )
 
 
