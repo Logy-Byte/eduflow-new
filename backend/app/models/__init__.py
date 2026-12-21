@@ -91,6 +91,7 @@ from app.models.models import (
     BellSchedule,
     RotationCycle,
     DeviceToken,
+    UploadedFile,
 )
 
 __all__ = [
@@ -153,4 +154,5 @@ __all__ = [
     "BellSchedule",
     "RotationCycle",
     "DeviceToken",
+    "UploadedFile",
 ]

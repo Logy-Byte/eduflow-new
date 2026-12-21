@@ -1700,3 +1700,19 @@ class DeviceToken(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     last_seen_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class UploadedFile(Base):
+    """A file a school uploaded: a student photo, an assignment, a scanned document."""
+    __tablename__ = "uploaded_files"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    uploaded_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    purpose = Column(String(30), nullable=False)     # student_photo, assignment, document
+    filename = Column(String(160), nullable=False)
+    content_type = Column(String(120), nullable=False)
+    size = Column(Integer, default=0)
+    storage_key = Column(String(500), nullable=False)  # local:<key> or s3:<bucket>/<key>
+    backend = Column(String(20), default="local")
+    created_at = Column(DateTime(timezone=True), default=utcnow)
