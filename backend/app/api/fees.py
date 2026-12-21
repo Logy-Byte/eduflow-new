@@ -804,3 +804,46 @@ async def set_late_fee_rule(
     rule.is_active = data.is_active
     await db.commit()
     return await get_late_fee_rule(user=user, db=db)
+
+@router.delete("/invoices/{invoice_id}")
+async def delete_invoice(
+    invoice_id: int,
+    user: User = Depends(require_permission("fees.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Remove an invoice that was raised by mistake. An invoice with money on it is
+    refused: reverse the payments first, so a receipt never points at a missing bill."""
+    invoice = (
+        await db.execute(
+            select(FeeInvoice).where(
+                FeeInvoice.id == invoice_id, FeeInvoice.organization_id == user.organization_id
+            )
+        )
+    ).scalar_one_or_none()
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    payments = (
+        await db.execute(
+            select(func.count(FeePayment.id)).where(FeePayment.invoice_id == invoice.id)
+        )
+    ).scalar() or 0
+    if payments:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This invoice has {payments} payment(s) recorded against it. Refund them first, then delete it.",
+        )
+    refunds = (
+        await db.execute(
+            select(func.count(FeeRefund.id)).where(FeeRefund.invoice_id == invoice.id)
+        )
+    ).scalar() or 0
+    if refunds:
+        raise HTTPException(
+            status_code=409, detail="This invoice has refunds on record and cannot be deleted."
+        )
+    await db.execute(delete(FeeInstallment).where(FeeInstallment.invoice_id == invoice.id))
+    await db.execute(delete(FeeConcession).where(FeeConcession.invoice_id == invoice.id))
+    await db.delete(invoice)
+    await db.commit()
+    return {"id": invoice_id, "deleted": True}
