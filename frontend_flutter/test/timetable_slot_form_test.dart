@@ -49,7 +49,16 @@ void main() {
     });
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
+    // The form arrives with a period and times already filled in, so the only
+    // thing missing on open is the subject.
     expect(find.text('Choose a subject'), findsOneWidget);
+    expect(closed, isFalse);
+    expect(result, isNull);
+
+    // Clearing the period is refused too.
+    await tester.enterText(find.widgetWithText(TextFormField, 'Period number (1 to 8)'), '');
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
     expect(find.text('Enter a number from 1 to 8'), findsOneWidget);
     expect(closed, isFalse);
     expect(result, isNull);
@@ -72,7 +81,7 @@ void main() {
   testWidgets('valid values are returned; faculty is optional', (tester) async {
     Map<String, dynamic>? result;
     await _open(tester, (r) => result = r);
-    await tester.tap(find.widgetWithText(DropdownButtonFormField<int>, 'Subject'));
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<int>, 'Subject *'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Maths').last);
     await tester.pumpAndSettle();
@@ -80,6 +89,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
     expect(result, {
+      'slot_type': 'regular',
       'subject_id': 7,
       'period_number': 2,
       'start_time': '09:00',
