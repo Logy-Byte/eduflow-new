@@ -37,7 +37,7 @@ async def _setup(ac):
     h = {"Authorization": f"Bearer {login.json()['access_token']}", "X-Tenant-Slug": SLUG}
     book = await ac.post("/api/library/books", json={
         "title": "The Wright Brothers", "author": "McCullough", "isbn": "9781476728759",
-        "total_copies": 1, "available_copies": 1}, headers=h)
+        "total_copies": 3, "available_copies": 3}, headers=h)
     assert book.status_code == 200, book.text
     return h, book.json()["id"]
 
