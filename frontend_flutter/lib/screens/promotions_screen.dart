@@ -56,6 +56,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
   bool _setCurrentYear = true;
   bool _planLoading = false;
   List<dynamic> _planRows = [];
+  String? _planMessage;
   final Map<int, int?> _planTargets = {};
   final Map<int, String> _planActions = {};
 
@@ -265,6 +266,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
       });
       if (!mounted) return;
       final rows = ((res as Map?)?['rows'] as List?) ?? [];
+      final message = (res as Map?)?['message']?.toString();
       _planTargets.clear();
       _planActions.clear();
       for (final row in rows) {
@@ -272,7 +274,10 @@ class _PromotionsScreenState extends State<PromotionsScreen>
         _planTargets[id] = row['to_class_id'] as int?;
         _planActions[id] = (row['action'] ?? 'promote').toString();
       }
-      setState(() => _planRows = rows);
+      setState(() {
+        _planRows = rows;
+        _planMessage = message;
+      });
     } catch (e) {
       _toast(friendlyError(e), type: ToastType.error);
     } finally {
@@ -765,6 +770,12 @@ class _PromotionsScreenState extends State<PromotionsScreen>
               ),
             ],
           ),
+          if (_planRows.isEmpty && _planMessage != null)
+            _sectionCard(
+              title: 'Nothing to roll over yet',
+              subtitle: _planMessage,
+              children: const [],
+            ),
           if (_planRows.isNotEmpty)
             _sectionCard(
               title: 'Roll-over plan',
