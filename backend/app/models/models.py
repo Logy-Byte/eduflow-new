@@ -1479,3 +1479,40 @@ class Webhook(Base):
     last_fired_at = Column(DateTime(timezone=True), nullable=True)
     last_status = Column(Integer, nullable=True)
     last_error = Column(String(300), nullable=True)
+
+
+class InventoryItem(Base):
+    """Something the school owns: lab kit, computers, furniture, sports gear, books."""
+    __tablename__ = "inventory_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    name = Column(String(150), nullable=False)
+    category = Column(String(60), default="general", index=True)
+    quantity = Column(Float, default=0)          # what the school has, out or on the shelf
+    unit = Column(String(20), default="unit")
+    location = Column(String(120), nullable=True)
+    purchase_date = Column(String(20), nullable=True)
+    unit_cost = Column(Float, default=0)
+    supplier = Column(String(150), nullable=True)
+    reorder_level = Column(Float, default=0)     # at or below this, the item is flagged to buy
+    status = Column(String(20), default="in_store")  # in_store, in_use, damaged, disposed
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class InventoryIssue(Base):
+    """Stock handed out and not yet back. An open issue is what is off the shelf."""
+    __tablename__ = "inventory_issues"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    item_id = Column(Integer, ForeignKey("inventory_items.id"), nullable=False, index=True)
+    quantity = Column(Float, nullable=False)
+    issued_to_type = Column(String(20), default="staff")  # student, staff, department, class
+    issued_to_id = Column(Integer, nullable=True)
+    issued_to_name = Column(String(150), nullable=True)
+    notes = Column(Text, nullable=True)
+    issued_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    issued_at = Column(DateTime(timezone=True), default=utcnow)
+    returned_at = Column(DateTime(timezone=True), nullable=True)
