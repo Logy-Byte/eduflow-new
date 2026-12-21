@@ -33,7 +33,7 @@ ALIASES: Dict[str, tuple] = {
     "paid_on": ("paid_on", "payment_date", "paid_date", "date"),
     "currency": ("currency", "currency_code", "currency_symbol", "amount_currency"),
     "pay_url": ("pay_url", "payment_url", "pay_link", "payment_link", "receipt_url"),
-    "event_name": ("event_name", "event", "event_title", "name", "title"),
+    "event_name": ("sport_name", "event_name", "event", "event_title", "name", "title"),
     "event_details": ("event_details", "details", "description"),
     "venue": ("venue", "location", "place"),
     "class_name": ("class_name", "class", "grade"),
@@ -46,11 +46,22 @@ ALIASES: Dict[str, tuple] = {
     "fee_head": ("fee_type", "fee_head", "fee_category", "head"),
     "due_date": ("due_date", "due_on", "payment_due_date"),
     "school_name": ("school_name", "institution_name", "organisation_name", "organization_name"),
-    "exam_name": ("exam_name", "exam", "examination_name", "title"),
+    "exam_name": ("exam_title", "exam_name", "exam", "examination_name", "title"),
     "start_date": ("start_date", "starts_on", "exam_start_date", "event_date"),
     "username": ("username", "login_username", "user_name"),
     "login_url": ("login_url", "login_link", "portal_url", "payment_portal_url"),
     "reset_link": ("reset_link", "reset_url", "password_reset_link"),
+}
+
+
+# The link variable each live Mailflow template actually uses, read from the template
+# source on 22 December 2026. A template with no link variable has no entry.
+LINK_VARIABLES: Dict[str, str] = {
+    "fee_reminder": "payment_portal_url",
+    "exam_notification": "portal_url",
+    "sport_notification": "rsvp_url",
+    "welcome_email": "login_url",
+    "password_reset": "reset_link",
 }
 
 
@@ -153,4 +164,12 @@ def fill(template_key: Optional[str], context: Optional[Dict[str, Any]]) -> Dict
         )
     })
     merged.update({k: v for k, v in given.items() if v not in (None, "")})
+    # Put the link under the exact name this template reads, not a lookalike.
+    link_name = LINK_VARIABLES.get(template_key or "")
+    if link_name and not merged.get(link_name):
+        for candidate in ("pay_url", "login_url", "reset_link", "payment_url",
+                          "receipt_url", "rsvp_url"):
+            if merged.get(candidate):
+                merged[link_name] = merged[candidate]
+                break
     return merged
