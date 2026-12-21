@@ -57,6 +57,19 @@ async def init_db_schema():
         await conn.exec_driver_sql(
             "ALTER TABLE exams ADD COLUMN IF NOT EXISTS is_published BOOLEAN DEFAULT FALSE"
         )
+        # Online fee payment switches and keys, on the institution's settings row.
+        await conn.exec_driver_sql(
+            "ALTER TABLE institution_settings ADD COLUMN IF NOT EXISTS payments_enabled BOOLEAN DEFAULT FALSE"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE institution_settings ADD COLUMN IF NOT EXISTS razorpay_key_id VARCHAR(120)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE institution_settings ADD COLUMN IF NOT EXISTS razorpay_key_secret VARCHAR(255)"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE institution_settings ADD COLUMN IF NOT EXISTS razorpay_webhook_secret VARCHAR(255)"
+        )
         await conn.exec_driver_sql(
             "ALTER TABLE timetable_slots ALTER COLUMN subject_id DROP NOT NULL"
         )

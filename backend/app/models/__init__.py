@@ -39,6 +39,7 @@ from app.models.models import (
     IssuedCertificate,
     CommunicationLog,
     InstitutionSettings,
+    PaymentOrder,
     DocumentRequirement,
     StudentDocument,
     EventSchoolInvite,
