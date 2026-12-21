@@ -1242,6 +1242,12 @@ class CommunicationCampaign(Base):
     max_retries = Column(Integer, default=2)
     retry_interval_minutes = Column(Integer, default=30)
     status = Column(String(20), default="active")  # active, paused, cancelled, completed
+    # Scheduling: when it should go out, whether it repeats, and what it has already done.
+    send_at = Column(DateTime(timezone=True), nullable=True)
+    repeat = Column(String(20), default="none")     # none, daily, weekly, monthly
+    ends_on = Column(DateTime(timezone=True), nullable=True)
+    last_run_at = Column(DateTime(timezone=True), nullable=True)
+    run_count = Column(Integer, default=0)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 

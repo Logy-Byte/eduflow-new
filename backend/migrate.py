@@ -32,6 +32,21 @@ async def init_db_schema():
             "ALTER TABLE transport_stops ADD COLUMN IF NOT EXISTS monthly_fee DOUBLE PRECISION"
         )
         await conn.exec_driver_sql(
+            "ALTER TABLE communication_campaigns ADD COLUMN IF NOT EXISTS send_at TIMESTAMPTZ"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE communication_campaigns ADD COLUMN IF NOT EXISTS repeat VARCHAR(20) DEFAULT 'none'"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE communication_campaigns ADD COLUMN IF NOT EXISTS ends_on TIMESTAMPTZ"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE communication_campaigns ADD COLUMN IF NOT EXISTS last_run_at TIMESTAMPTZ"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE communication_campaigns ADD COLUMN IF NOT EXISTS run_count INTEGER DEFAULT 0"
+        )
+        await conn.exec_driver_sql(
             "ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ"
         )
         await conn.exec_driver_sql(
