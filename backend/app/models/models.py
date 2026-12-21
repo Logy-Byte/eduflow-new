@@ -898,3 +898,26 @@ class InstitutionSettings(Base):
     notification_toggles = Column(JSON, default=dict)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+
+class EventSchoolInvite(Base):
+    """One school inviting another to an event, or recording an outside school.
+
+    Isolation is per invite: the partner sees only this row and the host event's
+    details, never the host school's other events.
+    """
+    __tablename__ = "event_school_invites"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    event_id = Column(Integer, ForeignKey("school_events.id"), nullable=False, index=True)
+    partner_organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
+    # Free text for a school that does not use EduFlow.
+    partner_name = Column(String(150), nullable=True)
+    # invited | accepted | declined. An outside school is recorded as accepted.
+    status = Column(String(20), nullable=False, default="invited")
+    participants_count = Column(Integer, nullable=True)
+    notes = Column(Text, nullable=True)
+    invited_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    invited_at = Column(DateTime(timezone=True), default=utcnow)
+    responded_at = Column(DateTime(timezone=True), nullable=True)
