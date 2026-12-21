@@ -1,8 +1,8 @@
 """Institutional Reports & Analytics API (Attendance, Fees, Academics, Payroll)."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -205,11 +205,20 @@ def _csv_response(rows, headers, filename: str):
 @router.get("/export")
 async def export_report(
     report: str,
+    class_id: Optional[int] = None,
+    status: Optional[str] = None,
+    start: Optional[date] = None,
+    end: Optional[date] = None,
+    method: Optional[str] = None,
+    voided: Optional[str] = None,
     user: User = Depends(require_permission("reports.view")),
     db: AsyncSession = Depends(get_db),
 ):
     """CSV for the four report areas, so a school can take the numbers into Excel.
-    Students, invoices, payments and attendance are the rows a school actually asks for."""
+    Students, invoices, payments and attendance are the rows a school actually asks for.
+    The filters narrow each area: class_id and status for students, status, class and due
+    date for invoices, method, voided, class and paid date for payments, class, status and
+    date for attendance. A saved report stores these so the same view comes back in one click."""
     from app.api.deps import has_any_permission, own_student_ids
     from app.models import StudentProfile
 
@@ -227,6 +236,10 @@ async def export_report(
         if not has_any_permission(user, "students.manage", "reports.view"):
             own = await own_student_ids(db, user)
             rows = [r for r in rows if r.id in own]
+        if class_id:
+            rows = [r for r in rows if r.class_id == class_id]
+        if status:
+            rows = [r for r in rows if (r.status or "").lower() == status.strip().lower()]
         data = [
             [
                 r.admission_number or "",
@@ -251,9 +264,22 @@ async def export_report(
         )
 
     if report == "invoices":
-        rows = (
-            await db.execute(select(FeeInvoice).where(FeeInvoice.organization_id == org))
-        ).scalars().all()
+        from app.models import StudentProfile as _SP
+
+        inv_query = select(FeeInvoice).where(FeeInvoice.organization_id == org)
+        if status:
+            inv_query = inv_query.where(FeeInvoice.status == status.strip().lower())
+        if class_id:
+            inv_query = inv_query.where(
+                FeeInvoice.student_id.in_(
+                    select(_SP.id).where(_SP.organization_id == org, _SP.class_id == class_id)
+                )
+            )
+        if start:
+            inv_query = inv_query.where(FeeInvoice.due_date >= start)
+        if end:
+            inv_query = inv_query.where(FeeInvoice.due_date <= end)
+        rows = (await db.execute(inv_query)).scalars().all()
         data = [
             [
                 r.invoice_number,
@@ -275,9 +301,29 @@ async def export_report(
         )
 
     if report == "payments":
-        rows = (
-            await db.execute(select(FeePayment).where(FeePayment.organization_id == org))
-        ).scalars().all()
+        from app.models import StudentProfile as _SP2
+
+        pay_query = select(FeePayment).where(FeePayment.organization_id == org)
+        if method:
+            pay_query = pay_query.where(func.lower(FeePayment.payment_method) == method.strip().lower())
+        want = (voided or "all").strip().lower()
+        if want not in ("live", "voided", "all"):
+            raise HTTPException(status_code=422, detail="voided must be live, voided or all")
+        if want == "live":
+            pay_query = pay_query.where(FeePayment.voided_at.is_(None))
+        elif want == "voided":
+            pay_query = pay_query.where(FeePayment.voided_at.isnot(None))
+        if start:
+            pay_query = pay_query.where(FeePayment.paid_at >= datetime.combine(start, datetime.min.time()))
+        if end:
+            pay_query = pay_query.where(FeePayment.paid_at <= datetime.combine(end, datetime.max.time()))
+        if class_id:
+            pay_query = pay_query.where(
+                FeePayment.student_id.in_(
+                    select(_SP2.id).where(_SP2.organization_id == org, _SP2.class_id == class_id)
+                )
+            )
+        rows = (await db.execute(pay_query)).scalars().all()
         data = [
             [
                 r.receipt_number,
@@ -296,11 +342,16 @@ async def export_report(
         )
 
     if report == "attendance":
-        rows = (
-            await db.execute(
-                select(StudentAttendance).where(StudentAttendance.organization_id == org)
-            )
-        ).scalars().all()
+        att_query = select(StudentAttendance).where(StudentAttendance.organization_id == org)
+        if class_id:
+            att_query = att_query.where(StudentAttendance.class_id == class_id)
+        if status:
+            att_query = att_query.where(StudentAttendance.status == status.strip().lower())
+        if start:
+            att_query = att_query.where(StudentAttendance.date >= start)
+        if end:
+            att_query = att_query.where(StudentAttendance.date <= end)
+        rows = (await db.execute(att_query)).scalars().all()
         data = [
             [
                 r.student_id,
