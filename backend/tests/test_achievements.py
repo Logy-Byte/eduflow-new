@@ -97,3 +97,15 @@ async def test_awards_and_matches_behind_the_screen():
         h2 = {"Authorization": f"Bearer {login.json()['access_token']}", "X-Tenant-Slug": "awards2"}
         assert (await ac.get("/api/achievements/matches", headers=h2)).json() == []
         assert (await ac.get("/api/achievements/summary", headers=h2)).json()["matches"] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_match_can_be_removed():
+    async with _client() as ac:
+        h, cid, sid = await _setup(ac)
+        made = await ac.post("/api/achievements/matches", json={
+            "sport": "Chess", "opponent": "City School", "result": "drawn"}, headers=h)
+        mid = made.json()["id"]
+        assert (await ac.delete(f"/api/achievements/matches/{mid}", headers=h)).status_code == 200
+        assert (await ac.get("/api/achievements/matches", headers=h)).json() == []
+        assert (await ac.delete(f"/api/achievements/matches/{mid}", headers=h)).status_code == 404
