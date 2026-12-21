@@ -628,9 +628,6 @@ class ClubMembership(Base):
 class TransportRoute(Base):
     """A school bus route: where it starts, where it ends, and the stops between."""
     __tablename__ = "transport_routes"
-class HostelBlock(Base):
-    """A hostel block, with its warden and who it houses."""
-    __tablename__ = "hostel_blocks"
 
     id = Column(Integer, primary_key=True, index=True)
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
@@ -639,8 +636,6 @@ class HostelBlock(Base):
     code = Column(String(30), nullable=True)
     start_point = Column(String(150), nullable=True)
     end_point = Column(String(150), nullable=True)
-    warden_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    gender = Column(String(20), nullable=True)  # boys, girls, mixed
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
@@ -676,6 +671,31 @@ class TransportVehicle(Base):
 class TransportAssignment(Base):
     """A student's place on a route: which stop, which bus, and in which direction."""
     __tablename__ = "transport_assignments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    route_id = Column(Integer, ForeignKey("transport_routes.id"), nullable=False)
+    stop_id = Column(Integer, ForeignKey("transport_stops.id"), nullable=True)
+    vehicle_id = Column(Integer, ForeignKey("transport_vehicles.id"), nullable=True)
+    direction = Column(String(20), default="both")  # pickup, drop, both
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class HostelBlock(Base):
+    """A hostel block, with its warden and who it houses."""
+    __tablename__ = "hostel_blocks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+    name = Column(String(120), nullable=False)
+    warden_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    gender = Column(String(20), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class HostelRoom(Base):
     __tablename__ = "hostel_rooms"
 
@@ -696,24 +716,19 @@ class HostelBed(Base):
     room_id = Column(Integer, ForeignKey("hostel_rooms.id"), nullable=False, index=True)
     bed_number = Column(String(20), nullable=False)
     student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=True)
-    status = Column(String(20), default="free")  # free, occupied, reserved
+    status = Column(String(20), default="free")
 
 
 class HostelOutPass(Base):
-    """A student's leave from the hostel: who approved it and whether they are back."""
     __tablename__ = "hostel_out_passes"
 
     id = Column(Integer, primary_key=True, index=True)
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
-    route_id = Column(Integer, ForeignKey("transport_routes.id"), nullable=False)
-    stop_id = Column(Integer, ForeignKey("transport_stops.id"), nullable=True)
-    vehicle_id = Column(Integer, ForeignKey("transport_vehicles.id"), nullable=True)
-    direction = Column(String(20), default="both")  # pickup, drop, both
     from_date = Column(Date, nullable=False)
     to_date = Column(Date, nullable=False)
     reason = Column(String(300), nullable=True)
-    status = Column(String(20), default="requested")  # requested, approved, rejected, returned
+    status = Column(String(20), default="requested")
     approved_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
@@ -725,7 +740,7 @@ class MessPlan(Base):
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     name = Column(String(120), nullable=False)
     monthly_amount = Column(Float, default=0.0)
-    meals = Column(String(200), nullable=True)  # breakfast, lunch, dinner as a list
+    meals = Column(String(200), nullable=True)
     is_active = Column(Boolean, default=True)
 
 
