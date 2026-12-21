@@ -178,17 +178,27 @@ def require_any_permission(*permissions: str):
     return _guard
 
 
+OWN_RECORDS_ONLY_USER_TYPES = ("parent", "student")
+
+
+def is_own_records_only(user: User) -> bool:
+    """True for logins that may only ever see their own linked records.
+
+    This is a role rule, not a permission rule: a parent or student sees only
+    their own children or their own profile even if their role happens to carry
+    a broad permission such as students.view.
+    """
+    return (user.user_type or "").strip().lower() in OWN_RECORDS_ONLY_USER_TYPES
+
+
 async def own_student_ids(db: AsyncSession, user: User) -> set:
     """Student profile ids this login may see as its own.
 
-    A student sees their own profile. A parent sees all children linked via
-    parent_user_id or matching parent_email when signed in as a parent.
+    A student sees their own profile. A parent sees the children explicitly
+    linked through parent_user_id. A shared parent_email is not a link: it is
+    free text on the student record and anyone could set it.
     """
-    from sqlalchemy import func
-
     cond = (StudentProfile.user_id == user.id) | (StudentProfile.parent_user_id == user.id)
-    if (user.user_type or "").lower() == "parent" and (user.email or "").strip():
-        cond = cond | (func.lower(StudentProfile.parent_email) == user.email.strip().lower())
 
     res = await db.execute(
         select(StudentProfile.id).where(

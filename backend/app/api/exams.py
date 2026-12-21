@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, has_any_permission, own_student_ids, require_permission
+from app.api.deps import get_current_user, has_any_permission, is_own_records_only, own_student_ids, require_permission
 from app.core.db import get_db
 from app.models import AcademicYear, Exam, ExamSchedule, SchoolClass, StudentGrade, StudentProfile, Subject, User
 from app.schemas.schemas import (
@@ -285,7 +285,7 @@ async def list_exam_grades(
     grades = res.scalars().all()
 
     # Staff who grade or manage exams see every mark. Everyone else sees only their own.
-    if not has_any_permission(user, "exams.grade", "exams.manage"):
+    if is_own_records_only(user) or not has_any_permission(user, "exams.grade", "exams.manage"):
         own = await own_student_ids(db, user)
         grades = [g for g in grades if g.student_id in own]
 
@@ -394,7 +394,7 @@ async def get_exam_results(
 ):
     """Computed exam result sheet with totals, percentages, grades, pass/fail, and rank."""
     exam = await _get_own_exam(db, user, exam_id)
-    can_view_all = has_any_permission(user, "exams.grade", "exams.manage", "reports.view")
+    can_view_all = (not is_own_records_only(user)) and has_any_permission(user, "exams.grade", "exams.manage", "reports.view")
     if not can_view_all and not exam.is_published:
         return {"exam_id": exam.id, "exam_name": exam.name, "is_published": False, "results": []}
 
@@ -477,7 +477,7 @@ async def get_student_report_card(
     db: AsyncSession = Depends(get_db),
 ):
     """Structured student report card / marksheet for an exam."""
-    can_view_all = has_any_permission(user, "exams.grade", "exams.manage", "reports.view")
+    can_view_all = (not is_own_records_only(user)) and has_any_permission(user, "exams.grade", "exams.manage", "reports.view")
     if not can_view_all:
         own = await own_student_ids(db, user)
         if student_id not in own:
