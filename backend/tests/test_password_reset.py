@@ -63,8 +63,8 @@ def _reset_calls(sent):
 
 def _token_from(call):
     link = call["context"]["reset_url"]
-    assert "/reset-password?token=" in link
-    return link.split("token=", 1)[1]
+    assert "reset_token=" in link
+    return link.split("reset_token=", 1)[1]
 
 
 @pytest.mark.asyncio
