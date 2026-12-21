@@ -39,6 +39,8 @@ from app.models.models import (
     IssuedCertificate,
     CommunicationLog,
     InstitutionSettings,
+    DocumentRequirement,
+    StudentDocument,
     EventSchoolInvite,
     CommunicationCampaign,
     CommunicationOptOut,
