@@ -38,6 +38,7 @@ from app.models.models import (
     LeaveApprovalLog,
     IssuedCertificate,
     CommunicationLog,
+    InstitutionSettings,
     CommunicationCampaign,
     CommunicationOptOut,
     StudentPromotion,
