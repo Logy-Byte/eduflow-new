@@ -1,3 +1,5 @@
+import '../widgets/eduflow_scroll_fab.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -107,9 +109,11 @@ class _PushScreenState extends State<PushScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Remove this device?'),
         content: Text(
-            'Ending in $tail. It stops receiving notifications until it is registered again.'),
+          'Ending in $tail. It stops receiving notifications until it is registered again.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -129,8 +133,9 @@ class _PushScreenState extends State<PushScreen> {
       return;
     }
     try {
-      await ApiService()
-          .delete('/push/devices?token=${Uri.encodeQueryComponent(token)}');
+      await ApiService().delete(
+        '/push/devices?token=${Uri.encodeQueryComponent(token)}',
+      );
       _toast('Device removed');
       await _load();
     } catch (e) {
@@ -147,8 +152,10 @@ class _PushScreenState extends State<PushScreen> {
     }
     setState(() => _sending = true);
     try {
-      final res = await ApiService()
-          .post('/push/test', {'title': title, 'body': body});
+      final res = await ApiService().post('/push/test', {
+        'title': title,
+        'body': body,
+      });
       final sent = res is Map ? res['sent'] : null;
       _toast('Sent to $sent device(s)');
     } catch (e) {
@@ -206,7 +213,8 @@ class _PushScreenState extends State<PushScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final canManage = auth.hasPermission('settings.manage') ||
+    final canManage =
+        auth.hasPermission('settings.manage') ||
         auth.hasPermission('communications.send');
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return EduFlowModuleScaffold(
@@ -215,14 +223,14 @@ class _PushScreenState extends State<PushScreen> {
       icon: Icons.notifications_active_outlined,
       onReload: _load,
       floatingActionButton: _tab == 'My devices'
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: _registerDevice,
               icon: const Icon(Icons.add),
               label: const Text('Register a device'),
             )
           : null,
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -240,8 +248,8 @@ class _PushScreenState extends State<PushScreen> {
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
                   : _tab == 'My devices'
-                      ? _devicesTab(isDark)
-                      : _sendTab(isDark, canManage),
+                  ? _devicesTab(isDark)
+                  : _sendTab(isDark, canManage),
             ),
           ],
         ),
@@ -254,14 +262,18 @@ class _PushScreenState extends State<PushScreen> {
     final count = _status['devices'];
     final message = _status['message']?.toString();
     final color = configured ? Colors.green : Colors.orange;
-    return Card(
+    return EduFlowModuleCard(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(configured ? Icons.check_circle_rounded : Icons.info_outline_rounded,
-                color: color),
+            Icon(
+              configured
+                  ? Icons.check_circle_rounded
+                  : Icons.info_outline_rounded,
+              color: color,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -278,10 +290,11 @@ class _PushScreenState extends State<PushScreen> {
                     configured
                         ? '$count device(s) registered for this school.'
                         : (message ??
-                            'Set the Firebase credentials in the backend environment to turn sending on. Registering devices already works.'),
+                              'Set the Firebase credentials in the backend environment to turn sending on. Registering devices already works.'),
                     style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.white70 : Colors.black54),
+                      fontSize: 12,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
                   ),
                 ],
               ),
@@ -304,21 +317,26 @@ class _PushScreenState extends State<PushScreen> {
               'No device is registered to you yet. Register the phone that should get your alerts; the app hands out the device token when it starts.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                  fontSize: 13, color: isDark ? Colors.white60 : Colors.black54),
+                fontSize: 13,
+                color: isDark ? Colors.white60 : Colors.black54,
+              ),
             ),
           )
         else
           ..._devices.map((raw) {
             final device = raw as Map<String, dynamic>;
-            return Card(
+            return EduFlowModuleCard(
               child: ListTile(
                 leading: Icon(_platformIcon(device['platform'])),
                 title: Text(
-                    '${device['platform']?.toString() ?? 'device'} · …${device['token_tail'] ?? ''}',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(device['last_seen_at'] != null
-                    ? 'last seen ${_day(device['last_seen_at'])}'
-                    : 'not seen yet'),
+                  '${device['platform']?.toString() ?? 'device'} · …${device['token_tail'] ?? ''}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  device['last_seen_at'] != null
+                      ? 'last seen ${_day(device['last_seen_at'])}'
+                      : 'not seen yet',
+                ),
                 trailing: TextButton(
                   onPressed: () => _removeDevice(device),
                   child: const Text('Remove'),
@@ -335,20 +353,23 @@ class _PushScreenState extends State<PushScreen> {
       children: [
         _statusBanner(isDark),
         const SizedBox(height: 12),
-        Card(
+        EduFlowModuleCard(
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Send a test to my devices',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const Text(
+                  'Send a test to my devices',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 4),
                 Text(
                   'Goes only to the devices registered to you. If the server has no Firebase credentials it answers with the reason instead of pretending to send.',
                   style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.white60 : Colors.black54),
+                    fontSize: 12,
+                    color: isDark ? Colors.white60 : Colors.black54,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -376,20 +397,23 @@ class _PushScreenState extends State<PushScreen> {
         ),
         if (canManage) ...[
           const SizedBox(height: 12),
-          Card(
+          EduFlowModuleCard(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Notify one person',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const Text(
+                    'Notify one person',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     'Sends to that person\'s registered devices only.',
                     style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.white60 : Colors.black54),
+                      fontSize: 12,
+                      color: isDark ? Colors.white60 : Colors.black54,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<int>(
@@ -460,6 +484,7 @@ class _RegisterDeviceDialogState extends State<_RegisterDeviceDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Register a device'),
       content: SizedBox(
         width: 440,
@@ -477,8 +502,9 @@ class _RegisterDeviceDialogState extends State<_RegisterDeviceDialog> {
               TextFormField(
                 controller: _token,
                 decoration: const InputDecoration(labelText: 'Device token'),
-                validator: (v) =>
-                    (v ?? '').trim().length < 8 ? 'That token is too short' : null,
+                validator: (v) => (v ?? '').trim().length < 8
+                    ? 'That token is too short'
+                    : null,
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(

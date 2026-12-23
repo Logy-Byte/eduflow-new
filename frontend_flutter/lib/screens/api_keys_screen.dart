@@ -1,3 +1,6 @@
+import '../widgets/eduflow_scroll_fab.dart';
+import '../widgets/eduflow_module_scaffold.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -73,20 +76,24 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
     if (name == null) return;
     try {
       final res = await ApiService().post('/api-keys', {'name': name});
-      final key = res is Map<String, dynamic> ? res['api_key']?.toString() : null;
+      final key = res is Map<String, dynamic>
+          ? res['api_key']?.toString()
+          : null;
       if (!mounted) return;
       if (key != null) {
         await showDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
+            scrollable: true,
             title: const Text('Copy this key now'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SelectableText(key,
-                    style: const TextStyle(
-                        fontFamily: 'monospace', fontSize: 12)),
+                SelectableText(
+                  key,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
                 const SizedBox(height: 12),
                 const Text(
                   'It is shown once. Only a hash is kept, so it cannot be read back. It acts as the person who created it.',
@@ -117,9 +124,11 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Revoke this key?'),
         content: Text(
-            'Revoke "${key['name']}"? Anything using it stops working at once. This cannot be undone.'),
+          'Revoke "${key['name']}"? Anything using it stops working at once. This cannot be undone.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -160,13 +169,14 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
 
   Future<void> _testWebhook(Map<String, dynamic> hook) async {
     try {
-      final res =
-          await ApiService().post('/webhooks/${hook['id']}/test', {});
+      final res = await ApiService().post('/webhooks/${hook['id']}/test', {});
       if (!mounted) return;
       final ok = res is Map<String, dynamic> ? res['ok'] : null;
-      _toast(ok == true
-          ? 'Test delivered'
-          : 'The test did not get a good answer: ${res is Map ? res['detail'] ?? 'no detail' : ''}');
+      _toast(
+        ok == true
+            ? 'Test delivered'
+            : 'The test did not get a good answer: ${res is Map ? res['detail'] ?? 'no detail' : ''}',
+      );
     } catch (e) {
       _toast(friendlyError(e));
     }
@@ -176,6 +186,7 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete this webhook?'),
         content: Text('Delete the webhook to ${hook['url']}?'),
         actions: [
@@ -209,26 +220,18 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('API keys and webhooks',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
+    return EduFlowModuleScaffold(
+      title: 'API keys and webhooks',
+      subtitle: 'Manage integration access and event notifications',
+      icon: Icons.vpn_key_rounded,
+      onReload: _load,
+      floatingActionButton: EduFlowAdaptiveFab(
         onPressed: _tab == 'Keys' ? _createKey : _addWebhook,
         icon: const Icon(Icons.add),
         label: Text(_tab == 'Keys' ? 'Create key' : 'Add webhook'),
       ),
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -243,8 +246,8 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
                   : _tab == 'Keys'
-                      ? _keysList(isDark)
-                      : _webhooksList(isDark),
+                  ? _keysList(isDark)
+                  : _webhooksList(isDark),
             ),
           ],
         ),
@@ -259,7 +262,9 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
           'No API keys yet. A key lets another system read or write this school\'s data as the person who created it.',
           textAlign: TextAlign.center,
           style: TextStyle(
-              fontSize: 13, color: isDark ? Colors.white60 : Colors.black54),
+            fontSize: 13,
+            color: isDark ? Colors.white60 : Colors.black54,
+          ),
         ),
       );
     }
@@ -269,25 +274,32 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
       itemBuilder: (context, i) {
         final key = _keys[i] as Map<String, dynamic>;
         final revoked = key['revoked'] == true;
-        return Card(
+        return EduFlowModuleCard(
           child: ListTile(
-            leading: Icon(Icons.key_rounded,
-                color: revoked ? Colors.grey : Colors.amber.shade800),
-            title: Text(key['name']?.toString() ?? 'Key',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text([
-              '${key['prefix'] ?? ''}…',
-              'created ${_day(key['created_at'])}',
-              if (key['last_used_at'] != null)
-                'last used ${_day(key['last_used_at'])}'
-              else
-                'never used',
-              if (revoked) 'revoked ${_day(key['revoked_at'])}',
-            ].join(' · ')),
+            leading: Icon(
+              Icons.key_rounded,
+              color: revoked ? Colors.grey : Colors.amber.shade800,
+            ),
+            title: Text(
+              key['name']?.toString() ?? 'Key',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              [
+                '${key['prefix'] ?? ''}…',
+                'created ${_day(key['created_at'])}',
+                if (key['last_used_at'] != null)
+                  'last used ${_day(key['last_used_at'])}'
+                else
+                  'never used',
+                if (revoked) 'revoked ${_day(key['revoked_at'])}',
+              ].join(' · '),
+            ),
             trailing: revoked
-                ? Text('Revoked',
-                    style: TextStyle(
-                        fontSize: 11, color: Colors.grey.shade600))
+                ? Text(
+                    'Revoked',
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  )
                 : TextButton(
                     onPressed: () => _revokeKey(key),
                     child: const Text('Revoke'),
@@ -305,7 +317,9 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
           'No webhooks yet. A webhook tells another system when something happens here: a payment recorded, a student created, attendance marked.',
           textAlign: TextAlign.center,
           style: TextStyle(
-              fontSize: 13, color: isDark ? Colors.white60 : Colors.black54),
+            fontSize: 13,
+            color: isDark ? Colors.white60 : Colors.black54,
+          ),
         ),
       );
     }
@@ -314,13 +328,16 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, i) {
         final hook = _webhooks[i] as Map<String, dynamic>;
-        final events =
-            hook['events'] is List ? (hook['events'] as List).join(', ') : '';
-        return Card(
+        final events = hook['events'] is List
+            ? (hook['events'] as List).join(', ')
+            : '';
+        return EduFlowModuleCard(
           child: ListTile(
             leading: const Icon(Icons.webhook_rounded),
-            title: Text(hook['url']?.toString() ?? '',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
+            title: Text(
+              hook['url']?.toString() ?? '',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
             subtitle: Text(events.isEmpty ? 'No events selected' : events),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
@@ -373,13 +390,16 @@ class _NameDialogState extends State<_NameDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.title),
       content: Form(
         key: _key,
         child: TextFormField(
           controller: _name,
-          decoration:
-              InputDecoration(labelText: widget.label, hintText: widget.hint),
+          decoration: InputDecoration(
+            labelText: widget.label,
+            hintText: widget.hint,
+          ),
           validator: (v) =>
               (v == null || v.trim().isEmpty) ? 'Give it a name' : null,
         ),
@@ -423,6 +443,7 @@ class _WebhookDialogState extends State<_WebhookDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Add a webhook'),
       content: SizedBox(
         width: 440,
@@ -436,8 +457,9 @@ class _WebhookDialogState extends State<_WebhookDialog> {
                 TextFormField(
                   controller: _url,
                   decoration: const InputDecoration(
-                      labelText: 'URL',
-                      hintText: 'https://example.com/hooks/eduflow'),
+                    labelText: 'URL',
+                    hintText: 'https://example.com/hooks/eduflow',
+                  ),
                   validator: (v) {
                     final text = (v ?? '').trim();
                     if (!text.startsWith('http://') &&
@@ -448,22 +470,25 @@ class _WebhookDialogState extends State<_WebhookDialog> {
                   },
                 ),
                 const SizedBox(height: 12),
-                const Text('Which events to send',
-                    style:
-                        TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                ...widget.events.map((event) => CheckboxListTile(
-                      value: _chosen.contains(event),
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(event, style: const TextStyle(fontSize: 12)),
-                      onChanged: (v) => setState(() {
-                        if (v == true) {
-                          _chosen.add(event);
-                        } else {
-                          _chosen.remove(event);
-                        }
-                      }),
-                    )),
+                const Text(
+                  'Which events to send',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                ),
+                ...widget.events.map(
+                  (event) => CheckboxListTile(
+                    value: _chosen.contains(event),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(event, style: const TextStyle(fontSize: 12)),
+                    onChanged: (v) => setState(() {
+                      if (v == true) {
+                        _chosen.add(event);
+                      } else {
+                        _chosen.remove(event);
+                      }
+                    }),
+                  ),
+                ),
               ],
             ),
           ),
