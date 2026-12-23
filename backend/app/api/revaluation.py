@@ -10,7 +10,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, has_any_permission, record_activity
 from app.core.db import get_db
-from app.models import Exam, ExamSchedule, RevaluationRequest, StudentGrade, User
+from app.models import (
+    Exam,
+    ExamSchedule,
+    RevaluationRequest,
+    StudentGrade,
+    StudentProfile,
+    Subject,
+    User,
+)
 
 router = APIRouter(prefix="/exams/revaluations", tags=["Revaluation"])
 
@@ -126,7 +134,57 @@ async def list_requests(
     rows = (
         await db.execute(query.order_by(RevaluationRequest.requested_at.desc()).limit(300))
     ).scalars().all()
-    return [_out(r) for r in rows]
+    if not rows:
+        return []
+    # A review queue has to name the child and the paper, not just ids.
+    names = dict(
+        (
+            await db.execute(
+                select(StudentProfile.id, User.full_name)
+                .join(User, StudentProfile.user_id == User.id)
+                .where(StudentProfile.organization_id == user.organization_id)
+            )
+        ).all()
+    )
+    exams = dict(
+        (
+            await db.execute(
+                select(Exam.id, Exam.name).where(Exam.organization_id == user.organization_id)
+            )
+        ).all()
+    )
+    papers = dict(
+        (
+            await db.execute(
+                select(ExamSchedule.id, ExamSchedule.subject_id, ExamSchedule.max_marks).where(
+                    ExamSchedule.id.in_([r.exam_schedule_id for r in rows])
+                )
+            )
+        ).all()
+    )
+    subjects = dict(
+        (
+            await db.execute(
+                select(Subject.id, Subject.name).where(
+                    Subject.organization_id == user.organization_id
+                )
+            )
+        ).all()
+    )
+    out = []
+    for row in rows:
+        paper = papers.get(row.exam_schedule_id)
+        subject_id = paper[0] if paper else None
+        out.append(
+            {
+                **_out(row),
+                "student_name": names.get(row.student_id),
+                "exam_name": exams.get(row.exam_id),
+                "subject_name": subjects.get(subject_id),
+                "max_marks": paper[1] if paper else None,
+            }
+        )
+    return out
 
 
 @router.post("/{request_id}/decide")
