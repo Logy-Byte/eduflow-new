@@ -220,6 +220,12 @@ class AppShell extends StatefulWidget {
       permission: 'students.view',
       section: 'Operations',
     ),
+    NavDestinationItem(
+      title: 'Saved reports',
+      icon: Icons.table_view_rounded,
+      permission: 'reports.view',
+      section: 'Management',
+    ),
   ];
 
   @override
