@@ -116,3 +116,67 @@ async def test_a_stop_in_use_cannot_be_removed():
         blocked = await ac.delete(f"/api/transport/routes/{rid}/stops/{stop['id']}", headers=h)
         assert blocked.status_code == 409
         assert "Move them" in blocked.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_a_route_stop_and_bus_can_be_edited():
+    """The screen edits in place: rename, re-time, re-fee, re-seat."""
+    async with _client() as ac:
+        h, sid, rid = await _setup(ac)
+        stop = (await ac.post(f"/api/transport/routes/{rid}/stops", json={
+            "name": "KPHB", "sequence": 1, "pickup_time": "07:15"}, headers=h)).json()
+        bus = (await ac.post("/api/transport/vehicles", json={
+            "registration": "TS09 AB 0002", "capacity": 20, "route_id": rid},
+            headers=h)).json()
+
+        route = await ac.patch(f"/api/transport/routes/{rid}", json={
+            "name": "Route 4 - Nizampet", "monthly_fee": 1800,
+            "start_point": "Nizampet"}, headers=h)
+        assert route.status_code == 200, route.text
+        assert route.json()["name"] == "Route 4 - Nizampet"
+        assert route.json()["monthly_fee"] == 1800
+
+        edited_stop = await ac.patch(
+            f"/api/transport/routes/{rid}/stops/{stop['id']}",
+            json={"name": "Nizampet X Roads", "sequence": 2,
+                  "pickup_time": "07:25", "drop_time": "16:40"}, headers=h)
+        assert edited_stop.status_code == 200, edited_stop.text
+        assert edited_stop.json()["sequence"] == 2
+
+        edited_bus = await ac.patch(f"/api/transport/vehicles/{bus['id']}", json={
+            "capacity": 24, "driver_name": "Suresh"}, headers=h)
+        assert edited_bus.status_code == 200, edited_bus.text
+        assert edited_bus.json()["capacity"] == 24
+
+        detail = (await ac.get(f"/api/transport/routes/{rid}", headers=h)).json()
+        assert detail["name"] == "Route 4 - Nizampet"
+        assert detail["stops"][0]["name"] == "Nizampet X Roads"
+        assert detail["stops"][0]["drop_time"] == "16:40"
+        assert detail["vehicles"][0]["driver_name"] == "Suresh"
+
+        # Nothing is invented: an unknown id is a 404, not a silent create.
+        assert (await ac.patch("/api/transport/routes/999999",
+                               json={"name": "Ghost"}, headers=h)).status_code == 404
+        assert (await ac.patch(f"/api/transport/routes/{rid}/stops/999999",
+                               json={"name": "Ghost"}, headers=h)).status_code == 404
+        assert (await ac.patch("/api/transport/vehicles/999999",
+                               json={"capacity": 10}, headers=h)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_rider_list_carries_the_names_a_screen_shows():
+    async with _client() as ac:
+        h, sid, rid = await _setup(ac)
+        stop = (await ac.post(f"/api/transport/routes/{rid}/stops", json={
+            "name": "KPHB 9th Phase", "sequence": 1}, headers=h)).json()
+        assert (await ac.post("/api/transport/assignments", json={
+            "student_id": sid, "route_id": rid, "stop_id": stop["id"],
+            "direction": "drop"}, headers=h)).status_code == 200
+
+        rows = (await ac.get("/api/transport/assignments", headers=h)).json()
+        assert len(rows) == 1
+        row = rows[0]
+        assert row["student_name"] == "Bus Child"
+        assert row["route_name"] == "Route 4 - Kukatpally"
+        assert row["stop_name"] == "KPHB 9th Phase"
+        assert row["direction"] == "drop"

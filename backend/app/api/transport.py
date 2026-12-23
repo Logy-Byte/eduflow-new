@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, record_activity, require_permission
 from app.core.db import get_db
 from app.models import (
     StudentProfile,
@@ -58,6 +58,34 @@ class AssignmentCreate(BaseModel):
     stop_id: Optional[int] = None
     vehicle_id: Optional[int] = None
     direction: str = "both"
+
+
+class RouteUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    code: Optional[str] = Field(default=None, max_length=30)
+    start_point: Optional[str] = Field(default=None, max_length=150)
+    end_point: Optional[str] = Field(default=None, max_length=150)
+    monthly_fee: Optional[float] = Field(default=None, ge=0)
+    is_active: Optional[bool] = None
+
+
+class StopUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    sequence: Optional[int] = Field(default=None, ge=1, le=200)
+    pickup_time: Optional[str] = Field(default=None, max_length=10)
+    drop_time: Optional[str] = Field(default=None, max_length=10)
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    monthly_fee: Optional[float] = Field(default=None, ge=0)
+
+
+class VehicleUpdate(BaseModel):
+    registration: Optional[str] = Field(default=None, min_length=1, max_length=30)
+    capacity: Optional[int] = Field(default=None, ge=1, le=200)
+    route_id: Optional[int] = None
+    driver_name: Optional[str] = Field(default=None, max_length=120)
+    driver_phone: Optional[str] = Field(default=None, max_length=40)
+    attendant_name: Optional[str] = Field(default=None, max_length=120)
 
 
 async def _vehicle(db: AsyncSession, org_id: int, vehicle_id: int) -> TransportVehicle:
@@ -444,17 +472,45 @@ async def list_assignments(
     if not has_any_permission(user, "students.manage", "students.view"):
         own = await own_student_ids(db, user)
         query = query.where(TransportAssignment.student_id.in_(own or {-1}))
-    rows = (await db.execute(query)).scalars().all()
+    rows = (
+        await db.execute(
+            query.join(StudentProfile, TransportAssignment.student_id == StudentProfile.id)
+            .join(User, StudentProfile.user_id == User.id)
+            .add_columns(User.full_name)
+            .order_by(User.full_name)
+        )
+    ).all()
+    routes = dict(
+        (
+            await db.execute(
+                select(TransportRoute.id, TransportRoute.name).where(
+                    TransportRoute.organization_id == user.organization_id
+                )
+            )
+        ).all()
+    )
+    stops = dict(
+        (
+            await db.execute(
+                select(TransportStop.id, TransportStop.name).where(
+                    TransportStop.organization_id == user.organization_id
+                )
+            )
+        ).all()
+    )
     return [
         {
             "id": r.id,
             "student_id": r.student_id,
+            "student_name": full_name,
             "route_id": r.route_id,
+            "route_name": routes.get(r.route_id),
             "stop_id": r.stop_id,
+            "stop_name": stops.get(r.stop_id),
             "vehicle_id": r.vehicle_id,
             "direction": r.direction,
         }
-        for r in rows
+        for r, full_name in rows
     ]
 
 
@@ -634,3 +690,164 @@ async def delete_device(
     await db.delete(row)
     await db.commit()
     return {"id": device_id, "deleted": True}
+
+
+@router.patch("/routes/{route_id}")
+async def update_route(
+    route_id: int,
+    data: RouteUpdate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rename a route, change its fee, or retire it. Nothing is deleted here."""
+    row = await _route(db, user.organization_id, route_id)
+    changed = {}
+    if data.name is not None:
+        row.name = data.name.strip()
+        changed["name"] = row.name
+    if data.code is not None:
+        row.code = data.code.strip() or None
+        changed["code"] = row.code
+    if data.start_point is not None:
+        row.start_point = data.start_point.strip() or None
+        changed["start_point"] = row.start_point
+    if data.end_point is not None:
+        row.end_point = data.end_point.strip() or None
+        changed["end_point"] = row.end_point
+    if data.monthly_fee is not None:
+        row.monthly_fee = data.monthly_fee
+        changed["monthly_fee"] = row.monthly_fee
+    if data.is_active is not None:
+        row.is_active = data.is_active
+        changed["is_active"] = row.is_active
+    if changed:
+        await record_activity(
+            db, user.organization_id, user.id, "transport.route_updated",
+            entity_type="transport_route", entity_id=row.id, details=changed,
+        )
+    await db.commit()
+    await db.refresh(row)
+    stops = (
+        await db.execute(
+            select(func.count(TransportStop.id)).where(TransportStop.route_id == row.id)
+        )
+    ).scalar_one()
+    riders = (
+        await db.execute(
+            select(func.count(TransportAssignment.id)).where(
+                TransportAssignment.route_id == row.id
+            )
+        )
+    ).scalar_one()
+    return _route_row(row, stops, riders)
+
+
+@router.patch("/routes/{route_id}/stops/{stop_id}")
+async def update_stop(
+    route_id: int,
+    stop_id: int,
+    data: StopUpdate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rename a stop, move it in the order, or change its pickup and drop times."""
+    await _route(db, user.organization_id, route_id)
+    row = (
+        await db.execute(
+            select(TransportStop).where(
+                TransportStop.id == stop_id,
+                TransportStop.route_id == route_id,
+                TransportStop.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Stop not found on this route")
+    changed = {}
+    if data.name is not None:
+        row.name = data.name.strip()
+        changed["name"] = row.name
+    if data.sequence is not None:
+        row.sequence = data.sequence
+        changed["sequence"] = row.sequence
+    if data.pickup_time is not None:
+        row.pickup_time = data.pickup_time.strip() or None
+        changed["pickup_time"] = row.pickup_time
+    if data.drop_time is not None:
+        row.drop_time = data.drop_time.strip() or None
+        changed["drop_time"] = row.drop_time
+    if data.latitude is not None:
+        row.latitude = data.latitude
+        changed["latitude"] = data.latitude
+    if data.longitude is not None:
+        row.longitude = data.longitude
+        changed["longitude"] = data.longitude
+    if data.monthly_fee is not None:
+        row.monthly_fee = data.monthly_fee
+        changed["monthly_fee"] = row.monthly_fee
+    if changed:
+        await record_activity(
+            db, user.organization_id, user.id, "transport.stop_updated",
+            entity_type="transport_stop", entity_id=row.id, details=changed,
+        )
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "id": row.id,
+        "route_id": row.route_id,
+        "name": row.name,
+        "sequence": row.sequence,
+        "pickup_time": row.pickup_time,
+        "drop_time": row.drop_time,
+        "latitude": row.latitude,
+        "longitude": row.longitude,
+        "monthly_fee": row.monthly_fee,
+    }
+
+
+@router.patch("/vehicles/{vehicle_id}")
+async def update_vehicle(
+    vehicle_id: int,
+    data: VehicleUpdate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Change a bus: its plate, seats, driver, or the route it runs."""
+    row = await _vehicle(db, user.organization_id, vehicle_id)
+    if data.route_id is not None:
+        await _route(db, user.organization_id, data.route_id)
+    changed = {}
+    if data.registration is not None:
+        row.registration = data.registration.strip().upper()
+        changed["registration"] = row.registration
+    if data.capacity is not None:
+        row.capacity = data.capacity
+        changed["capacity"] = row.capacity
+    if data.route_id is not None:
+        row.route_id = data.route_id
+        changed["route_id"] = row.route_id
+    if data.driver_name is not None:
+        row.driver_name = data.driver_name.strip() or None
+        changed["driver_name"] = row.driver_name
+    if data.driver_phone is not None:
+        row.driver_phone = data.driver_phone.strip() or None
+        changed["driver_phone"] = row.driver_phone
+    if data.attendant_name is not None:
+        row.attendant_name = data.attendant_name.strip() or None
+        changed["attendant_name"] = row.attendant_name
+    if changed:
+        await record_activity(
+            db, user.organization_id, user.id, "transport.vehicle_updated",
+            entity_type="transport_vehicle", entity_id=row.id, details=changed,
+        )
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "id": row.id,
+        "registration": row.registration,
+        "capacity": row.capacity,
+        "route_id": row.route_id,
+        "driver_name": row.driver_name,
+        "driver_phone": row.driver_phone,
+        "attendant_name": row.attendant_name,
+    }
