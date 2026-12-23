@@ -202,6 +202,12 @@ class AppShell extends StatefulWidget {
       permission: 'attendance.view',
       section: 'Academics',
     ),
+    NavDestinationItem(
+      title: 'Health records',
+      icon: Icons.medical_information_rounded,
+      permission: 'students.view',
+      section: 'Services',
+    ),
   ];
 
   @override
