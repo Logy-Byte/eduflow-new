@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, has_any_permission, own_student_ids, record_activity
 from app.core.db import get_db
-from app.models import SportsMatch, StudentAward, StudentProfile, User
+from app.models import SchoolClass, SportsMatch, StudentAward, StudentProfile, User
 
 router = APIRouter(prefix="/achievements", tags=["Awards and matches"])
 
@@ -140,7 +140,25 @@ async def list_awards(
     if not _staff(user):
         own = await own_student_ids(db, user)
         rows = [r for r in rows if r.student_id in own]
-    return [_award_out(r) for r in rows]
+    if not rows:
+        return []
+    # An award board names the child, not their id.
+    names = {
+        sid: (full_name, klass)
+        for sid, full_name, klass in (
+            await db.execute(
+                select(StudentProfile.id, User.full_name, SchoolClass.name)
+                .join(User, StudentProfile.user_id == User.id)
+                .outerjoin(SchoolClass, StudentProfile.class_id == SchoolClass.id)
+                .where(StudentProfile.organization_id == user.organization_id)
+            )
+        ).all()
+    }
+    return [
+        {**_award_out(r), "student_name": (names.get(r.student_id) or (None, None))[0],
+         "class_name": (names.get(r.student_id) or (None, None))[1]}
+        for r in rows
+    ]
 
 
 @router.delete("/awards/{award_id}")
