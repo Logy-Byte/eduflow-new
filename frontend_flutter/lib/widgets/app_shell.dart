@@ -196,6 +196,12 @@ class AppShell extends StatefulWidget {
       permission: 'exams.view',
       section: 'Academics',
     ),
+    NavDestinationItem(
+      title: 'Attendance fixes',
+      icon: Icons.rule_rounded,
+      permission: 'attendance.view',
+      section: 'Academics',
+    ),
   ];
 
   @override

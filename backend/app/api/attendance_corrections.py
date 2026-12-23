@@ -9,7 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, has_any_permission, record_activity
 from app.core.db import get_db
-from app.models import AttendanceCorrection, StudentAttendance, User
+from app.models import (
+    AttendanceCorrection,
+    SchoolClass,
+    StudentAttendance,
+    StudentProfile,
+    User,
+)
 
 router = APIRouter(prefix="/attendance/corrections", tags=["Attendance corrections"])
 
@@ -119,7 +125,44 @@ async def list_corrections(
     rows = (
         await db.execute(query.order_by(AttendanceCorrection.requested_at.desc()).limit(300))
     ).scalars().all()
-    return [_out(r) for r in rows]
+    if not rows:
+        return []
+    # A correction queue has to name the child and the class, not just ids.
+    students = {
+        sid: (full_name, roll)
+        for sid, full_name, roll in (
+            await db.execute(
+                select(StudentProfile.id, User.full_name, StudentProfile.roll_number)
+                .join(User, StudentProfile.user_id == User.id)
+                .where(StudentProfile.organization_id == user.organization_id)
+            )
+        ).all()
+    }
+    classes = {
+        cid: (name, section)
+        for cid, name, section in (
+            await db.execute(
+                select(SchoolClass.id, SchoolClass.name, SchoolClass.section).where(
+                    SchoolClass.organization_id == user.organization_id
+                )
+            )
+        ).all()
+    }
+    out = []
+    for row in rows:
+        student = students.get(row.student_id)
+        klass = classes.get(row.class_id)
+        out.append(
+            {
+                **_out(row),
+                "student_name": student[0] if student else None,
+                "roll_number": student[1] if student else None,
+                "class_name": (
+                    f"{klass[0]} - {klass[1]}" if klass and klass[1] else (klass[0] if klass else None)
+                ),
+            }
+        )
+    return out
 
 
 @router.post("/{correction_id}/approve")
