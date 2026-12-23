@@ -277,6 +277,12 @@ class AppShell extends StatefulWidget {
       section: 'Operations',
     ),
     NavDestinationItem(
+      title: 'Accounting export',
+      icon: Icons.receipt_long_rounded,
+      permission: 'fees.manage',
+      section: 'Finance',
+    ),
+    NavDestinationItem(
       title: 'Concessions',
       icon: Icons.volunteer_activism_outlined,
       permission: 'fees.manage',

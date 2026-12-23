@@ -47,6 +47,7 @@ import 'screens/campus_ops_screen.dart';
 import 'screens/compliance_screen.dart';
 import 'screens/board_import_screen.dart';
 import 'screens/public_application_screen.dart';
+import 'screens/accounting_screen.dart';
 import 'screens/concessions_screen.dart';
 import 'screens/substitution_screen.dart';
 import 'screens/report_cards_screen.dart';
@@ -331,6 +332,8 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const SubstitutionScreen();
       case 42:
         return const ConcessionsScreen();
+      case 43:
+        return const AccountingScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }
