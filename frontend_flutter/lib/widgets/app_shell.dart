@@ -184,6 +184,12 @@ class AppShell extends StatefulWidget {
       permission: 'exams.view',
       section: 'Academics',
     ),
+    NavDestinationItem(
+      title: 'Revaluations',
+      icon: Icons.fact_check_rounded,
+      permission: 'exams.view',
+      section: 'Academics',
+    ),
   ];
 
   @override
