@@ -238,6 +238,12 @@ class AppShell extends StatefulWidget {
       permission: 'settings.view',
       section: 'Operations',
     ),
+    NavDestinationItem(
+      title: 'Campus gate',
+      icon: Icons.badge_rounded,
+      permission: 'students.view',
+      section: 'Operations',
+    ),
   ];
 
   @override
