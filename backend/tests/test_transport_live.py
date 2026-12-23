@@ -98,6 +98,8 @@ async def test_a_tracker_posts_fixes_with_its_own_token_and_the_map_reads_them()
 
         live = (await ac.get("/api/transport/live", headers=h)).json()
         assert live["vehicles"][0]["position"]["longitude"] == 78.35
+        # The board names the run, so a reader does not need a second list.
+        assert live["vehicles"][0]["route_name"] == "North Run"
 
         # Staff can post a fix by hand while no tracker is fitted.
         manual = await ac.post("/api/transport/positions/manual", json={
