@@ -282,6 +282,12 @@ class AppShell extends StatefulWidget {
       permission: 'settings.view',
       section: 'Preferences',
     ),
+    NavDestinationItem(
+      title: 'Push notifications',
+      icon: Icons.notifications_active_outlined,
+      permission: 'settings.view',
+      section: 'Preferences',
+    ),
   ];
 
   @override

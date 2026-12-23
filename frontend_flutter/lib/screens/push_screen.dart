@@ -1,0 +1,516 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../core/api_service.dart';
+import '../core/friendly_error.dart';
+import '../state/auth_provider.dart';
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_toast.dart';
+import '../widgets/eduflow_ui_components.dart';
+
+/// Push notifications: which phones are registered, whether the server can send,
+/// and a way to prove the wiring without waiting for a real event.
+class PushScreen extends StatefulWidget {
+  const PushScreen({super.key});
+
+  @override
+  State<PushScreen> createState() => _PushScreenState();
+}
+
+class _PushScreenState extends State<PushScreen> {
+  static const _tabs = ['My devices', 'Send'];
+
+  String _tab = 'My devices';
+  bool _isLoading = true;
+  Map<String, dynamic> _status = {};
+  List<dynamic> _devices = [];
+  List<dynamic> _people = [];
+
+  final _testTitle = TextEditingController(text: 'Test notification');
+  final _testBody = TextEditingController(text: 'This is a test from EduFlow.');
+  final _sendTitle = TextEditingController();
+  final _sendBody = TextEditingController();
+  int? _sendToId;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _testTitle.dispose();
+    _testBody.dispose();
+    _sendTitle.dispose();
+    _sendBody.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _isLoading = true);
+    try {
+      final results = await Future.wait([
+        ApiService().get('/push/status'),
+        ApiService().get('/push/devices'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _status = results[0] is Map<String, dynamic>
+            ? results[0] as Map<String, dynamic>
+            : {};
+        _devices = results[1] is List ? results[1] as List : [];
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      _toast(friendlyError(e));
+    }
+  }
+
+  Future<void> _loadPeople() async {
+    if (_people.isNotEmpty) return;
+    try {
+      final res = await ApiService().get('/users');
+      if (!mounted) return;
+      setState(() => _people = res is List ? res : []);
+    } catch (e) {
+      if (!mounted) return;
+      _toast(friendlyError(e));
+    }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    EduFlowToast.show(context, message);
+  }
+
+  Future<void> _registerDevice() async {
+    final device = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (ctx) => const _RegisterDeviceDialog(),
+    );
+    if (device == null) return;
+    try {
+      await ApiService().post('/push/devices', device);
+      _toast('Device registered');
+      await _load();
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
+  Future<void> _removeDevice(Map<String, dynamic> device) async {
+    final tail = device['token_tail']?.toString() ?? 'this device';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove this device?'),
+        content: Text(
+            'Ending in $tail. It stops receiving notifications until it is registered again.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final token = device['token']?.toString();
+    if (token == null || token.isEmpty) {
+      _toast('This device cannot be removed from here. Reload and try again.');
+      return;
+    }
+    try {
+      await ApiService()
+          .delete('/push/devices?token=${Uri.encodeQueryComponent(token)}');
+      _toast('Device removed');
+      await _load();
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
+  Future<void> _sendTest() async {
+    final title = _testTitle.text.trim();
+    final body = _testBody.text.trim();
+    if (title.isEmpty || body.isEmpty) {
+      _toast('Add a title and a message');
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      final res = await ApiService()
+          .post('/push/test', {'title': title, 'body': body});
+      final sent = res is Map ? res['sent'] : null;
+      _toast('Sent to $sent device(s)');
+    } catch (e) {
+      _toast(friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _sendToPerson() async {
+    if (_sendToId == null) {
+      _toast('Choose who to notify');
+      return;
+    }
+    final title = _sendTitle.text.trim();
+    final body = _sendBody.text.trim();
+    if (title.isEmpty || body.isEmpty) {
+      _toast('Add a title and a message');
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      final res = await ApiService().post('/push/send', {
+        'title': title,
+        'body': body,
+        'user_id': _sendToId,
+      });
+      final sent = res is Map ? res['sent'] : null;
+      _toast('Sent to $sent device(s)');
+      _sendTitle.clear();
+      _sendBody.clear();
+    } catch (e) {
+      _toast(friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  static String _day(dynamic value) {
+    if (value == null) return '';
+    return value.toString().split('T').first;
+  }
+
+  static IconData _platformIcon(dynamic platform) {
+    switch (platform?.toString()) {
+      case 'ios':
+        return Icons.phone_iphone_rounded;
+      case 'web':
+        return Icons.language_rounded;
+      default:
+        return Icons.phone_android_rounded;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final canManage = auth.hasPermission('settings.manage') ||
+        auth.hasPermission('communications.send');
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return EduFlowModuleScaffold(
+      title: 'Push notifications',
+      subtitle: 'Phones that get alerts, and a way to prove they arrive',
+      icon: Icons.notifications_active_outlined,
+      onReload: _load,
+      floatingActionButton: _tab == 'My devices'
+          ? FloatingActionButton.extended(
+              onPressed: _registerDevice,
+              icon: const Icon(Icons.add),
+              label: const Text('Register a device'),
+            )
+          : null,
+      body: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            EduFlowFilterTabs<String>(
+              items: _tabs,
+              selectedItem: _tab,
+              labelBuilder: (t) => t,
+              onSelected: (t) {
+                setState(() => _tab = t);
+                if (t == 'Send' && canManage) _loadPeople();
+              },
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _tab == 'My devices'
+                      ? _devicesTab(isDark)
+                      : _sendTab(isDark, canManage),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statusBanner(bool isDark) {
+    final configured = _status['configured'] == true;
+    final count = _status['devices'];
+    final message = _status['message']?.toString();
+    final color = configured ? Colors.green : Colors.orange;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(configured ? Icons.check_circle_rounded : Icons.info_outline_rounded,
+                color: color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    configured
+                        ? 'Push is on, sending through ${_status['provider'] ?? 'FCM'}'
+                        : 'Push is off on this server',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    configured
+                        ? '$count device(s) registered for this school.'
+                        : (message ??
+                            'Set the Firebase credentials in the backend environment to turn sending on. Registering devices already works.'),
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white70 : Colors.black54),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _devicesTab(bool isDark) {
+    return ListView(
+      children: [
+        _statusBanner(isDark),
+        const SizedBox(height: 12),
+        if (_devices.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40),
+            child: Text(
+              'No device is registered to you yet. Register the phone that should get your alerts; the app hands out the device token when it starts.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 13, color: isDark ? Colors.white60 : Colors.black54),
+            ),
+          )
+        else
+          ..._devices.map((raw) {
+            final device = raw as Map<String, dynamic>;
+            return Card(
+              child: ListTile(
+                leading: Icon(_platformIcon(device['platform'])),
+                title: Text(
+                    '${device['platform']?.toString() ?? 'device'} · …${device['token_tail'] ?? ''}',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(device['last_seen_at'] != null
+                    ? 'last seen ${_day(device['last_seen_at'])}'
+                    : 'not seen yet'),
+                trailing: TextButton(
+                  onPressed: () => _removeDevice(device),
+                  child: const Text('Remove'),
+                ),
+              ),
+            );
+          }),
+      ],
+    );
+  }
+
+  Widget _sendTab(bool isDark, bool canManage) {
+    return ListView(
+      children: [
+        _statusBanner(isDark),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Send a test to my devices',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text(
+                  'Goes only to the devices registered to you. If the server has no Firebase credentials it answers with the reason instead of pretending to send.',
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.white60 : Colors.black54),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _testTitle,
+                  decoration: const InputDecoration(labelText: 'Title'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _testBody,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Message'),
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    onPressed: _sending ? null : _sendTest,
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                    label: const Text('Send test'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (canManage) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Notify one person',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Sends to that person\'s registered devices only.',
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white60 : Colors.black54),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    initialValue: _sendToId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Person'),
+                    items: _people.map((raw) {
+                      final person = raw as Map<String, dynamic>;
+                      final label = [
+                        person['full_name']?.toString() ?? 'Person',
+                        person['role_name']?.toString() ?? '',
+                      ].where((s) => s.isNotEmpty).join(' · ');
+                      return DropdownMenuItem<int>(
+                        value: person['id'] as int,
+                        child: Text(label, overflow: TextOverflow.ellipsis),
+                      );
+                    }).toList(),
+                    onChanged: (v) => setState(() => _sendToId = v),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _sendTitle,
+                    decoration: const InputDecoration(labelText: 'Title'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _sendBody,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Message'),
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: _sending ? null : _sendToPerson,
+                      icon: const Icon(Icons.send_rounded, size: 18),
+                      label: const Text('Send notification'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _RegisterDeviceDialog extends StatefulWidget {
+  const _RegisterDeviceDialog();
+
+  @override
+  State<_RegisterDeviceDialog> createState() => _RegisterDeviceDialogState();
+}
+
+class _RegisterDeviceDialogState extends State<_RegisterDeviceDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _token = TextEditingController();
+  String _platform = 'android';
+
+  @override
+  void dispose() {
+    _token.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Register a device'),
+      content: SizedBox(
+        width: 440,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Paste the device token the app shows when it starts. The same token registered again just refreshes it.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _token,
+                decoration: const InputDecoration(labelText: 'Device token'),
+                validator: (v) =>
+                    (v ?? '').trim().length < 8 ? 'That token is too short' : null,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _platform,
+                decoration: const InputDecoration(labelText: 'Platform'),
+                items: const [
+                  DropdownMenuItem(value: 'android', child: Text('Android')),
+                  DropdownMenuItem(value: 'ios', child: Text('iOS')),
+                  DropdownMenuItem(value: 'web', child: Text('Web')),
+                ],
+                onChanged: (v) => setState(() => _platform = v ?? 'android'),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(context, {
+              'token': _token.text.trim(),
+              'platform': _platform,
+            });
+          },
+          child: const Text('Register'),
+        ),
+      ],
+    );
+  }
+}

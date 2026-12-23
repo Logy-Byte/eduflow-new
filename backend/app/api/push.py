@@ -148,8 +148,10 @@ async def my_devices(user: User = Depends(get_current_user), db: AsyncSession = 
         )
     ).scalars().all()
     return [
+        # The token is returned to its owner only, so the app can unregister the
+        # device it is looking at without keeping a copy of it elsewhere.
         {"id": r.id, "platform": r.platform, "last_seen_at": r.last_seen_at,
-         "token_tail": r.token[-6:]}
+         "token": r.token, "token_tail": r.token[-6:]}
         for r in rows
     ]
 
