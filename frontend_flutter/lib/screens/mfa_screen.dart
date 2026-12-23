@@ -1,3 +1,5 @@
+import '../widgets/eduflow_module_scaffold.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -68,12 +70,15 @@ class _MfaScreenState extends State<MfaScreen> {
       if (code == null) return;
       final done = await ApiService().post('/mfa/enable', {'code': code});
       if (!mounted) return;
-      final codes = done is Map<String, dynamic> ? done['recovery_codes'] : null;
+      final codes = done is Map<String, dynamic>
+          ? done['recovery_codes']
+          : null;
       if (codes is List && codes.isNotEmpty) {
         await showDialog<void>(
           context: context,
           builder: (ctx) => _RecoveryCodesDialog(
-              codes: codes.map((c) => c.toString()).toList()),
+            codes: codes.map((c) => c.toString()).toList(),
+          ),
         );
       }
       _toast('Two-factor sign-in is on');
@@ -88,8 +93,7 @@ class _MfaScreenState extends State<MfaScreen> {
       context: context,
       builder: (ctx) => const _CodeDialog(
         title: 'Turn off two-factor sign-in',
-        body:
-            'Enter a code from your authenticator app, or one of your recovery codes.',
+        body: 'Enter a code from your authenticator app, or one of your recovery codes.',
         action: 'Turn off',
       ),
     );
@@ -108,22 +112,23 @@ class _MfaScreenState extends State<MfaScreen> {
       context: context,
       builder: (ctx) => const _CodeDialog(
         title: 'New recovery codes',
-        body:
-            'Enter a live code from your authenticator app. The old recovery codes stop working.',
+        body: 'Enter a live code from your authenticator app. The old recovery codes stop working.',
         action: 'Create codes',
       ),
     );
     if (code == null) return;
     try {
-      final res = await ApiService().post('/mfa/recovery-codes', {'code': code});
+      final res = await ApiService().post('/mfa/recovery-codes', {
+        'code': code,
+      });
       if (!mounted) return;
-      final codes =
-          res is Map<String, dynamic> ? res['recovery_codes'] : null;
+      final codes = res is Map<String, dynamic> ? res['recovery_codes'] : null;
       if (codes is List && codes.isNotEmpty) {
         await showDialog<void>(
           context: context,
           builder: (ctx) => _RecoveryCodesDialog(
-              codes: codes.map((c) => c.toString()).toList()),
+            codes: codes.map((c) => c.toString()).toList(),
+          ),
         );
       }
       await _load();
@@ -135,25 +140,17 @@ class _MfaScreenState extends State<MfaScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Two-factor sign-in',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Two-factor sign-in',
+      subtitle: 'Protect your account and manage recovery codes',
+      icon: Icons.shield_outlined,
+      onReload: _load,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(12),
               children: [
-                Card(
+                EduFlowModuleCard(
                   child: Padding(
                     padding: const EdgeInsets.all(20),
                     child: Column(
@@ -162,36 +159,38 @@ class _MfaScreenState extends State<MfaScreen> {
                         Row(
                           children: [
                             Icon(
-                                _enabled
-                                    ? Icons.verified_user_rounded
-                                    : Icons.shield_outlined,
-                                color: _enabled
-                                    ? Colors.green.shade700
-                                    : (isDark
-                                        ? Colors.white54
-                                        : Colors.black45)),
+                              _enabled
+                                  ? Icons.verified_user_rounded
+                                  : Icons.shield_outlined,
+                              color: _enabled
+                                  ? Colors.green.shade700
+                                  : (isDark ? Colors.white54 : Colors.black45),
+                            ),
                             const SizedBox(width: 10),
-                            Text(
+                            Expanded(
+                              child: Text(
                                 _enabled
                                     ? 'Two-factor sign-in is on'
                                     : 'Two-factor sign-in is off',
                                 style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold)),
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 8),
                         Text(
                           _enabled
                               ? 'Your sign-in asks for a code from your authenticator app'
-                                '${_enabledAt == null ? '' : ' since ${_enabledAt!.split('T').first}'}. '
-                                'You have $_codesLeft recovery code(s) left.'
+                                    '${_enabledAt == null ? '' : ' since ${_enabledAt!.split('T').first}'}. '
+                                    'You have $_codesLeft recovery code(s) left.'
                               : 'Your login is protected by your password only. A code from an authenticator app makes it much harder for someone else to sign in as you.',
                           style: TextStyle(
-                              fontSize: 13,
-                              color: isDark
-                                  ? Colors.white70
-                                  : Colors.black87),
+                            fontSize: 13,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                          ),
                         ),
                         const SizedBox(height: 16),
                         Wrap(
@@ -226,8 +225,9 @@ class _MfaScreenState extends State<MfaScreen> {
                 Text(
                   'How it works: you add this account to an authenticator app (Google Authenticator, Authy, 1Password), and the app shows a six-digit code that changes every 30 seconds. Keep the recovery codes somewhere safe: they are the way back in if you lose the phone.',
                   style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.white54 : Colors.black45),
+                    fontSize: 12,
+                    color: isDark ? Colors.white54 : Colors.black45,
+                  ),
                 ),
               ],
             ),
@@ -258,6 +258,7 @@ class _SetupDialogState extends State<_SetupDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Set up two-factor sign-in'),
       content: SizedBox(
         width: 440,
@@ -277,25 +278,26 @@ class _SetupDialogState extends State<_SetupDialog> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .primary
+                    color: Theme.of(context).colorScheme.primary
                         .withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     children: [
                       Expanded(
-                        child: SelectableText(widget.secret,
-                            style: const TextStyle(
-                                fontFamily: 'monospace', fontSize: 13)),
+                        child: SelectableText(
+                          widget.secret,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 13,
+                          ),
+                        ),
                       ),
                       IconButton(
                         tooltip: 'Copy the key',
                         icon: const Icon(Icons.copy_rounded, size: 18),
                         onPressed: () {
-                          Clipboard.setData(
-                              ClipboardData(text: widget.secret));
+                          Clipboard.setData(ClipboardData(text: widget.secret));
                         },
                       ),
                     ],
@@ -313,8 +315,9 @@ class _SetupDialogState extends State<_SetupDialog> {
                   controller: _code,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                      labelText: 'Code from the app',
-                      hintText: '123456'),
+                    labelText: 'Code from the app',
+                    hintText: '123456',
+                  ),
                   validator: (v) {
                     final text = (v ?? '').trim();
                     if (text.length < 6) return 'Enter the six-digit code';
@@ -376,6 +379,7 @@ class _CodeDialogState extends State<_CodeDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.title),
       content: SizedBox(
         width: 400,
@@ -421,6 +425,7 @@ class _RecoveryCodesDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Save your recovery codes'),
       content: SizedBox(
         width: 400,
@@ -440,9 +445,14 @@ class _RecoveryCodesDialog extends StatelessWidget {
                 color: Colors.black.withValues(alpha: 0.05),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: SelectableText(codes.join('\n'),
-                  style: const TextStyle(
-                      fontFamily: 'monospace', fontSize: 13, height: 1.5)),
+              child: SelectableText(
+                codes.join('\n'),
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 13,
+                  height: 1.5,
+                ),
+              ),
             ),
           ],
         ),

@@ -1,3 +1,5 @@
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api_service.dart';
@@ -86,26 +88,18 @@ class _CampusGateScreenState extends State<CampusGateScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Campus gate',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
+    return EduFlowModuleScaffold(
+      title: 'Campus gate',
+      subtitle: 'Visitor check-in and campus movement',
+      icon: Icons.door_front_door_outlined,
+      onReload: _load,
+      floatingActionButton: EduFlowAdaptiveFab(
         onPressed: _checkIn,
         icon: const Icon(Icons.login_rounded),
         label: const Text('Sign in a visitor'),
       ),
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -130,9 +124,8 @@ class _CampusGateScreenState extends State<CampusGateScreen> {
                                 : 'No visitor has been signed in today.',
                             style: TextStyle(
                                 fontSize: 13,
-                                color: isDark
-                                    ? Colors.white60
-                                    : Colors.black54),
+                                color:
+                                    isDark ? Colors.white60 : Colors.black54),
                           ),
                         )
                       : ListView.separated(
@@ -140,9 +133,10 @@ class _CampusGateScreenState extends State<CampusGateScreen> {
                           separatorBuilder: (_, __) =>
                               const SizedBox(height: 10),
                           itemBuilder: (context, i) {
-                            final visitor = _visitors[i] as Map<String, dynamic>;
+                            final visitor =
+                                _visitors[i] as Map<String, dynamic>;
                             final inside = visitor['status'] == 'in';
-                            return Card(
+                            return EduFlowModuleCard(
                               child: ListTile(
                                 leading: Container(
                                   padding: const EdgeInsets.all(9),
@@ -242,8 +236,8 @@ class _VisitorDialogState extends State<_VisitorDialog> {
                 TextFormField(
                   controller: _phone,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                      labelText: 'Phone (optional)'),
+                  decoration:
+                      const InputDecoration(labelText: 'Phone (optional)'),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
