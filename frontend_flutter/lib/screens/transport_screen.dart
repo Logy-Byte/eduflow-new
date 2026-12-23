@@ -6,7 +6,9 @@ import '../core/friendly_error.dart';
 import '../state/auth_provider.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
+import '../widgets/transport_fee_run.dart';
 import '../widgets/transport_forms.dart';
+import '../widgets/transport_live_board.dart';
 import 'transport_route_screen.dart';
 
 /// Transport: the bus runs, the buses that drive them, and who rides where.
@@ -18,7 +20,7 @@ class TransportScreen extends StatefulWidget {
 }
 
 class _TransportScreenState extends State<TransportScreen> {
-  static const _tabs = ['Routes', 'Buses', 'Riders'];
+  static const _allTabs = ['Routes', 'Buses', 'Riders', 'Fees', 'Live'];
 
   String _tab = 'Routes';
   String _search = '';
@@ -248,6 +250,11 @@ class _TransportScreenState extends State<TransportScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final canManage = auth.hasPermission('students.manage');
+    final canSeeFees = auth.hasPermission('fees.manage') ||
+        auth.hasPermission('fees.collect') ||
+        auth.hasPermission('reports.view');
+    final tabs = _allTabs.where((t) => t != 'Fees' || canSeeFees).toList();
+    final activeTab = tabs.contains(_tab) ? _tab : tabs.first;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Transport',
@@ -261,21 +268,21 @@ class _TransportScreenState extends State<TransportScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      floatingActionButton: canManage
+      floatingActionButton: canManage && (activeTab == 'Routes' || activeTab == 'Buses' || activeTab == 'Riders')
           ? FloatingActionButton.extended(
               onPressed: () {
-                if (_tab == 'Routes') {
+                if (activeTab == 'Routes') {
                   _saveRoute();
-                } else if (_tab == 'Buses') {
+                } else if (activeTab == 'Buses') {
                   _saveVehicle();
                 } else {
                   _assignRider();
                 }
               },
               icon: const Icon(Icons.add),
-              label: Text(_tab == 'Routes'
+              label: Text(activeTab == 'Routes'
                   ? 'Add route'
-                  : _tab == 'Buses'
+                  : activeTab == 'Buses'
                       ? 'Add bus'
                       : 'Add student'),
             )
@@ -286,20 +293,24 @@ class _TransportScreenState extends State<TransportScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             EduFlowFilterTabs<String>(
-              items: _tabs,
-              selectedItem: _tab,
+              items: tabs,
+              selectedItem: activeTab,
               labelBuilder: (t) => t,
               onSelected: (t) => setState(() => _tab = t),
             ),
             const SizedBox(height: 16),
             Expanded(
-              child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _tab == 'Routes'
-                      ? _routesList(canManage)
-                      : _tab == 'Buses'
-                          ? _vehiclesList(canManage)
-                          : _ridersList(canManage),
+              child: activeTab == 'Fees'
+                  ? TransportFeeRun(canRun: auth.hasPermission('fees.manage'))
+                  : activeTab == 'Live'
+                      ? const TransportLiveBoard()
+                      : _isLoading
+                          ? const Center(child: CircularProgressIndicator())
+                          : activeTab == 'Routes'
+                              ? _routesList(canManage)
+                              : activeTab == 'Buses'
+                                  ? _vehiclesList(canManage)
+                                  : _ridersList(canManage),
             ),
           ],
         ),

@@ -59,6 +59,9 @@ async def test_route_fee_is_previewed_and_billed_once():
         assert body["riders"] == 1 and body["to_bill"] == 1
         assert body["total"] == 1200
         assert body["rows"][0]["amount"] == 1200
+        # The screen shows a name, not an id.
+        assert body["rows"][0]["student_name"] == "Rider Child"
+        assert body["rows"][0]["route_name"] == "North Loop"
 
         dry = await ac.post("/api/transport-billing/run", json={"month": "2027-01", "dry_run": True}, headers=h)
         assert dry.status_code == 200 and dry.json()["would_create"] == 1
@@ -67,6 +70,7 @@ async def test_route_fee_is_previewed_and_billed_once():
         run = await ac.post("/api/transport-billing/run", json={"month": "2027-01"}, headers=h)
         assert run.status_code == 200, run.text
         assert run.json()["created"] == 1 and run.json()["total"] == 1200
+        assert run.json()["invoices"][0]["student_name"] == "Rider Child"
 
         invoices = (await ac.get("/api/fees/invoices", headers=h)).json()
         assert len(invoices) == 1
@@ -83,7 +87,8 @@ async def test_route_fee_is_previewed_and_billed_once():
         assert after["already_billed"] == 1 and after["to_bill"] == 0
 
         audit = (await ac.get("/api/reports/audit-trail?action=transport_billed", headers=h)).json()
-        assert audit and audit[0]["details"]["invoices"] == 1
+        # Newest first: the second run billed nobody, so look for the run that did.
+        assert audit and any(row["details"]["invoices"] == 1 for row in audit)
 
 
 @pytest.mark.asyncio
@@ -114,8 +119,14 @@ async def test_a_stop_fee_overrides_the_route_and_a_zero_fee_is_not_billed():
             "student_id": sid, "route_id": free_route["id"]}, headers=h)).status_code == 200
         zero = (await ac.get("/api/transport-billing/preview?month=2027-03", headers=h)).json()
         assert zero["zero_fee"] >= 1
-        assert zero["total"] == 0
-        assert (await ac.post("/api/transport-billing/run", json={"month": "2027-03"}, headers=h)).json()["created"] == 0
+        # The walker owes nothing; the child still on the paid stop owes 1500.
+        walker = [row for row in zero["rows"] if row["student_id"] == sid][0]
+        assert walker["amount"] == 0 and walker["will_bill"] is False
+        assert zero["total"] == 1500
+        march = (await ac.post("/api/transport-billing/run", json={"month": "2027-03"}, headers=h)).json()
+        # Only the child on the paid stop is billed; the walker is left alone.
+        assert march["created"] == 1 and march["total"] == 1500
+        assert march["invoices"][0]["student_id"] == sid2
 
         bad = await ac.get("/api/transport-billing/preview?month=2027-13", headers=h)
         assert bad.status_code == 422

@@ -263,6 +263,15 @@ async def live_positions(
             )
         )
     ).scalars().all()
+    routes = dict(
+        (
+            await db.execute(
+                select(TransportRoute.id, TransportRoute.name).where(
+                    TransportRoute.organization_id == user.organization_id
+                )
+            )
+        ).all()
+    )
     out = []
     for vehicle in vehicles:
         last = (
@@ -280,6 +289,7 @@ async def live_positions(
             "vehicle_id": vehicle.id,
             "registration": vehicle.registration,
             "route_id": vehicle.route_id,
+            "route_name": routes.get(vehicle.route_id),
             "position": _position_out(last) if last else None,
         })
     return {"vehicles": out, "message": None if any(v["position"] for v in out) else (

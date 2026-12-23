@@ -45,9 +45,11 @@ def _title(month: str) -> str:
 async def _rider_fees(db: AsyncSession, org_id: int, class_id: Optional[int]):
     """Every rider with their fee for the month: the stop's fee if it has one, else the route's."""
     query = (
-        select(TransportAssignment, TransportRoute, TransportStop)
+        select(TransportAssignment, TransportRoute, TransportStop, StudentProfile, User)
         .join(TransportRoute, TransportAssignment.route_id == TransportRoute.id)
         .outerjoin(TransportStop, TransportAssignment.stop_id == TransportStop.id)
+        .join(StudentProfile, TransportAssignment.student_id == StudentProfile.id)
+        .join(User, StudentProfile.user_id == User.id)
         .where(
             TransportAssignment.organization_id == org_id,
             TransportRoute.is_active.is_(True),
@@ -63,11 +65,13 @@ async def _rider_fees(db: AsyncSession, org_id: int, class_id: Optional[int]):
         )
     rows = (await db.execute(query)).all()
     out = []
-    for assignment, route, stop in rows:
+    for assignment, route, stop, profile, learner in rows:
         fee = stop.monthly_fee if (stop is not None and stop.monthly_fee is not None) else (route.monthly_fee or 0)
         out.append(
             {
                 "student_id": assignment.student_id,
+                "student_name": learner.full_name if learner else None,
+                "admission_number": profile.admission_number if profile else None,
                 "route_id": route.id,
                 "route_name": route.name,
                 "stop_id": stop.id if stop is not None else None,
@@ -157,7 +161,9 @@ async def run_billing(
             status="unpaid",
         )
         db.add(invoice)
-        created.append({"student_id": rider["student_id"], "invoice_number": number,
+        created.append({"student_id": rider["student_id"],
+                        "student_name": rider.get("student_name"),
+                        "invoice_number": number,
                         "amount": rider["amount"], "route": rider["route_name"]})
     await db.commit()
     await record_activity(
