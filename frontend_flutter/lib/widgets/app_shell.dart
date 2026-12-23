@@ -208,6 +208,12 @@ class AppShell extends StatefulWidget {
       permission: 'students.view',
       section: 'Services',
     ),
+    NavDestinationItem(
+      title: 'Awards and matches',
+      icon: Icons.emoji_events_rounded,
+      permission: 'students.view',
+      section: 'Services',
+    ),
   ];
 
   @override
