@@ -277,6 +277,12 @@ class AppShell extends StatefulWidget {
       section: 'Operations',
     ),
     NavDestinationItem(
+      title: 'Teacher substitution',
+      icon: Icons.swap_horiz_rounded,
+      permission: 'timetable.manage',
+      section: 'Academics',
+    ),
+    NavDestinationItem(
       title: 'Board result imports',
       icon: Icons.upload_file_rounded,
       permission: 'exams.manage',

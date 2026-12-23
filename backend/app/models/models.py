@@ -335,6 +335,27 @@ class TimetableSlot(Base):
     shift = relationship("Shift")
 
 
+class Substitution(Base):
+    """Cover for an absent teacher: who takes which period, and whether the class was told."""
+    __tablename__ = "teacher_substitutions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    cover_date = Column(Date, nullable=False, index=True)
+    timetable_slot_id = Column(Integer, ForeignKey("timetable_slots.id"), nullable=True)
+    absent_teacher_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    substitute_teacher_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    class_id = Column(Integer, ForeignKey("school_classes.id"), nullable=True)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=True)
+    period_number = Column(Integer, nullable=True)
+    start_time = Column(String(10), nullable=True)
+    end_time = Column(String(10), nullable=True)
+    reason = Column(String(200), nullable=True)
+    status = Column(String(20), default="arranged")  # arranged, covered, cancelled
+    notified = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class StudentAttendance(Base):
     """Daily or Period Attendance."""
     __tablename__ = "student_attendances"
