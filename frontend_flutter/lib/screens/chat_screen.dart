@@ -1,9 +1,12 @@
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
 import '../core/friendly_error.dart';
 import '../widgets/eduflow_toast.dart';
+import '../widgets/api_error_notice.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -17,6 +20,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _messageController = TextEditingController();
   final String _currentChannel = 'general';
   bool _isLoading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -25,15 +29,24 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _loadMessages() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
-      final res = await ApiService().get('/chat/messages', queryParams: {'channel': _currentChannel});
+      final res = await ApiService()
+          .get('/chat/messages', queryParams: {'channel': _currentChannel});
+      if (!mounted) return;
       setState(() {
         _messages = res is List ? res : [];
         _isLoading = false;
       });
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = friendlyError(e);
+      });
     }
   }
 
@@ -60,8 +73,9 @@ class _ChatScreenState extends State<ChatScreen> {
     final myUserId = auth.user?.id;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Campus Communication & Channels', style: TextStyle(fontWeight: FontWeight.bold)),
+      appBar: AppBar(leading: EduFlowBackButton.maybe(context), 
+        title: const Text('Campus channels',
+            style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       body: Column(
         children: [
@@ -70,15 +84,33 @@ class _ChatScreenState extends State<ChatScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             decoration: BoxDecoration(
               color: Theme.of(context).cardColor,
-              border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+              border: Border(
+                  bottom: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant)),
             ),
             child: Row(
               children: [
-                Icon(Icons.tag, color: Theme.of(context).colorScheme.primary, size: 20),
+                EduFlowIcon(Icons.tag,
+                    color: Theme.of(context).colorScheme.primary, size: 20),
                 const SizedBox(width: 8),
-                const Text('general-announcements', style: TextStyle(fontWeight: FontWeight.bold)),
-                const Spacer(),
-                Text('${auth.org?.name}', style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      const Text('general-announcements',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                      if (auth.org?.name != null)
+                        Text('${auth.org?.name}',
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis)
+                    ])),
               ],
             ),
           ),
@@ -87,58 +119,99 @@ class _ChatScreenState extends State<ChatScreen> {
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
-                : ListView.builder(
-                    padding: const EdgeInsets.all(20),
-                    itemCount: _messages.length,
-                    itemBuilder: (context, i) {
-                      final m = _messages[i];
-                      final isMe = m['sender_id'] == myUserId;
+                : _loadError != null
+                    ? Center(
+                        child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: ApiErrorNotice(
+                                message: _loadError!, onRetry: _loadMessages)))
+                    : _messages.isEmpty
+                        ? Center(
+                            child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text('No messages yet.',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurfaceVariant))))
+                        : ListView.builder(
+                            padding: const EdgeInsets.all(20),
+                            itemCount: _messages.length,
+                            itemBuilder: (context, i) {
+                              final m = _messages[i];
+                              final isMe = m['sender_id'] == myUserId;
 
-                      return Align(
-                        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          constraints: const BoxConstraints(maxWidth: 480),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: isMe ? Theme.of(context).colorScheme.primary : Theme.of(context).cardColor,
-                            borderRadius: BorderRadius.circular(12),
-                            border: isMe ? null : Border.all(color: Colors.grey.shade200),
-                            boxShadow: [
-                              BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 4, offset: const Offset(0, 2)),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (!isMe) ...[
-                                Text(
-                                  m['sender_name'] ?? 'Faculty',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Theme.of(context).colorScheme.primary),
+                              return Align(
+                                alignment: isMe
+                                    ? Alignment.centerRight
+                                    : Alignment.centerLeft,
+                                child: Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 480),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 12),
+                                  decoration: BoxDecoration(
+                                    color: isMe
+                                        ? Theme.of(context).colorScheme.primary
+                                        : Theme.of(context).cardColor,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: isMe
+                                        ? null
+                                        : Border.all(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .outlineVariant),
+                                    boxShadow: [
+                                      BoxShadow(
+                                          color: Colors.black.withOpacity(0.04),
+                                          blurRadius: 4,
+                                          offset: const Offset(0, 2)),
+                                    ],
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (!isMe) ...[
+                                        Text(
+                                          m['sender_name'] ?? 'Faculty',
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 11,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .primary),
+                                        ),
+                                        const SizedBox(height: 4),
+                                      ],
+                                      Text(
+                                        m['message'] ?? '',
+                                        style: TextStyle(
+                                          color: isMe ? Colors.white : null,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                const SizedBox(height: 4),
-                              ],
-                              Text(
-                                m['message'] ?? '',
-                                style: TextStyle(
-                                  color: isMe ? Colors.white : null,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ],
+                              );
+                            },
                           ),
-                        ),
-                      );
-                    },
-                  ),
           ),
 
           // Input field
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(
+                16, 16, 16, 16 + AppShell.floatingBarInset(context)),
             decoration: BoxDecoration(
               color: Theme.of(context).cardColor,
-              border: Border(top: BorderSide(color: Colors.grey.shade200)),
+              border: Border(
+                  top: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant)),
             ),
             child: Row(
               children: [
@@ -146,17 +219,21 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: TextField(
                     controller: _messageController,
                     decoration: InputDecoration(
-                      hintText: 'Type a message to the campus...',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      hintText: 'Write a campus message…',
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 12),
                     ),
                     onSubmitted: (_) => _sendMessage(),
                   ),
                 ),
                 const SizedBox(width: 12),
                 IconButton.filled(
-                  style: IconButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.primary),
-                  icon: const Icon(Icons.send, size: 20, color: Colors.white),
+                  style: IconButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.primary),
+                  icon: const EduFlowIcon(Icons.send, size: 20, color: Colors.white),
+                  tooltip: 'Send message',
                   onPressed: _sendMessage,
                 ),
               ],

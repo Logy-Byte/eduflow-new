@@ -1,3 +1,9 @@
+import '../widgets/eduflow_spring_switch.dart';
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import '../widgets/eduflow_paginator.dart';
+import '../widgets/academic_page.dart';
+import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +13,7 @@ import '../core/constants.dart';
 import '../core/friendly_error.dart';
 import '../state/auth_provider.dart';
 import '../widgets/eduflow_toast.dart';
+import '../widgets/rounded_expandable_search.dart';
 
 /// Promote a whole class after exams, promote one student, move a student to
 /// any class, or roll a whole academic year over. Every move is written to the
@@ -22,6 +29,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 5, vsync: this);
 
+  int _historyPage = 0, _historyPageSize = 20;
   bool _loading = true;
   String? _loadError;
   List<dynamic> _classes = [];
@@ -70,6 +78,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
 
   @override
   void dispose() {
+    _historySearchController.dispose();
     _tabs.dispose();
     _classReason.dispose();
     _singleReason.dispose();
@@ -142,6 +151,10 @@ class _PromotionsScreenState extends State<PromotionsScreen>
   }
 
   Future<void> _run(Future<void> Function() action) async {
+    if (!mounted ||
+        _busy ||
+        !context.read<AuthProvider>().hasPermission('promotions.manage'))
+      return;
     setState(() => _busy = true);
     try {
       await action();
@@ -157,6 +170,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
       _toast('Pick the class to promote from', type: ToastType.warning);
       return;
     }
+    final scope = (_fromClassId, _toClassId, _classExamId);
     setState(() {
       _previewLoading = true;
       _preview = null;
@@ -167,7 +181,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
         if (_toClassId != null) 'to_class_id': _toClassId,
         if (_classExamId != null) 'exam_id': _classExamId,
       });
-      if (!mounted) return;
+      if (!mounted || scope != (_fromClassId, _toClassId, _classExamId)) return;
       setState(() => _preview = (res as Map?)?.cast<String, dynamic>());
     } catch (e) {
       _toast(friendlyError(e), type: ToastType.error);
@@ -178,7 +192,8 @@ class _PromotionsScreenState extends State<PromotionsScreen>
 
   Future<void> _promoteClass() async {
     if (_fromClassId == null || _toClassId == null) {
-      _toast('Pick both the source and the target class', type: ToastType.warning);
+      _toast('Pick both the source and the target class',
+          type: ToastType.warning);
       return;
     }
     final count = (_preview?['student_count'] ?? 0) as int;
@@ -192,10 +207,12 @@ class _PromotionsScreenState extends State<PromotionsScreen>
         'from_class_id': _fromClassId,
         'to_class_id': _toClassId,
         if (_classExamId != null) 'exam_id': _classExamId,
-        if (_classReason.text.trim().isNotEmpty) 'reason': _classReason.text.trim(),
+        if (_classReason.text.trim().isNotEmpty)
+          'reason': _classReason.text.trim(),
       });
       final moved = (res as Map?)?['promoted_count'] ?? 0;
       _toast('$moved students promoted', type: ToastType.success);
+      if (!mounted) return;
       setState(() {
         _preview = null;
         _classReason.clear();
@@ -209,16 +226,18 @@ class _PromotionsScreenState extends State<PromotionsScreen>
       _toast('Pick the student and the target class', type: ToastType.warning);
       return;
     }
-    final ok = await _confirm(
-        'Promote this student?', 'The move is recorded in their class history.');
+    final ok = await _confirm('Promote this student?',
+        'The move is recorded in their class history.');
     if (!ok) return;
     await _run(() async {
       await ApiService().post('/promotions/student/$_singleStudentId', {
         'to_class_id': _singleTargetClassId,
         if (_singleExamId != null) 'exam_id': _singleExamId,
-        if (_singleReason.text.trim().isNotEmpty) 'reason': _singleReason.text.trim(),
+        if (_singleReason.text.trim().isNotEmpty)
+          'reason': _singleReason.text.trim(),
       });
       _toast('Student promoted', type: ToastType.success);
+      if (!mounted) return;
       setState(() => _singleReason.clear());
       await _loadAll();
     });
@@ -244,6 +263,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
         'reason': _transferReason.text.trim(),
       });
       _toast('Student moved', type: ToastType.success);
+      if (!mounted) return;
       setState(() => _transferReason.clear());
       await _loadAll();
     });
@@ -311,7 +331,9 @@ class _PromotionsScreenState extends State<PromotionsScreen>
       });
       final promoted = (res as Map?)?['promoted_count'] ?? 0;
       final graduated = (res as Map?)?['graduated_count'] ?? 0;
-      _toast('$promoted promoted, $graduated graduated', type: ToastType.success);
+      _toast('$promoted promoted, $graduated graduated',
+          type: ToastType.success);
+      if (!mounted) return;
       setState(() => _planRows = []);
       await _loadAll();
     });
@@ -324,8 +346,12 @@ class _PromotionsScreenState extends State<PromotionsScreen>
         title: Text(title),
         content: Text(body),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirm')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Confirm')),
         ],
       ),
     );
@@ -339,7 +365,8 @@ class _PromotionsScreenState extends State<PromotionsScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      backgroundColor:
+          isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _loadError != null
@@ -350,7 +377,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
                     TabBar(
                       controller: _tabs,
                       isScrollable: true,
-                      labelColor: AppConstants.primaryIndigo,
+                      labelColor: Theme.of(context).colorScheme.primary,
                       tabs: const [
                         Tab(text: 'Whole class'),
                         Tab(text: 'One student'),
@@ -383,9 +410,11 @@ class _PromotionsScreenState extends State<PromotionsScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline, size: 42, color: Colors.redAccent),
+            const EduFlowIcon(Icons.error_outline,
+                size: 42, color: Colors.redAccent),
             const SizedBox(height: 12),
-            Text(_loadError ?? 'Something went wrong', textAlign: TextAlign.center),
+            Text(_loadError ?? 'Something went wrong',
+                textAlign: TextAlign.center),
             const SizedBox(height: 16),
             FilledButton(onPressed: _loadAll, child: const Text('Try again')),
           ],
@@ -402,11 +431,22 @@ class _PromotionsScreenState extends State<PromotionsScreen>
         margin: const EdgeInsets.only(right: 10),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
+          color: Theme.of(context).colorScheme.surface,
+          border:
+              Border.all(color: Theme.of(context).colorScheme.outlineVariant),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Text('$label  $value',
-            style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 12)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 3),
+          Text(value,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700)),
+        ]),
       );
     }
 
@@ -415,10 +455,13 @@ class _PromotionsScreenState extends State<PromotionsScreen>
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
       child: Row(
         children: [
-          chip('Total moves', '$total', AppConstants.primaryIndigo),
-          chip('Class runs', '${byType['class_promotion'] ?? 0}', AppConstants.accentEmerald),
-          chip('Single', '${byType['single_promotion'] ?? 0}', AppConstants.accentAmber),
-          chip('Transfers', '${byType['transfer'] ?? 0}', AppConstants.accentRose),
+          chip('Total moves', '$total', Theme.of(context).colorScheme.primary),
+          chip('Class runs', '${byType['class_promotion'] ?? 0}',
+              AppConstants.accentEmerald),
+          chip('Single', '${byType['single_promotion'] ?? 0}',
+              AppConstants.accentAmber),
+          chip('Transfers', '${byType['transfer'] ?? 0}',
+              AppConstants.accentRose),
           chip('Roll-over', '${byType['rollover'] ?? 0}', Colors.blueGrey),
         ],
       ),
@@ -426,7 +469,9 @@ class _PromotionsScreenState extends State<PromotionsScreen>
   }
 
   Widget _sectionCard(
-      {required String title, String? subtitle, required List<Widget> children}) {
+      {required String title,
+      String? subtitle,
+      required List<Widget> children}) {
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Padding(
@@ -434,10 +479,13 @@ class _PromotionsScreenState extends State<PromotionsScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(title,
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             if (subtitle != null) ...[
               const SizedBox(height: 4),
-              Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+              Text(subtitle,
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
             ],
             const SizedBox(height: 14),
             ...children,
@@ -454,10 +502,11 @@ class _PromotionsScreenState extends State<PromotionsScreen>
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<int>(
+      child: EduFlowSearchSelect<int>(
         value: value,
         isExpanded: true,
-        decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+        decoration: InputDecoration(
+            labelText: label, border: const OutlineInputBorder()),
         items: _classes
             .map((c) => DropdownMenuItem<int>(
                   value: c['id'] as int,
@@ -476,14 +525,16 @@ class _PromotionsScreenState extends State<PromotionsScreen>
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<int>(
+      child: EduFlowSearchSelect<int>(
         value: value,
         isExpanded: true,
-        decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+        decoration: InputDecoration(
+            labelText: label, border: const OutlineInputBorder()),
         items: _activeStudents
             .map((s) => DropdownMenuItem<int>(
                   value: s['id'] as int,
-                  child: Text(_studentLabel(s), overflow: TextOverflow.ellipsis),
+                  child:
+                      Text(_studentLabel(s), overflow: TextOverflow.ellipsis),
                 ))
             .toList(),
         onChanged: onChanged,
@@ -497,7 +548,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<int>(
+      child: EduFlowSearchSelect<int>(
         value: value,
         isExpanded: true,
         decoration: const InputDecoration(
@@ -507,7 +558,8 @@ class _PromotionsScreenState extends State<PromotionsScreen>
         items: _exams
             .map((e) => DropdownMenuItem<int>(
                   value: e['id'] as int,
-                  child: Text('${e['title']}', overflow: TextOverflow.ellipsis),
+                  child: Text('${e['name'] ?? e['title'] ?? 'Exam'}',
+                      overflow: TextOverflow.ellipsis),
                 ))
             .toList(),
         onChanged: onChanged,
@@ -518,7 +570,8 @@ class _PromotionsScreenState extends State<PromotionsScreen>
   Widget _classPromotionTab(bool canManage) {
     final preview = _preview;
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(bottom: 32),
+      padding:
+          EdgeInsets.only(bottom: AppShell.floatingBarPadding(context, 32)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -545,7 +598,10 @@ class _PromotionsScreenState extends State<PromotionsScreen>
               ),
               _examDropdown(
                 value: _classExamId,
-                onChanged: (v) => setState(() => _classExamId = v),
+                onChanged: (v) => setState(() {
+                  _classExamId = v;
+                  _preview = null;
+                }),
               ),
               TextField(
                 controller: _classReason,
@@ -562,13 +618,15 @@ class _PromotionsScreenState extends State<PromotionsScreen>
                 children: [
                   OutlinedButton.icon(
                     onPressed: _previewLoading ? null : _previewClass,
-                    icon: const Icon(Icons.visibility_outlined),
-                    label: Text(_previewLoading ? 'Checking…' : 'Preview who moves'),
+                    icon: const EduFlowIcon(Icons.visibility_outlined),
+                    label: Text(
+                        _previewLoading ? 'Checking…' : 'Preview who moves'),
                   ),
                   FilledButton.icon(
-                    onPressed:
-                        (!canManage || _busy || preview == null) ? null : _promoteClass,
-                    icon: const Icon(Icons.arrow_upward_rounded),
+                    onPressed: (!canManage || _busy || preview == null)
+                        ? null
+                        : _promoteClass,
+                    icon: const EduFlowIcon(Icons.arrow_upward_rounded),
                     label: Text(preview == null
                         ? 'Promote class'
                         : 'Promote ${preview['student_count']} students'),
@@ -613,19 +671,21 @@ class _PromotionsScreenState extends State<PromotionsScreen>
         ...students.map((s) => ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.person_outline, size: 20),
+              leading: const EduFlowIcon(Icons.person_outline, size: 20),
               title: Text('${s['full_name']}'),
-              subtitle:
-                  Text('Roll ${s['roll_number'] ?? '-'} · ${s['admission_number'] ?? '-'}'),
+              subtitle: Text(
+                  'Roll ${s['roll_number'] ?? '-'} · ${s['admission_number'] ?? '-'}'),
             )),
         if (skipped.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text('Skipped (${skipped.length})',
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+              style:
+                  const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
           ...skipped.map((s) => ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.block, size: 18, color: Colors.orange),
+                leading: const EduFlowIcon(Icons.block,
+                    size: 18, color: Colors.orange),
                 title: Text('${s['full_name']}'),
                 subtitle: Text('${s['skip_reason']}'),
               )),
@@ -636,7 +696,8 @@ class _PromotionsScreenState extends State<PromotionsScreen>
 
   Widget _singlePromotionTab(bool canManage) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(bottom: 32),
+      padding:
+          EdgeInsets.only(bottom: AppShell.floatingBarPadding(context, 32)),
       child: _sectionCard(
         title: 'Promote one student',
         subtitle:
@@ -666,7 +727,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
           const SizedBox(height: 14),
           FilledButton.icon(
             onPressed: (!canManage || _busy) ? null : _promoteSingle,
-            icon: const Icon(Icons.person_add_alt_1_rounded),
+            icon: const EduFlowIcon(Icons.person_add_alt_1_rounded),
             label: const Text('Promote student'),
           ),
         ],
@@ -676,7 +737,8 @@ class _PromotionsScreenState extends State<PromotionsScreen>
 
   Widget _transferTab(bool canManage) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(bottom: 32),
+      padding:
+          EdgeInsets.only(bottom: AppShell.floatingBarPadding(context, 32)),
       child: _sectionCard(
         title: 'Move a student to any class',
         subtitle:
@@ -703,7 +765,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
           const SizedBox(height: 14),
           FilledButton.icon(
             onPressed: (!canManage || _busy) ? null : _transferStudent,
-            icon: const Icon(Icons.swap_horiz_rounded),
+            icon: const EduFlowIcon(Icons.swap_horiz_rounded),
             label: const Text('Move student'),
           ),
         ],
@@ -713,7 +775,8 @@ class _PromotionsScreenState extends State<PromotionsScreen>
 
   Widget _rolloverTab(bool canManage) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(bottom: 32),
+      padding:
+          EdgeInsets.only(bottom: AppShell.floatingBarPadding(context, 32)),
       child: Column(
         children: [
           _sectionCard(
@@ -721,11 +784,12 @@ class _PromotionsScreenState extends State<PromotionsScreen>
             subtitle:
                 'Promote every class of one academic year into the next year, and graduate the last class.',
             children: [
-              DropdownButtonFormField<int>(
+              EduFlowSearchSelect<int>(
                 value: _fromYearId,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                    labelText: 'From academic year', border: OutlineInputBorder()),
+                    labelText: 'From academic year',
+                    border: OutlineInputBorder()),
                 items: _years
                     .map((y) => DropdownMenuItem<int>(
                           value: y['id'] as int,
@@ -739,11 +803,12 @@ class _PromotionsScreenState extends State<PromotionsScreen>
                 }),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
+              EduFlowSearchSelect<int>(
                 value: _toYearId,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                    labelText: 'To academic year', border: OutlineInputBorder()),
+                    labelText: 'To academic year',
+                    border: OutlineInputBorder()),
                 items: _years
                     .map((y) => DropdownMenuItem<int>(
                           value: y['id'] as int,
@@ -756,7 +821,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
                   _planRows = [];
                 }),
               ),
-              SwitchListTile(
+              EduFlowSpringSwitchTile(
                 contentPadding: EdgeInsets.zero,
                 value: _setCurrentYear,
                 title: const Text('Make the target year the current year',
@@ -765,7 +830,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
               ),
               OutlinedButton.icon(
                 onPressed: _planLoading ? null : _buildPlan,
-                icon: const Icon(Icons.playlist_add_check_rounded),
+                icon: const EduFlowIcon(Icons.playlist_add_check_rounded),
                 label: Text(_planLoading ? 'Building plan…' : 'Build plan'),
               ),
             ],
@@ -814,17 +879,21 @@ class _PromotionsScreenState extends State<PromotionsScreen>
                                   isDense: true,
                                 ),
                                 items: const [
-                                  DropdownMenuItem(value: 'promote', child: Text('Promote')),
-                                  DropdownMenuItem(value: 'graduate', child: Text('Graduate')),
-                                  DropdownMenuItem(value: 'skip', child: Text('Skip')),
+                                  DropdownMenuItem(
+                                      value: 'promote', child: Text('Promote')),
+                                  DropdownMenuItem(
+                                      value: 'graduate',
+                                      child: Text('Graduate')),
+                                  DropdownMenuItem(
+                                      value: 'skip', child: Text('Skip')),
                                 ],
-                                onChanged: (v) =>
-                                    setState(() => _planActions[id] = v ?? 'skip'),
+                                onChanged: (v) => setState(
+                                    () => _planActions[id] = v ?? 'skip'),
                               ),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: DropdownButtonFormField<int>(
+                              child: EduFlowSearchSelect<int>(
                                 value: _planTargets[id],
                                 isExpanded: true,
                                 decoration: const InputDecoration(
@@ -839,7 +908,8 @@ class _PromotionsScreenState extends State<PromotionsScreen>
                                               overflow: TextOverflow.ellipsis),
                                         ))
                                     .toList(),
-                                onChanged: (v) => setState(() => _planTargets[id] = v),
+                                onChanged: (v) =>
+                                    setState(() => _planTargets[id] = v),
                               ),
                             ),
                           ],
@@ -850,7 +920,7 @@ class _PromotionsScreenState extends State<PromotionsScreen>
                 }),
                 FilledButton.icon(
                   onPressed: (!canManage || _busy) ? null : _applyRollover,
-                  icon: const Icon(Icons.check_circle_outline),
+                  icon: const EduFlowIcon(Icons.check_circle_outline),
                   label: const Text('Apply roll-over'),
                 ),
               ],
@@ -860,13 +930,16 @@ class _PromotionsScreenState extends State<PromotionsScreen>
     );
   }
 
+  String _historyQuery = '';
+  final _historySearchController = TextEditingController();
   Widget _historyTab() {
     if (_history.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.history_rounded, size: 46, color: Colors.grey.shade400),
+            EduFlowIcon(Icons.history_rounded,
+                size: 46, color: Colors.grey.shade400),
             const SizedBox(height: 10),
             Text('No promotions recorded yet.',
                 style: TextStyle(color: Colors.grey.shade600)),
@@ -875,38 +948,104 @@ class _PromotionsScreenState extends State<PromotionsScreen>
       );
     }
     final fmt = DateFormat('d MMM yyyy, h:mm a');
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _history.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (context, index) {
-        final row = (_history[index] as Map).cast<String, dynamic>();
-        final type = (row['promotion_type'] ?? '').toString();
-        final label = {
-              'class_promotion': 'Whole class',
-              'single_promotion': 'Single student',
-              'transfer': 'Moved to another class',
-              'rollover': 'Year roll-over',
-            }[type] ??
-            type;
-        final when = DateTime.tryParse('${row['promoted_at']}');
-        final lines = <String>[
-          '${row['from_class_name'] ?? 'No class'} → ${row['to_class_name'] ?? 'Graduated'}',
-          if (row['exam_title'] != null) '${row['exam_title']}',
-          if ((row['reason'] ?? '').toString().isNotEmpty) '${row['reason']}',
-          if (when != null)
-            '${fmt.format(when.toLocal())} · ${row['promoted_by_name'] ?? 'System'}',
-        ];
-        return Card(
-          margin: EdgeInsets.zero,
-          child: ListTile(
-            leading: const Icon(Icons.arrow_upward_rounded),
-            title: Text('${row['student_name'] ?? 'Student'} · $label'),
-            subtitle: Text(lines.join('\n')),
-            isThreeLine: true,
-          ),
-        );
-      },
-    );
+    final q = _historyQuery.trim().toLowerCase();
+    final shown = _history
+        .whereType<Map>()
+        .where((row) =>
+            q.isEmpty ||
+            [
+              row['student_name'],
+              row['from_class_name'],
+              row['to_class_name'],
+              row['promotion_type'],
+              row['exam_title'],
+              row['reason']
+            ].any((v) => v?.toString().toLowerCase().contains(q) == true))
+        .toList();
+    final page = _historyPage
+        .clamp(0, shown.isEmpty ? 0 : (shown.length - 1) ~/ _historyPageSize)
+        .toInt();
+    final pageRows =
+        shown.skip(page * _historyPageSize).take(_historyPageSize).toList();
+    return Column(children: [
+      Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: RoundedExpandableSearch(
+              key: const ValueKey('promotion-search'),
+              initiallyExpanded: true,
+              controller: _historySearchController,
+              hintText: 'Search promotion history',
+              tooltip: 'Search promotion history',
+              onChanged: (q) => setState(() {
+                    _historyQuery = q;
+                    _historyPage = 0;
+                  }))),
+      Expanded(
+          child: shown.isEmpty
+              ? const Center(child: Text('No matching promotion records.'))
+              : ListView.separated(
+                  padding: EdgeInsets.fromLTRB(
+                      16, 16, 16, AppShell.floatingBarPadding(context, 16)),
+                  itemCount: pageRows.length + 1,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    if (index == pageRows.length)
+                      return EduFlowPaginator(
+                          totalItems: shown.length,
+                          page: page,
+                          pageSize: _historyPageSize,
+                          onPageChanged: (p) =>
+                              setState(() => _historyPage = p),
+                          onPageSizeChanged: (n) => setState(() {
+                                _historyPageSize = n;
+                                _historyPage = 0;
+                              }));
+                    final row = pageRows[index].cast<String, dynamic>();
+                    final type = (row['promotion_type'] ?? '').toString();
+                    final label = {
+                          'class_promotion': 'Whole class',
+                          'single_promotion': 'Single student',
+                          'transfer': 'Moved to another class',
+                          'rollover': 'Year roll-over',
+                        }[type] ??
+                        type;
+                    final when = DateTime.tryParse('${row['promoted_at']}');
+                    final lines = <String>[
+                      '${row['from_class_name'] ?? 'No class'} → ${row['to_class_name'] ?? 'Graduated'}',
+                      if (row['exam_title'] != null) '${row['exam_title']}',
+                      if ((row['reason'] ?? '').toString().isNotEmpty)
+                        '${row['reason']}',
+                      if (when != null)
+                        '${fmt.format(when.toLocal())} · ${row['promoted_by_name'] ?? 'System'}',
+                    ];
+                    return Card(
+                      margin: EdgeInsets.zero,
+                      child: ListTile(
+                        leading: const EduFlowIcon(Icons.arrow_upward_rounded),
+                        title: Text(
+                            '${row['student_name'] ?? 'Student'} · $label'),
+                        subtitle: Text(lines.join('\n'),
+                            maxLines: 2, overflow: TextOverflow.ellipsis),
+                        trailing:
+                            const EduFlowIcon(Icons.chevron_right_rounded),
+                        onTap: () => openAcademicPage<void>(
+                            context,
+                            (_) => AcademicPage(
+                                  title:
+                                      "${row['student_name'] ?? 'Student'} · $label",
+                                  subtitle: 'Promotion record',
+                                  children: [
+                                    for (final line in lines)
+                                      Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 12),
+                                          child: Text(line))
+                                  ],
+                                )),
+                      ),
+                    );
+                  },
+                )),
+    ]);
   }
 }

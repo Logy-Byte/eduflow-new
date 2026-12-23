@@ -1,18 +1,25 @@
+import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
 import '../core/friendly_error.dart';
 import '../core/hierarchy_adapter.dart';
-import '../core/tier_theme.dart';
 import '../state/auth_provider.dart';
 import '../state/hierarchy_provider.dart';
 import '../widgets/eduflow_form_sheet.dart';
+import '../widgets/api_error_notice.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/record_feedback_motion.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/faculty_edit_form.dart';
 import '../widgets/faculty_form.dart';
-import '../widgets/tier_architecture_widgets.dart';
+import '../widgets/faculty_weekly_timetable.dart';
+import '../widgets/eduflow_paginator.dart';
+import '../widgets/faculty_bulk_import_sheet.dart';
 import 'teacher_detail_screen.dart';
 
 class TeachersScreen extends StatefulWidget {
@@ -30,6 +37,14 @@ class _TeachersScreenState extends State<TeachersScreen> {
   List<dynamic> _workload = [];
   String _selectedTrack = 'All Faculty';
   bool _isLoading = true;
+  bool _scheduleAvailable = false, _partialData = false;
+  String? _error;
+  String _query = '';
+  final Map<int, int> _shineRevisions = {};
+  final Set<int> _archiving = {}, _removing = {};
+  int _loadSerial = 0;
+  int _page = 0, _pageSize = 20;
+  final _listScroll = ScrollController();
 
   @override
   void initState() {
@@ -37,231 +52,414 @@ class _TeachersScreenState extends State<TeachersScreen> {
     _loadTeachers();
   }
 
-  Future<List<dynamic>> _safeGetList(String path) async {
+  @override
+  void dispose() {
+    _listScroll.dispose();
+    super.dispose();
+  }
+
+  void _resetListScroll() {
+    if (_listScroll.hasClients) _listScroll.jumpTo(0);
+  }
+
+  Future<List<dynamic>?> _safeGetList(String path) async {
     try {
       final res = await ApiService().get(path);
-      return res is List ? res : const [];
+      return res is List ? res : null;
     } catch (_) {
-      return const [];
+      return null;
     }
   }
 
   Future<void> _loadTeachers() async {
-    setState(() => _isLoading = true);
+    final serial = ++_loadSerial;
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     try {
-      final results = await Future.wait<List<dynamic>>([
-        _safeGetList('/teachers'),
+      final teachers = await ApiService().get('/teachers');
+      if (teachers is! List) throw StateError('Faculty records unavailable');
+      final results = await Future.wait<List<dynamic>?>([
         _safeGetList('/classes'),
         _safeGetList('/subjects'),
         _safeGetList('/timetable'),
         _safeGetList('/timetable/workload'),
       ]);
-      if (!mounted) return;
+      if (!mounted || serial != _loadSerial) return;
       setState(() {
-        _teachers = results[0];
-        _classes = results[1];
-        _subjects = results[2];
-        _timetableSlots = results[3];
-        _workload = results[4];
+        _teachers = teachers;
+        _classes = results[0] ?? [];
+        _subjects = results[1] ?? [];
+        _timetableSlots = results[2] ?? [];
+        _workload = results[3] ?? [];
+        _scheduleAvailable = results[2] != null;
+        _partialData = results.any((r) => r == null);
         _isLoading = false;
       });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
+    } catch (e) {
+      if (!mounted || serial != _loadSerial) return;
+      setState(() {
+        _error = friendlyError(e);
+        _isLoading = false;
+      });
     }
+  }
+
+  Object _scope(AuthProvider auth) =>
+      (auth.user?.id, auth.org?.id, auth.slug, auth.activeCampusId);
+  bool _sameScope(Object scope) {
+    if (!mounted) return false;
+    final auth = context.read<AuthProvider>();
+    return auth.hasPermission('teachers.manage') && _scope(auth) == scope;
+  }
+
+  void _checkScope(Object scope) {
+    if (!_sameScope(scope))
+      throw StateError(
+          'Faculty permissions or campus changed. Open the form again.');
   }
 
   Future<void> _addFaculty() async {
-    final values = await showFacultyForm(context);
-    if (values == null) return;
-    try {
+    final auth = context.read<AuthProvider>();
+    if (!auth.hasPermission('teachers.manage')) return;
+    final scope = _scope(auth);
+    final values = await showFacultyForm(context, onSubmit: (values) async {
+      _checkScope(scope);
       await ApiService().post('/teachers', values);
-      if (!mounted) return;
-      EduFlowToast.showSuccess(context, 'Faculty added');
-      await _loadTeachers();
-      if (mounted) {
-        await HierarchyProvider.maybeOf(context, listen: false)
-            ?.refreshAll(force: true);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      EduFlowToast.showError(context, friendlyError(e));
-    }
+    });
+    if (values == null || !_sameScope(scope)) return;
+    EduFlowToast.showSuccess(context, 'Faculty added');
+    await _loadTeachers();
+    if (mounted)
+      await HierarchyProvider.maybeOf(context, listen: false)
+          ?.refreshAll(force: true);
   }
 
   Future<void> _editFaculty(Map<String, dynamic> t) async {
-    final values = await showFacultyEditForm(context, teacher: t);
-    if (values == null) return;
-    try {
-      await ApiService().put('/teachers/${t['id']}', values);
-      if (!mounted) return;
-      EduFlowToast.showSuccess(context, 'Faculty updated.');
-      await _loadTeachers();
-      if (mounted) {
-        await HierarchyProvider.maybeOf(context, listen: false)
-            ?.refreshAll(force: true);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      EduFlowToast.showError(context, friendlyError(e));
+    final auth = context.read<AuthProvider>();
+    if (!auth.hasPermission('teachers.manage')) return;
+    final scope = _scope(auth);
+    final id = HierarchyAdapter.asInt(t['id']);
+    if (id == null) return;
+    final values = await showFacultyEditForm(context, teacher: t,
+        onSubmit: (values) async {
+      _checkScope(scope);
+      await ApiService().put('/teachers/$id', values);
+    });
+    if (values == null || !_sameScope(scope)) return;
+    EduFlowToast.showSuccess(context, 'Faculty updated.');
+    await _loadTeachers();
+    if (mounted) {
+      setState(
+          () => _shineRevisions.update(id, (r) => r + 1, ifAbsent: () => 1));
+      await HierarchyProvider.maybeOf(context, listen: false)
+          ?.refreshAll(force: true);
     }
   }
 
+  Future<void> _importFaculty() async {
+    final auth = context.read<AuthProvider>();
+    if (!auth.hasPermission('teachers.manage')) return;
+    final scope = _scope(auth);
+    final count =
+        await showFacultyBulkImport(context, onSubmit: (values) async {
+      _checkScope(scope);
+      await ApiService().post('/teachers', values);
+    });
+    if (!_sameScope(scope) || count == null) return;
+    if (count > 0)
+      EduFlowToast.showSuccess(context, '$count faculty record(s) created.');
+    await _loadTeachers();
+    if (mounted)
+      await HierarchyProvider.maybeOf(context, listen: false)
+          ?.refreshAll(force: true);
+  }
+
+  Future<void> _archiveFaculty(Map<String, dynamic> t) async {
+    final auth = context.read<AuthProvider>();
+    if (!auth.hasPermission('teachers.manage')) return;
+    final scope = _scope(auth);
+    final id = HierarchyAdapter.asInt(t['id']);
+    if (id == null || !_archiving.add(id)) return;
+    final name = (t['full_name'] ?? 'this faculty member').toString();
+    try {
+      final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+                  title: const Text('Archive faculty?'),
+                  content: Text(
+                      'Archive $name? Their login will be disabled, but attendance, timetable, payroll and other records are retained. Reassign any class teacher duties first.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancel')),
+                    FilledButton(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: Theme.of(ctx).colorScheme.error,
+                            foregroundColor: Theme.of(ctx).colorScheme.onError),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Archive faculty')),
+                  ]));
+      if (confirmed != true || !_sameScope(scope)) return;
+      final result = await ApiService().delete('/teachers/$id');
+      if (!_sameScope(scope)) return;
+      if (result is! Map || result['archived'] != true)
+        throw StateError('Archive not confirmed');
+      final delay = RecordFeedbackMotion.removalDelay(context);
+      setState(() => _removing.add(id));
+      await Future<void>.delayed(delay);
+      if (!_sameScope(scope)) {
+        if (mounted) setState(() => _removing.remove(id));
+        return;
+      }
+      setState(() {
+        _teachers = _teachers
+            .where((t) => t is! Map || HierarchyAdapter.asInt(t['id']) != id)
+            .toList();
+        _removing.remove(id);
+      });
+      EduFlowToast.showSuccess(context, 'Faculty archived.');
+      await _loadTeachers();
+      if (mounted)
+        await HierarchyProvider.maybeOf(context, listen: false)
+            ?.refreshAll(force: true);
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    } finally {
+      _archiving.remove(id);
+    }
+  }
+
+  Future<void> _openRecord(
+      FacultyCrossWingProfile profile, bool canManage) async {
+    if (profile.profileId <= 0) return;
+    final reduced = MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context);
+    final sign = Directionality.of(context) == TextDirection.rtl ? -1.0 : 1.0;
+    var changedInDetail = false;
+    final updated = await Navigator.push<bool>(
+        context,
+        PageRouteBuilder<bool>(
+          transitionDuration:
+              reduced ? Duration.zero : const Duration(milliseconds: 260),
+          reverseTransitionDuration:
+              reduced ? Duration.zero : const Duration(milliseconds: 220),
+          pageBuilder: (_, __, ___) => TeacherDetailScreen(
+              teacherId: profile.profileId,
+              title: profile.fullName,
+              canManage: canManage,
+              onUpdated: () => changedInDetail = true),
+          transitionsBuilder: (_, animation, __, child) => reduced
+              ? child
+              : SlideTransition(
+                  position:
+                      Tween<Offset>(begin: Offset(sign, 0), end: Offset.zero)
+                          .chain(CurveTween(curve: Curves.easeInOutCubic))
+                          .animate(animation),
+                  child: child),
+        ));
+    if (mounted) {
+      await _loadTeachers();
+      if (mounted && (updated == true || changedInDetail))
+        setState(() => _shineRevisions.update(profile.profileId, (r) => r + 1,
+            ifAbsent: () => 1));
+    }
+  }
+
+  Map<String, dynamic> _raw(FacultyCrossWingProfile profile) {
+    final row = _teachers
+        .whereType<Map>()
+        .where((t) => HierarchyAdapter.asInt(t['id']) == profile.profileId);
+    return row.isEmpty ? {} : Map<String, dynamic>.from(row.first);
+  }
+
+  Map? _work(FacultyCrossWingProfile profile) {
+    final rows = _workload.whereType<Map>().where(
+        (w) => HierarchyAdapter.asInt(w['teacher_id']) == profile.userId);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  double? _capacity(FacultyCrossWingProfile profile) {
+    final value = _work(profile)?['max_weekly_hours'] ??
+        _raw(profile)['max_weekly_hours'];
+    final parsed = double.tryParse(value?.toString() ?? '');
+    return parsed != null && parsed.isFinite && parsed > 0 ? parsed : null;
+  }
+
+  bool _hasHours(FacultyCrossWingProfile profile) =>
+      _work(profile)?['weekly_hours_scheduled'] != null || _scheduleAvailable;
+  double? _utilization(FacultyCrossWingProfile profile) {
+    final reported =
+        double.tryParse(_work(profile)?['utilization_pct']?.toString() ?? '');
+    if (reported != null && reported.isFinite) return reported;
+    final cap = _capacity(profile);
+    if (cap == null || cap <= 0 || !_hasHours(profile)) return null;
+    return 100 * profile.weeklyHoursScheduled / cap;
+  }
+
   void _inspectLecturerSchedule(FacultyCrossWingProfile profile) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    final raw = _raw(profile);
+    final cs = Theme.of(context).colorScheme;
     showEduFlowModal(
-      context: context,
-      builder: (ctx) => EduFlowFormSheet(
-        title: profile.fullName,
-        subtitle:
-            '${profile.designation} • ${profile.departmentName} (${profile.employeeCode})',
-        icon: Icons.hub_rounded,
-        iconColor: profile.isCrossAdministrative
-            ? TierPalette.facultyAmber
-            : AppConstants.primaryIndigo,
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                EduFlowStatusBadge(
-                  label: profile.isCrossAdministrative
-                      ? 'CROSS-WING LECTURER (${profile.wingsTaught.length} WINGS)'
-                      : 'SINGLE-WING ASSIGNMENT',
-                  backgroundColor: TierPalette.softTint(
-                    profile.isCrossAdministrative
-                        ? TierPalette.facultyAmber
-                        : AppConstants.primaryIndigo,
-                    isDark,
-                  ),
-                  textColor: profile.isCrossAdministrative
-                      ? (isDark
-                          ? const Color(0xFFFCD34D)
-                          : const Color(0xFFB45309))
-                      : (isDark
-                          ? const Color(0xFFA5B4FC)
-                          : const Color(0xFF4338CA)),
-                ),
-                EduFlowStatusBadge(
-                  label:
-                      '${profile.weeklyHoursScheduled.toStringAsFixed(1)} / ${profile.maxWeeklyHours.toStringAsFixed(0)} hrs/wk',
-                  backgroundColor: TierPalette.pillSurface(isDark),
-                  textColor: TierPalette.textPrimary(isDark),
-                ),
+        context: context,
+        builder: (ctx) => EduFlowFormSheet(
+              title: profile.fullName,
+              subtitle: [
+                raw['designation'],
+                raw['department_name'],
+                raw['employee_code']
+              ].where((v) => v != null && v.toString().isNotEmpty).join(' · '),
+              icon: Icons.calendar_month_outlined,
+              iconColor: cs.primary,
+              body: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      if (profile.isCrossAdministrative)
+                        const EduFlowStatusBadge(label: 'CROSS-WING'),
+                      EduFlowStatusBadge(
+                          label: _hasHours(profile)
+                              ? '${profile.weeklyHoursScheduled.toStringAsFixed(1)} / ${_capacity(profile)?.toStringAsFixed(0) ?? '—'} hrs/wk'
+                              : 'Weekly hours unavailable'),
+                    ]),
+                    const SizedBox(height: 16),
+                    const Text('Class & Section Assignments',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    if (profile.assignments.isEmpty)
+                      const Text('No timetable slots or subjects mapped yet.')
+                    else
+                      for (final a in profile.assignments)
+                        Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(children: [
+                              EduFlowIcon(a.wing.icon,
+                                  size: 18, color: cs.primary),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                  child: Text('${a.label} · ${a.subjectName}',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w600))),
+                              const SizedBox(width: 8),
+                              Text('${a.periodsPerWeek}p/wk',
+                                  style: TextStyle(
+                                      color: cs.onSurfaceVariant,
+                                      fontSize: 12)),
+                            ])),
+                    const SizedBox(height: 12),
+                    const Text('Weekly Lecture Slots',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    if (profile.rawSlots.isEmpty)
+                      const Text('No scheduled lectures.')
+                    else
+                      FacultyWeeklyTimetable(slots: profile.rawSlots),
+                  ]),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Close'))
               ],
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Cross-Wing Class & Section Assignments',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-            ),
-            const SizedBox(height: 8),
-            if (profile.assignments.isEmpty)
-              Text(
-                'No timetable slots or subjects mapped yet.',
-                style: TextStyle(
-                    fontSize: 12.5, color: TierPalette.textSecondary(isDark)),
-              )
-            else
-              ...profile.assignments.map((a) => Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: a.wing.softBg(isDark),
-                      borderRadius: BorderRadius.circular(12),
-                      border:
-                          Border.all(color: a.wing.color.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(a.wing.icon, size: 18, color: a.wing.color),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${a.label} · ${a.subjectName}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700, fontSize: 13),
-                              ),
-                              Text(
-                                '${a.wing.principalTitle} (${a.wing.gradeBand})',
-                                style: TextStyle(
-                                    fontSize: 11, color: a.wing.color),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Text(
-                          '${a.periodsPerWeek}p/wk',
-                          style: TierPalette.tabular(
-                            TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                              color: a.wing.color,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )),
-            if (profile.rawSlots.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Text(
-                'Weekly Lecture Slots',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-              ),
-              const SizedBox(height: 8),
-              ...profile.rawSlots.take(8).map((slot) {
-                final dayIdx = HierarchyAdapter.asInt(slot['day_of_week']) ?? 0;
-                final dayStr =
-                    (dayIdx >= 0 && dayIdx < days.length) ? days[dayIdx] : 'Day';
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 44,
-                        child: Text(
-                          dayStr,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 12),
-                        ),
-                      ),
-                      Text(
-                        '${slot['start_time']}–${slot['end_time']}',
-                        style: TierPalette.tabular(
-                          TextStyle(
-                              fontSize: 12,
-                              color: TierPalette.textSecondary(isDark)),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          '${slot['subject_name'] ?? 'Lecture'} (${slot['room_number'] ?? 'Room'})',
-                          style: const TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w600),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
+            ));
+  }
+
+  Widget _facultyCard(FacultyCrossWingProfile p, bool canManage) {
+    final cs = Theme.of(context).colorScheme;
+    final raw = _raw(p);
+    final details = [
+      raw['designation'],
+      raw['department_name'],
+      raw['employee_code']
+    ].where((v) => v != null && v.toString().trim().isNotEmpty).join(' · ');
+    final initials = p.fullName
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .take(2)
+        .map((part) => part.characters.first.toUpperCase())
+        .join();
+    return RecordFeedbackMotion(
+      key: ValueKey('faculty-${p.profileId}'),
+      shineRevision: _shineRevisions[p.profileId] ?? 0,
+      removing: _removing.contains(p.profileId),
+      child: EduFlowCard(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        onTap: () => _openRecord(p, canManage),
+        child: Row(children: [
+          CircleAvatar(
+              radius: 20,
+              backgroundColor: cs.primaryContainer,
+              foregroundColor: cs.onPrimaryContainer,
+              child: Text(initials,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w800, fontSize: 14))),
+          const SizedBox(width: 10),
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text(p.fullName,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w800)),
+                if (details.isNotEmpty)
+                  Text(details,
+                      style:
+                          TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis),
+                if (p.isCrossAdministrative || raw['is_active'] == false)
+                  Wrap(spacing: 8, children: [
+                    if (p.isCrossAdministrative)
+                      Text('CROSS-WING',
+                          style: TextStyle(
+                              color: cs.primary,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800)),
+                    if (raw['is_active'] == false)
+                      Text('Inactive',
+                          style: TextStyle(
+                              color: cs.onSurfaceVariant, fontSize: 11)),
+                  ]),
+              ])),
+          PopupMenuButton<String>(
+            tooltip: 'Faculty actions for ${p.fullName}',
+            icon: const EduFlowIcon(Icons.more_vert_rounded, size: 22),
+            onSelected: (action) {
+              if (action == 'edit' && canManage && raw.isNotEmpty)
+                _editFaculty(raw);
+              if (action == 'schedule') _inspectLecturerSchedule(p);
+              if (action == 'archive' && canManage) _archiveFaculty(raw);
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                  value: 'schedule',
+                  child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: EduFlowIcon(Icons.calendar_month_outlined),
+                      title: Text('Weekly schedule'))),
+              if (canManage && raw.isNotEmpty && p.profileId > 0)
+                const PopupMenuItem(
+                    value: 'edit',
+                    child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: EduFlowIcon(Icons.edit_outlined),
+                        title: Text('Edit faculty'))),
+              if (canManage &&
+                  raw.isNotEmpty &&
+                  p.profileId > 0 &&
+                  raw['is_active'] != false)
+                const PopupMenuItem(
+                    value: 'archive',
+                    child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: EduFlowIcon(Icons.archive_outlined),
+                        title: Text('Delete / archive'))),
             ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
           ),
-        ],
+          EduFlowIcon(Icons.chevron_right_rounded,
+              color: cs.onSurfaceVariant, size: 22),
+        ]),
       ),
     );
   }
@@ -270,8 +468,8 @@ class _TeachersScreenState extends State<TeachersScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final canManage = auth.hasPermission('teachers.manage');
+    final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
     final profiles = HierarchyAdapter.buildCrossWingFaculty(
       teachers: _teachers,
       classes: _classes,
@@ -280,168 +478,166 @@ class _TeachersScreenState extends State<TeachersScreen> {
       workload: _workload,
       institutionType: auth.org?.institutionType,
     );
-
     final crossWingCount =
         profiles.where((p) => p.isCrossAdministrative).length;
-    final avgUtil = profiles.isEmpty
-        ? 0.0
-        : profiles.fold<double>(0.0, (s, p) => s + p.utilizationPct) /
-            profiles.length;
-
-    final filteredProfiles = profiles
-        .where((p) =>
-            HierarchyAdapter.matchesDepartmentTrack(p, _selectedTrack))
-        .toList();
-
+    final loads = profiles.map(_utilization).whereType<double>().toList();
+    final average =
+        loads.isEmpty ? null : loads.reduce((a, b) => a + b) / loads.length;
+    final filtered = profiles.where((p) {
+      if (!HierarchyAdapter.matchesDepartmentTrack(p, _selectedTrack))
+        return false;
+      if (_query.isEmpty) return true;
+      final raw = _raw(p);
+      return [
+        p.fullName,
+        for (final key in [
+          'employee_code',
+          'designation',
+          'department_name',
+          'email',
+          'phone',
+          'qualification',
+          'specialization'
+        ])
+          raw[key],
+        ...p.subjectNames,
+        ...p.assignments.map((a) => a.label)
+      ].any((v) => v.toString().toLowerCase().contains(_query));
+    }).toList();
+    final lastPage = filtered.isEmpty ? 0 : (filtered.length - 1) ~/ _pageSize;
+    final page = _page.clamp(0, lastPage).toInt();
+    final pageItems = filtered.skip(page * _pageSize).take(_pageSize).toList();
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: _addFaculty,
-              icon: const Icon(Icons.add),
-              label: const Text('Add faculty'),
-            )
+              icon: const EduFlowIcon(Icons.add),
+              label: const Text('Add faculty'))
           : null,
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Tier 4 Cross-Administrative Teaching Summary Header
-                  if (_teachers.isNotEmpty) ...[
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: TierPalette.surfaceCard(isDark),
-                        borderRadius: BorderRadius.circular(16),
-                        border:
-                            Border.all(color: TierPalette.hairlineBorder(isDark)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: TierPalette.softTint(
-                                  TierPalette.facultyAmber, isDark),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(Icons.hub_rounded,
-                                color: TierPalette.facultyAmber, size: 20),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Tier 4 · Cross-Administrative Teaching',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13.5,
-                                    color: TierPalette.textPrimary(isDark),
-                                  ),
-                                ),
-                                Text(
-                                  'One lecturer can teach across multiple classes & sections managed by different principals (${profiles.length} total • $crossWingCount cross-wing • ${avgUtil.toStringAsFixed(0)}% avg load)',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: TierPalette.textSecondary(isDark),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    EduFlowFilterTabs<String>(
-                      items: HierarchyAdapter.departmentTrackFilters,
-                      selectedItem: _selectedTrack,
-                      labelBuilder: (s) => s,
-                      onSelected: (v) => setState(() => _selectedTrack = v),
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-
-                  Expanded(
-                    child: _teachers.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.badge_outlined,
-                                    size: 48,
-                                    color: TierPalette.textSecondary(isDark)),
-                                const SizedBox(height: 12),
-                                Text(
-                                  canManage
-                                      ? 'No faculty yet. Tap Add Faculty to create one.'
-                                      : 'No faculty members listed.',
-                                  style: TextStyle(
-                                      color: TierPalette.textSecondary(isDark)),
-                                ),
-                              ],
-                            ),
-                          )
-                        : filteredProfiles.isEmpty
-                            ? Center(
-                                child: Text(
-                                  'No faculty match "$_selectedTrack".',
-                                  style: TextStyle(
-                                      color: TierPalette.textSecondary(isDark)),
-                                ),
-                              )
-                            : RefreshIndicator(
-                                onRefresh: _loadTeachers,
-                                child: ListView.separated(
-                                  physics:
-                                      const AlwaysScrollableScrollPhysics(),
-                                  itemCount: filteredProfiles.length,
-                                  separatorBuilder: (_, __) =>
-                                      const SizedBox(height: 10),
-                                  itemBuilder: (context, i) {
-                                    final profile = filteredProfiles[i];
-                                    final rawTeacher = _teachers.firstWhere(
-                                      (t) =>
-                                          t is Map &&
-                                          HierarchyAdapter.asInt(t['id']) ==
-                                              profile.profileId,
-                                      orElse: () => <String, dynamic>{},
-                                    );
-                                    return CrossWingLecturerCard(
-                                      profile: profile,
-                                      canEdit: canManage,
-                                      onEdit: rawTeacher is Map &&
-                                              rawTeacher.isNotEmpty
-                                          ? () => _editFaculty(
-                                                Map<String, dynamic>.from(
-                                                    rawTeacher),
-                                              )
-                                          : null,
-                                      onTap: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => TeacherDetailScreen(
-                                            teacherId: profile.profileId,
-                                            title: profile.fullName,
-                                            canManage: canManage,
-                                          ),
-                                        ),
-                                      ).then((_) => _loadTeachers()),
-                                    );
-                                  },
-                                ),
-                              ),
-                  ),
-                ],
-              ),
-            ),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (_isLoading) ...[
+            const LinearProgressIndicator(minHeight: 2),
+            const SizedBox(height: 8)
+          ],
+          if (_error != null) ...[
+            ApiErrorNotice(message: _error!, onRetry: _loadTeachers),
+            const SizedBox(height: 8)
+          ],
+          Row(children: [
+            Expanded(
+                child: RoundedExpandableSearch(
+                    hintText: 'Search faculty…',
+                    tooltip: 'Search faculty',
+                    initiallyExpanded: true,
+                    onChanged: (value) {
+                      _resetListScroll();
+                      setState(() {
+                        _query = value.trim().toLowerCase();
+                        _page = 0;
+                      });
+                    })),
+            if (canManage) ...[
+              const SizedBox(width: 8),
+              SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton.filledTonal(
+                      key: const ValueKey('faculty-csv-import'),
+                      tooltip: 'Import CSV',
+                      onPressed: _importFaculty,
+                      icon: const EduFlowIcon(Icons.upload_file_rounded,
+                          size: 22),
+                      style:
+                          IconButton.styleFrom(shape: const CircleBorder()))),
+            ]
+          ]),
+          const SizedBox(height: 10),
+          if (profiles.isNotEmpty) ...[
+            Text('Faculty directory',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w800)),
+            Text(
+                '${profiles.length} faculty · $crossWingCount cross-wing${average == null ? '' : ' · ${average.toStringAsFixed(0)}% average load'}',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            if (_partialData)
+              Text('Some teaching records are unavailable.',
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+            const SizedBox(height: 10),
+            EduFlowFilterMenu<String>(
+                prefix: 'Track',
+                items: HierarchyAdapter.departmentTrackFilters,
+                selectedItem: _selectedTrack,
+                labelBuilder: (s) => s,
+                onSelected: (v) {
+                  _resetListScroll();
+                  setState(() {
+                    _selectedTrack = v;
+                    _page = 0;
+                  });
+                }),
+            const SizedBox(height: 12),
+          ],
+          Expanded(
+              child: RefreshIndicator(
+                  onRefresh: _loadTeachers,
+                  child: filtered.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                              const SizedBox(height: 50),
+                              EduFlowIcon(Icons.badge_outlined,
+                                  size: 48, color: cs.onSurfaceVariant),
+                              const SizedBox(height: 12),
+                              Text(
+                                  _error != null
+                                      ? 'Faculty records unavailable.'
+                                      : _isLoading
+                                          ? 'Loading faculty…'
+                                          : profiles.isEmpty
+                                              ? (canManage
+                                                  ? 'No faculty yet. Tap Add Faculty to create one.'
+                                                  : 'No faculty members listed.')
+                                              : 'No faculty match your search or filter.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: cs.onSurfaceVariant)),
+                            ])
+                      : ListView.separated(
+                          controller: _listScroll,
+                          padding: EdgeInsets.only(
+                              bottom: AppShell.floatingFabPadding(context,
+                                  hasFab: canManage)),
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          itemCount: pageItems.length + 1,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (_, i) {
+                            if (i < pageItems.length)
+                              return _facultyCard(pageItems[i], canManage);
+                            return EduFlowPaginator(
+                              totalItems: filtered.length,
+                              page: page,
+                              pageSize: _pageSize,
+                              onPageChanged: (next) {
+                                _resetListScroll();
+                                setState(() => _page = next);
+                              },
+                              onPageSizeChanged: (size) {
+                                _resetListScroll();
+                                setState(() {
+                                  _pageSize = size;
+                                  _page = 0;
+                                });
+                              },
+                            );
+                          }))),
+        ]),
+      ),
     );
   }
 }

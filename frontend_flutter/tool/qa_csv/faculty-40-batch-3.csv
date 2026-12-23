@@ -1,0 +1,41 @@
+full_name,email,password,phone,employee_code,qualification,designation,specialization
+CSV Sample Faculty 081,csv-faculty-081@example.invalid,QA-only-Faculty-081!,0000500081,CSV-F-0081,"M.Ed., B.Ed.",Faculty - English,English
+CSV Sample Faculty 082,csv-faculty-082@example.invalid,QA-only-Faculty-082!,0000500082,CSV-F-0082,"M.Ed., B.Ed.",Faculty - History,History
+CSV Sample Faculty 083,csv-faculty-083@example.invalid,QA-only-Faculty-083!,0000500083,CSV-F-0083,"M.Ed., B.Ed.",Faculty - Geography,Geography
+CSV Sample Faculty 084,csv-faculty-084@example.invalid,QA-only-Faculty-084!,0000500084,CSV-F-0084,"M.Ed., B.Ed.",Faculty - Computer Science,Computer Science
+CSV Sample Faculty 085,csv-faculty-085@example.invalid,QA-only-Faculty-085!,0000500085,CSV-F-0085,"M.Ed., B.Ed.",Faculty - Mathematics,Mathematics
+CSV Sample Faculty 086,csv-faculty-086@example.invalid,QA-only-Faculty-086!,0000500086,CSV-F-0086,"M.Ed., B.Ed.",Faculty - Science,Science
+CSV Sample Faculty 087,csv-faculty-087@example.invalid,QA-only-Faculty-087!,0000500087,CSV-F-0087,"M.Ed., B.Ed.",Faculty - English,English
+CSV Sample Faculty 088,csv-faculty-088@example.invalid,QA-only-Faculty-088!,0000500088,CSV-F-0088,"M.Ed., B.Ed.",Faculty - History,History
+CSV Sample Faculty 089,csv-faculty-089@example.invalid,QA-only-Faculty-089!,0000500089,CSV-F-0089,"M.Ed., B.Ed.",Faculty - Geography,Geography
+CSV Sample Faculty 090,csv-faculty-090@example.invalid,QA-only-Faculty-090!,0000500090,CSV-F-0090,"M.Ed., B.Ed.",Faculty - Computer Science,Computer Science
+CSV Sample Faculty 091,csv-faculty-091@example.invalid,QA-only-Faculty-091!,0000500091,CSV-F-0091,"M.Ed., B.Ed.",Faculty - Mathematics,Mathematics
+CSV Sample Faculty 092,csv-faculty-092@example.invalid,QA-only-Faculty-092!,0000500092,CSV-F-0092,"M.Ed., B.Ed.",Faculty - Science,Science
+CSV Sample Faculty 093,csv-faculty-093@example.invalid,QA-only-Faculty-093!,0000500093,CSV-F-0093,"M.Ed., B.Ed.",Faculty - English,English
+CSV Sample Faculty 094,csv-faculty-094@example.invalid,QA-only-Faculty-094!,0000500094,CSV-F-0094,"M.Ed., B.Ed.",Faculty - History,History
+CSV Sample Faculty 095,csv-faculty-095@example.invalid,QA-only-Faculty-095!,0000500095,CSV-F-0095,"M.Ed., B.Ed.",Faculty - Geography,Geography
+CSV Sample Faculty 096,csv-faculty-096@example.invalid,QA-only-Faculty-096!,0000500096,CSV-F-0096,"M.Ed., B.Ed.",Faculty - Computer Science,Computer Science
+CSV Sample Faculty 097,csv-faculty-097@example.invalid,QA-only-Faculty-097!,0000500097,CSV-F-0097,"M.Ed., B.Ed.",Faculty - Mathematics,Mathematics
+CSV Sample Faculty 098,csv-faculty-098@example.invalid,QA-only-Faculty-098!,0000500098,CSV-F-0098,"M.Ed., B.Ed.",Faculty - Science,Science
+CSV Sample Faculty 099,csv-faculty-099@example.invalid,QA-only-Faculty-099!,0000500099,CSV-F-0099,"M.Ed., B.Ed.",Faculty - English,English
+CSV Sample Faculty 100,csv-faculty-100@example.invalid,QA-only-Faculty-100!,0000500100,CSV-F-0100,"M.Ed., B.Ed.",Faculty - History,History
+CSV Sample Faculty 101,csv-faculty-101@example.invalid,QA-only-Faculty-101!,0000500101,CSV-F-0101,"M.Ed., B.Ed.",Faculty - Geography,Geography
+CSV Sample Faculty 102,csv-faculty-102@example.invalid,QA-only-Faculty-102!,0000500102,CSV-F-0102,"M.Ed., B.Ed.",Faculty - Computer Science,Computer Science
+CSV Sample Faculty 103,csv-faculty-103@example.invalid,QA-only-Faculty-103!,0000500103,CSV-F-0103,"M.Ed., B.Ed.",Faculty - Mathematics,Mathematics
+CSV Sample Faculty 104,csv-faculty-104@example.invalid,QA-only-Faculty-104!,0000500104,CSV-F-0104,"M.Ed., B.Ed.",Faculty - Science,Science
+CSV Sample Faculty 105,csv-faculty-105@example.invalid,QA-only-Faculty-105!,0000500105,CSV-F-0105,"M.Ed., B.Ed.",Faculty - English,English
+CSV Sample Faculty 106,csv-faculty-106@example.invalid,QA-only-Faculty-106!,0000500106,CSV-F-0106,"M.Ed., B.Ed.",Faculty - History,History
+CSV Sample Faculty 107,csv-faculty-107@example.invalid,QA-only-Faculty-107!,0000500107,CSV-F-0107,"M.Ed., B.Ed.",Faculty - Geography,Geography
+CSV Sample Faculty 108,csv-faculty-108@example.invalid,QA-only-Faculty-108!,0000500108,CSV-F-0108,"M.Ed., B.Ed.",Faculty - Computer Science,Computer Science
+CSV Sample Faculty 109,csv-faculty-109@example.invalid,QA-only-Faculty-109!,0000500109,CSV-F-0109,"M.Ed., B.Ed.",Faculty - Mathematics,Mathematics
+CSV Sample Faculty 110,csv-faculty-110@example.invalid,QA-only-Faculty-110!,0000500110,CSV-F-0110,"M.Ed., B.Ed.",Faculty - Science,Science
+CSV Sample Faculty 111,csv-faculty-111@example.invalid,QA-only-Faculty-111!,0000500111,CSV-F-0111,"M.Ed., B.Ed.",Faculty - English,English
+CSV Sample Faculty 112,csv-faculty-112@example.invalid,QA-only-Faculty-112!,0000500112,CSV-F-0112,"M.Ed., B.Ed.",Faculty - History,History
+CSV Sample Faculty 113,csv-faculty-113@example.invalid,QA-only-Faculty-113!,0000500113,CSV-F-0113,"M.Ed., B.Ed.",Faculty - Geography,Geography
+CSV Sample Faculty 114,csv-faculty-114@example.invalid,QA-only-Faculty-114!,0000500114,CSV-F-0114,"M.Ed., B.Ed.",Faculty - Computer Science,Computer Science
+CSV Sample Faculty 115,csv-faculty-115@example.invalid,QA-only-Faculty-115!,0000500115,CSV-F-0115,"M.Ed., B.Ed.",Faculty - Mathematics,Mathematics
+CSV Sample Faculty 116,csv-faculty-116@example.invalid,QA-only-Faculty-116!,0000500116,CSV-F-0116,"M.Ed., B.Ed.",Faculty - Science,Science
+CSV Sample Faculty 117,csv-faculty-117@example.invalid,QA-only-Faculty-117!,0000500117,CSV-F-0117,"M.Ed., B.Ed.",Faculty - English,English
+CSV Sample Faculty 118,csv-faculty-118@example.invalid,QA-only-Faculty-118!,0000500118,CSV-F-0118,"M.Ed., B.Ed.",Faculty - History,History
+CSV Sample Faculty 119,csv-faculty-119@example.invalid,QA-only-Faculty-119!,0000500119,CSV-F-0119,"M.Ed., B.Ed.",Faculty - Geography,Geography
+CSV Sample Faculty 120,csv-faculty-120@example.invalid,QA-only-Faculty-120!,0000500120,CSV-F-0120,"M.Ed., B.Ed.",Faculty - Computer Science,Computer Science

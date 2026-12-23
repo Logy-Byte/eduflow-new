@@ -1,3 +1,7 @@
+import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import 'dart:async';
+import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
@@ -12,6 +16,11 @@ import '../widgets/eduflow_form_sheet.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/student_edit_form.dart';
+import '../widgets/student_bulk_import_sheet.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/eduflow_thin_scrollbar.dart';
+import '../widgets/eduflow_paginator.dart';
+import '../widgets/record_feedback_motion.dart';
 import '../widgets/student_registration_wizard.dart';
 import '../widgets/tier_architecture_widgets.dart';
 import 'student_detail_screen.dart';
@@ -29,9 +38,17 @@ class _StudentsScreenState extends State<StudentsScreen> {
   AcademicWing _selectedWing = AcademicWing.general;
   int? _selectedClassId;
   String _searchQuery = '';
+  int _page = 0, _pageSize = 20;
   bool _isLoading = true;
   String? _error;
   bool _requiresSignIn = false;
+  Timer? _searchDebounce;
+  bool? _activeRoute;
+  DateTime? _hierarchyStamp;
+  int _requestSerial = 0;
+  final Set<int> _archiving = {};
+  final Set<int> _removing = {};
+  final Map<int, int> _shine = {};
 
   @override
   void initState() {
@@ -39,7 +56,42 @@ class _StudentsScreenState extends State<StudentsScreen> {
     _loadData();
   }
 
-  Future<void> _loadData() async {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.of(context);
+    final stamp =
+        HierarchyProvider.maybeOf(context, listen: false)?.lastSyncedAt;
+    if (_activeRoute == false && active && stamp != _hierarchyStamp) {
+      // Dashboard admission can update the directory while it is retained.
+      // Refresh on reentry only when the shared snapshot changed.
+      unawaited(_loadData());
+    }
+    _activeRoute = active;
+    if (active) _hierarchyStamp = stamp;
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    super.dispose();
+  }
+
+  void _onSearch(String value) {
+    _searchQuery = value.trim();
+    _page = 0;
+    _searchDebounce?.cancel();
+    ++_requestSerial;
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) _loadData();
+    });
+  }
+
+  Future<void> _loadData({int? archivedId, int? editedId}) async {
+    if (!mounted) return;
+    final request = ++_requestSerial,
+        classId = _selectedClassId,
+        query = _searchQuery;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -48,18 +100,38 @@ class _StudentsScreenState extends State<StudentsScreen> {
     try {
       final classRes = await ApiService().get('/classes');
       final studRes = await ApiService().get('/students', queryParams: {
-        if (_selectedClassId != null) 'class_id': _selectedClassId,
-        if (_searchQuery.isNotEmpty) 'search': _searchQuery,
+        if (classId != null) 'class_id': classId,
+        if (query.isNotEmpty) 'search': query,
       });
 
-      if (!mounted) return;
+      if (!mounted || request != _requestSerial) return;
+      final next = studRes is List ? studRes : <dynamic>[];
+      final archivedGone = archivedId != null &&
+          _students
+              .whereType<Map>()
+              .any((s) => HierarchyAdapter.asInt(s['id']) == archivedId) &&
+          !next
+              .whereType<Map>()
+              .any((s) => HierarchyAdapter.asInt(s['id']) == archivedId);
+      // Only animate removal if the authoritative refreshed list really excludes
+      // the archived record. Retained archive rows instead receive update shine.
+      if (archivedGone) {
+        final delay = RecordFeedbackMotion.removalDelay(context);
+        setState(() => _removing.add(archivedId!));
+        if (delay > Duration.zero) await Future<void>.delayed(delay);
+        if (!mounted) return;
+        _removing.remove(archivedId);
+        if (request != _requestSerial) return;
+      }
       setState(() {
         _classes = classRes is List ? classRes : [];
-        _students = studRes is List ? studRes : [];
+        _students = next;
+        final changedId = editedId ?? (archivedGone ? null : archivedId);
+        if (changedId != null) _shine[changedId] = (_shine[changedId] ?? 0) + 1;
         _isLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _requestSerial) return;
       setState(() {
         _error = friendlyError(e);
         _requiresSignIn = e is ApiException && e.statusCode == 401;
@@ -69,6 +141,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
   }
 
   Future<void> _showAdmitDialog({Map<String, dynamic>? existingStudent}) async {
+    if (!context.read<AuthProvider>().hasPermission('students.manage')) return;
     final changed = await showStudentRegistrationWizard(
       context,
       classes: _classes,
@@ -82,88 +155,100 @@ class _StudentsScreenState extends State<StudentsScreen> {
   }
 
   Future<void> _showBulkImportDialog() async {
-    final csvCtrl = TextEditingController(
-      text:
-          'full_name,email,password,class_name,roll_number,phone,parent_name,parent_email,parent_phone\n'
-          'Aarav Kumar,aarav@school.edu,Welcome@123,Grade1 - A,1A-01,+919876543210,Ramesh Kumar,ramesh@parent.com,+919876543211',
-    );
-    bool importing = false;
-    String? err;
-    await showEduFlowModal<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => EduFlowFormSheet(
-          title: 'Bulk Student & Parent Import (CSV)',
-          subtitle:
-              'Paste CSV rows; auto-matches classes and links/creates parent accounts',
-          icon: Icons.upload_file_rounded,
-          error: err,
-          body: TextField(
-            controller: csvCtrl,
-            maxLines: 7,
-            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-            decoration: const InputDecoration(
-              labelText: 'CSV Data (header + rows)',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: importing ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton.icon(
-              onPressed: importing
-                  ? null
-                  : () async {
-                      setModal(() {
-                        importing = true;
-                        err = null;
-                      });
-                      try {
-                        final res = await ApiService().post(
-                          '/students/bulk-import',
-                          {'csv_text': csvCtrl.text},
-                        );
-                        if (!mounted) return;
-                        Navigator.pop(ctx);
-                        final imported = res is Map ? (res['imported'] ?? 0) : 0;
-                        final skipped = res is Map ? (res['skipped'] ?? 0) : 0;
-                        EduFlowToast.showSuccess(
-                          context,
-                          'Imported $imported student(s) ($skipped skipped).',
-                        );
-                        await _loadData();
-                      } catch (e) {
-                        setModal(() {
-                          importing = false;
-                          err = friendlyError(e);
-                        });
-                      }
-                    },
-              icon: const Icon(Icons.cloud_upload_outlined, size: 17),
-              label: Text(importing ? 'Importing...' : 'Import Students'),
-            ),
-          ],
-        ),
-      ),
-    );
-    csvCtrl.dispose();
+    if (!context.read<AuthProvider>().hasPermission('students.manage')) return;
+    final result = await showStudentBulkImport(context);
+    if (result == null || !mounted) return;
+    EduFlowToast.showSuccess(context,
+        'Imported ${result['imported'] ?? 0} student(s) (${result['skipped'] ?? 0} skipped).');
+    await _loadData();
+    if (mounted)
+      await HierarchyProvider.maybeOf(context, listen: false)
+          ?.refreshAll(force: true);
   }
 
   Future<void> _editStudent(Map<String, dynamic> s) async {
-    final data =
-        await showStudentEditForm(context, student: s, classes: _classes);
-    if (data == null) return;
+    if (!context.read<AuthProvider>().hasPermission('students.manage')) return;
+    final sid = HierarchyAdapter.asInt(s['id']);
+    if (sid == null) return;
+    final data = await showStudentEditForm(context,
+        student: s, classes: _classes, onSubmit: (values) async {
+      await ApiService().put('/students/$sid', values);
+    });
+    if (data == null || !mounted) return;
+    EduFlowToast.showSuccess(context, 'Student updated.');
+    await _loadData(editedId: sid);
+  }
+
+  Future<void> _archiveStudent(Map<String, dynamic> student) async {
+    if (!context.read<AuthProvider>().hasPermission('students.manage')) return;
+    final id = HierarchyAdapter.asInt(student['id']);
+    if (id == null || !_archiving.add(id)) return;
     try {
-      await ApiService().put('/students/${s['id']}', data);
+      final name = (student['full_name'] ?? 'this student').toString();
+      final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+                  title: const Text('Delete / archive student?'),
+                  content: Text(
+                      'Archive $name? Their login is disabled, but attendance, marks, fee invoices and documents are retained. This is not permanent deletion.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Cancel')),
+                    FilledButton(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: Theme.of(ctx).colorScheme.error,
+                            foregroundColor: Theme.of(ctx).colorScheme.onError),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Archive student'))
+                  ]));
+      if (confirmed != true ||
+          !mounted ||
+          !context.read<AuthProvider>().hasPermission('students.manage'))
+        return;
+      final result = await ApiService().delete('/students/$id');
       if (!mounted) return;
-      EduFlowToast.showSuccess(context, 'Student updated.');
-      _loadData();
+      final open = result is Map ? result['open_invoices'] : null;
+      final suffix =
+          open is num && open > 0 ? ' $open open invoice(s) retained.' : '';
+      EduFlowToast.showSuccess(context, 'Student archived.$suffix');
+      await _loadData(archivedId: id);
+      if (mounted)
+        await HierarchyProvider.maybeOf(context, listen: false)
+            ?.refreshAll(force: true);
     } catch (e) {
-      if (mounted) {
-        EduFlowToast.showError(context, friendlyError(e));
-      }
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    } finally {
+      _archiving.remove(id);
     }
+  }
+
+  Future<void> _openStudentRecord(int id, String name, bool canManage) async {
+    final reduced = MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context);
+    final sign = Directionality.of(context) == TextDirection.rtl ? -1.0 : 1.0;
+    await Navigator.push(
+        context,
+        PageRouteBuilder<void>(
+          transitionDuration:
+              reduced ? Duration.zero : const Duration(milliseconds: 260),
+          reverseTransitionDuration:
+              reduced ? Duration.zero : const Duration(milliseconds: 220),
+          pageBuilder: (_, __, ___) => StudentDetailScreen(
+              studentId: id,
+              title: name,
+              canManage: canManage,
+              classes: _classes),
+          transitionsBuilder: (_, animation, __, child) => reduced
+              ? child
+              : SlideTransition(
+                  position:
+                      Tween<Offset>(begin: Offset(sign, 0), end: Offset.zero)
+                          .chain(CurveTween(curve: Curves.easeInOutCubic))
+                          .animate(animation),
+                  child: child),
+        ));
+    if (mounted) await _loadData();
   }
 
   void _openStudent360Sheet(Map<String, dynamic> s, bool canManage) {
@@ -182,7 +267,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
     final classLabel =
         '${s['class_name'] ?? 'Assigned Batch'}${s['shift_name'] != null ? ' · ${s['shift_name']}' : ''}';
 
-    showEduFlowModal(
+    showEduFlowPage(
       context: context,
       builder: (ctx) => EduFlowFormSheet(
         title: s['full_name'] ?? 'Student Profile',
@@ -227,7 +312,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                   Navigator.pop(ctx);
                   _showAdmitDialog(existingStudent: s);
                 },
-                icon: const Icon(Icons.school_outlined, size: 17),
+                icon: const EduFlowIcon(Icons.school_outlined, size: 17),
                 label: const Text('Enroll'),
               ),
             ],
@@ -237,7 +322,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                 Navigator.pop(ctx);
                 _editStudent(s);
               },
-              icon: const Icon(Icons.edit_outlined, size: 17),
+              icon: const EduFlowIcon(Icons.edit_outlined, size: 17),
               label: const Text('Edit Student'),
             ),
           ],
@@ -248,24 +333,35 @@ class _StudentsScreenState extends State<StudentsScreen> {
 
   Widget _kvRow(String k, String v) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final glyph = switch (k) {
+      'Email' => 'StudentEmail',
+      'Roll Number' => 'Tag01',
+      'Parent / Guardian' => 'UserGroup',
+      'Parent Phone' => 'ParentPhone',
+      'Status' => 'Shield02',
+      _ => 'Info',
+    };
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(k,
-              style: TextStyle(
-                  fontSize: 12.5, color: TierPalette.textSecondary(isDark))),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(
-              v,
-              style:
-                  const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-              textAlign: TextAlign.end,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          EduFlowGlyph(
+              name: glyph, size: 20, color: TierPalette.textSecondary(isDark)),
+          const SizedBox(width: 8),
+          Expanded(
+              flex: 4,
+              child: Text(k,
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      color: TierPalette.textSecondary(isDark)))),
+          const SizedBox(width: 10),
+          Expanded(
+              flex: 6,
+              child: Text(v,
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w600),
+                  textAlign: TextAlign.end)),
         ],
       ),
     );
@@ -302,13 +398,20 @@ class _StudentsScreenState extends State<StudentsScreen> {
       return w == _selectedWing;
     }).toList();
 
+    final page = _page.clamp(
+        0,
+        filteredStudents.isEmpty
+            ? 0
+            : (filteredStudents.length - 1) ~/ _pageSize);
+    final visibleStudents =
+        filteredStudents.skip(page * _pageSize).take(_pageSize).toList();
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: _showAdmitDialog,
-              icon: const Icon(Icons.add),
+              icon: const EduFlowIcon(Icons.add),
               label: const Text('Add student'),
             )
           : null,
@@ -329,108 +432,113 @@ class _StudentsScreenState extends State<StudentsScreen> {
               ),
               const SizedBox(height: 12),
             ],
-            if (canManage) ...[
-              Align(
-                alignment: Alignment.centerRight,
-                child: OutlinedButton.icon(
-                  onPressed: _showBulkImportDialog,
-                  icon: const Icon(Icons.upload_file_rounded, size: 16),
-                  label: const Text('Bulk Import (CSV)'),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-            Container(
-              decoration: BoxDecoration(
-                color: TierPalette.surfaceCard(isDark),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: TierPalette.hairlineBorder(isDark)),
-                boxShadow: isDark
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.03),
-                          blurRadius: 10,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-              ),
-              child: TextField(
-                decoration: InputDecoration(
-                  hintText: 'Search students...',
-                  hintStyle: TextStyle(
-                      fontSize: 14, color: TierPalette.textSecondary(isDark)),
-                  prefixIcon: Icon(Icons.search_rounded,
-                      size: 20, color: TierPalette.textSecondary(isDark)),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                ),
-                onChanged: (val) {
-                  _searchQuery = val;
-                  _loadData();
-                },
-              ),
-            ),
+            Row(children: [
+              Expanded(
+                  child: RoundedExpandableSearch(
+                      hintText: 'Search students…',
+                      initiallyExpanded: true,
+                      onChanged: _onSearch,
+                      tooltip: 'Search students')),
+              if (canManage) ...[
+                const SizedBox(width: 8),
+                SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: IconButton.filledTonal(
+                        key: const ValueKey('student-csv-import'),
+                        tooltip: 'Import CSV',
+                        onPressed: _showBulkImportDialog,
+                        icon: const EduFlowIcon(Icons.upload_file_rounded,
+                            size: 22),
+                        style:
+                            IconButton.styleFrom(shape: const CircleBorder())))
+              ],
+            ]),
             const SizedBox(height: 10),
-
-            if (_classes.isNotEmpty) ...[
-              EduFlowFilterTabs<AcademicWing>(
-                items: [
-                  AcademicWing.general,
-                  ...AcademicWing.operationalWings,
-                ],
-                selectedItem: _selectedWing,
-                labelBuilder: (w) => w.shortLabel,
-                onSelected: (w) => setState(() => _selectedWing = w),
-              ),
-              const SizedBox(height: 10),
-            ],
-
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              child: Row(
-                children: [
-                  _classFilterPill(
-                    label: 'All (${filteredStudents.length})',
-                    isSelected: _selectedClassId == null,
-                    isDark: isDark,
-                    onTap: () {
-                      setState(() => _selectedClassId = null);
-                      _loadData();
-                    },
-                  ),
-                  ..._classes.map((c) {
-                    final isSelected = _selectedClassId == c['id'];
-                    final className = '${c['name']}';
-                    return Padding(
-                      padding: const EdgeInsets.only(left: 8),
-                      child: _classFilterPill(
-                        label: className,
-                        isSelected: isSelected,
-                        isDark: isDark,
-                        onTap: () {
-                          setState(() => _selectedClassId = c['id']);
+            if (_classes.isNotEmpty)
+              Row(children: [
+                Expanded(
+                    child: PopupMenuButton<AcademicWing>(
+                        key: const ValueKey('student-wing-filter'),
+                        tooltip: 'Filter by wing',
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16)),
+                        initialValue: _selectedWing,
+                        onSelected: (w) {
+                          final reset = _selectedClassId != null &&
+                              w != AcademicWing.general &&
+                              classWingMap[_selectedClassId] != w;
+                          setState(() {
+                            _selectedWing = w;
+                            _page = 0;
+                            if (reset) _selectedClassId = null;
+                          });
+                          if (reset) _loadData();
+                        },
+                        itemBuilder: (_) => [
+                              for (final wing in [
+                                AcademicWing.general,
+                                ...AcademicWing.operationalWings
+                              ])
+                                PopupMenuItem(
+                                    value: wing, child: Text(wing.shortLabel))
+                            ],
+                        child: _filterControl(Icons.tune_rounded,
+                            'Wing: ${_selectedWing.shortLabel}'))),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: PopupMenuButton<String>(
+                        key: const ValueKey('student-class-filter'),
+                        tooltip: 'Filter by class',
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16)),
+                        initialValue: _selectedClassId?.toString() ?? 'all',
+                        onSelected: (value) {
+                          setState(() {
+                            _selectedClassId =
+                                value == 'all' ? null : int.tryParse(value);
+                            _page = 0;
+                          });
                           _loadData();
                         },
-                      ),
-                    );
-                  }),
-                ],
-              ),
-            ),
+                        itemBuilder: (_) => [
+                              const PopupMenuItem(
+                                  value: 'all', child: Text('All classes')),
+                              for (final c
+                                  in _classes.whereType<Map>().where((c) {
+                                final id = HierarchyAdapter.asInt(c['id']);
+                                return id != null &&
+                                    (_selectedWing == AcademicWing.general ||
+                                        classWingMap[id] == _selectedWing);
+                              }))
+                                PopupMenuItem(
+                                    value: HierarchyAdapter.asInt(c['id'])
+                                        .toString(),
+                                    child:
+                                        Text((c['name'] ?? 'Class').toString()))
+                            ],
+                        child: _filterControl(
+                            Icons.school_outlined,
+                            _selectedClassId == null
+                                ? 'All classes'
+                                : (_classes.whereType<Map>().firstWhere(
+                                            (c) =>
+                                                HierarchyAdapter.asInt(
+                                                    c['id']) ==
+                                                _selectedClassId,
+                                            orElse: () =>
+                                                {'name': 'Class'})['name'] ??
+                                        'Class')
+                                    .toString()))),
+              ]),
             const SizedBox(height: 16),
-
             Expanded(
               child: filteredStudents.isEmpty
                   ? Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.school_outlined,
+                          EduFlowIcon(Icons.school_outlined,
                               size: 48,
                               color: TierPalette.textSecondary(isDark)),
                           const SizedBox(height: 12),
@@ -444,122 +552,183 @@ class _StudentsScreenState extends State<StudentsScreen> {
                         ],
                       ),
                     )
-                  : ListView.separated(
-                      physics: const BouncingScrollPhysics(),
-                      itemCount: filteredStudents.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (context, i) {
-                        final s = Map<String, dynamic>.from(
-                            filteredStudents[i] as Map);
-                        final name = s['full_name'] ?? 'Student';
-                        final className =
-                            s['class_name'] ?? 'Class not assigned';
-                        final roll = s['roll_number']?.toString();
-                        final status =
-                            (s['status'] ?? '').toString().toLowerCase();
-                        final isPending = status == 'pending';
+                  : EduFlowThinScrollbar(
+                      builder: (context, controller) => ListView.separated(
+                            controller: controller,
+                            primary: false,
+                            padding: EdgeInsets.only(
+                                bottom: AppShell.floatingFabPadding(context,
+                                    hasFab: canManage)),
+                            physics: const BouncingScrollPhysics(),
+                            itemCount: visibleStudents.length +
+                                (filteredStudents.length > 10 ? 1 : 0),
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, i) {
+                              if (i == visibleStudents.length)
+                                return EduFlowPaginator(
+                                  totalItems: filteredStudents.length,
+                                  page: page,
+                                  pageSize: _pageSize,
+                                  onPageChanged: (value) =>
+                                      setState(() => _page = value),
+                                  onPageSizeChanged: (value) => setState(() {
+                                    _pageSize = value;
+                                    _page = 0;
+                                  }),
+                                );
+                              final s = Map<String, dynamic>.from(
+                                  visibleStudents[i] as Map);
+                              final name =
+                                  (s['full_name'] ?? 'Student').toString();
+                              final className =
+                                  s['class_name'] ?? 'Class not assigned';
+                              final roll = s['roll_number']?.toString();
+                              final status =
+                                  (s['status'] ?? '').toString().toLowerCase();
+                              final enrollmentStatus =
+                                  status.isNotEmpty && status != 'active'
+                                      ? status[0].toUpperCase() +
+                                          status.substring(1)
+                                      : null;
 
-                        const iconColors = [
-                          Color(0xFF6B51FF),
-                          Color(0xFF10B981),
-                          Color(0xFFF59E0B),
-                          Color(0xFF0284C7),
-                          Color(0xFFEC4899),
-                        ];
-                        final accentColor = iconColors[i % iconColors.length];
+                              const iconColors = [
+                                Color(0xFF2563D8),
+                                Color(0xFF10B981),
+                                Color(0xFFF59E0B),
+                                Color(0xFF0284C7),
+                                Color(0xFFEC4899),
+                              ];
+                              final accentColor =
+                                  iconColors[i % iconColors.length];
 
-                        final sid = HierarchyAdapter.asInt(s['id']);
-                        return EduFlowCard(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 12),
-                          onTap: sid == null
-                              ? () => _openStudent360Sheet(s, canManage)
-                              : () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => StudentDetailScreen(
-                                        studentId: sid,
-                                        title: name,
-                                        canManage: canManage,
-                                        classes: _classes,
-                                      ),
+                              final sid = HierarchyAdapter.asInt(s['id']);
+                              return RecordFeedbackMotion(
+                                  key: ValueKey(sid ?? 'student-row-$i'),
+                                  shineRevision: _shine[sid] ?? 0,
+                                  removing: _removing.contains(sid),
+                                  child: EduFlowCard(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 12),
+                                    onTap: sid == null
+                                        ? () =>
+                                            _openStudent360Sheet(s, canManage)
+                                        : () => _openStudentRecord(
+                                            sid, name, canManage),
+                                    child: Row(
+                                      children: [
+                                        CircleAvatar(
+                                          radius: 20,
+                                          backgroundColor: TierPalette.softTint(
+                                              accentColor, isDark),
+                                          child: Text(
+                                            name.isNotEmpty ? name[0] : 'S',
+                                            style: TextStyle(
+                                              color: accentColor,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 15,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                name,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 14,
+                                                  color:
+                                                      TierPalette.textPrimary(
+                                                          isDark),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                roll != null && roll.isNotEmpty
+                                                    ? '$className • Roll $roll'
+                                                    : className,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color:
+                                                      TierPalette.textSecondary(
+                                                          isDark),
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                              ),
+                                              if (enrollmentStatus != null)
+                                                Text(enrollmentStatus,
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .labelSmall
+                                                        ?.copyWith(
+                                                            color: Theme.of(
+                                                                    context)
+                                                                .colorScheme
+                                                                .onSurfaceVariant)),
+                                            ],
+                                          ),
+                                        ),
+                                        if (canManage && sid != null)
+                                          PopupMenuButton<String>(
+                                            tooltip:
+                                                'Student actions for $name',
+                                            icon: const EduFlowIcon(
+                                                Icons.more_vert_rounded,
+                                                size: 22),
+                                            onSelected: (action) {
+                                              if (action == 'edit')
+                                                _editStudent(s);
+                                              if (action == 'archive')
+                                                _archiveStudent(s);
+                                              if (action == 'enroll')
+                                                _showAdmitDialog(
+                                                    existingStudent: s);
+                                            },
+                                            itemBuilder: (_) => [
+                                              const PopupMenuItem(
+                                                  value: 'edit',
+                                                  child: ListTile(
+                                                      contentPadding:
+                                                          EdgeInsets.zero,
+                                                      leading: EduFlowIcon(
+                                                          Icons.edit_outlined),
+                                                      title: Text(
+                                                          'Edit student'))),
+                                              if (s['class_id'] == null)
+                                                const PopupMenuItem(
+                                                    value: 'enroll',
+                                                    child: ListTile(
+                                                        contentPadding:
+                                                            EdgeInsets.zero,
+                                                        leading: EduFlowIcon(Icons
+                                                            .school_outlined),
+                                                        title: Text('Enroll'))),
+                                              if (status != 'archived')
+                                                const PopupMenuItem(
+                                                    value: 'archive',
+                                                    child: ListTile(
+                                                        contentPadding:
+                                                            EdgeInsets.zero,
+                                                        leading: EduFlowIcon(Icons
+                                                            .archive_outlined),
+                                                        title: Text(
+                                                            'Delete / archive')))
+                                            ],
+                                          ),
+                                        EduFlowIcon(Icons.chevron_right_rounded,
+                                            size: 22,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurfaceVariant),
+                                      ],
                                     ),
-                                  ).then((_) => _loadData()),
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 20,
-                                backgroundColor:
-                                    TierPalette.softTint(accentColor, isDark),
-                                child: Text(
-                                  name.isNotEmpty ? name[0] : 'S',
-                                  style: TextStyle(
-                                    color: accentColor,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 15,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      name,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                        color: TierPalette.textPrimary(isDark),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      roll != null && roll.isNotEmpty
-                                          ? '$className • Roll $roll'
-                                          : className,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color:
-                                            TierPalette.textSecondary(isDark),
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (canManage && s['class_id'] == null) ...[
-                                TextButton.icon(
-                                  onPressed: () =>
-                                      _showAdmitDialog(existingStudent: s),
-                                  icon: const Icon(Icons.school_outlined,
-                                      size: 16),
-                                  label: const Text('Enroll'),
-                                ),
-                                const SizedBox(width: 4),
-                              ],
-                              if (isPending)
-                                EduFlowStatusBadge.pending(
-                                    label: 'Pending', showArrow: true)
-                              else if (status == 'active')
-                                EduFlowStatusBadge.active(
-                                    label: 'Active', showArrow: true)
-                              else if (status == 'registered')
-                                EduFlowStatusBadge.pending(
-                                    label: 'Registered', showArrow: false),
-                              if (status.isNotEmpty &&
-                                  status != 'pending' &&
-                                  status != 'active' &&
-                                  status != 'registered')
-                                EduFlowStatusBadge(
-                                    label: status.toUpperCase()),
-                              if (status.isEmpty)
-                                const EduFlowStatusBadge(label: 'UNKNOWN'),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                                  ));
+                            },
+                          )),
             ),
           ],
         ),
@@ -567,40 +736,6 @@ class _StudentsScreenState extends State<StudentsScreen> {
     );
   }
 
-  Widget _classFilterPill({
-    required String label,
-    required bool isSelected,
-    required bool isDark,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? (isDark
-                    ? Theme.of(context).colorScheme.primary
-                    : const Color(0xFF2E236C))
-                : TierPalette.pillSurface(isDark),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-              color: isSelected
-                  ? Colors.white
-                  : TierPalette.textSecondary(isDark),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _filterControl(IconData icon, String label) =>
+      EduFlowFilterFace(icon: icon, label: label);
 }

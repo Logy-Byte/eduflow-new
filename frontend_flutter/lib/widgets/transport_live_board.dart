@@ -1,3 +1,4 @@
+import 'eduflow_module_scaffold.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api_service.dart';
@@ -106,8 +107,8 @@ class _TransportLiveBoardState extends State<TransportLiveBoard> {
         Row(
           children: [
             Text('${_vehicles.length} bus(es)',
-                style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.bold)),
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
             const SizedBox(width: 12),
             if (_message != null)
               Expanded(
@@ -150,7 +151,7 @@ class _TransportLiveBoardState extends State<TransportLiveBoard> {
                     : null;
                 final stale = position?['stale'] == true;
                 final age = position?['age_seconds'] as int?;
-                return Card(
+                return EduFlowModuleCard(
                   margin: EdgeInsets.zero,
                   child: ListTile(
                     onTap: () => _openTripSheet(vehicle),
@@ -192,9 +193,8 @@ class _TransportLiveBoardState extends State<TransportLiveBoard> {
                             '${(position['longitude'] as num?)?.toStringAsFixed(4) ?? '-'}',
                             style: TextStyle(
                                 fontSize: 11,
-                                color: isDark
-                                    ? Colors.white54
-                                    : Colors.black45),
+                                color:
+                                    isDark ? Colors.white54 : Colors.black45),
                           ),
                         const SizedBox(width: 6),
                         const Icon(Icons.chevron_right_rounded, size: 18),
@@ -269,6 +269,7 @@ class _TripSheetDialogState extends State<_TripSheetDialog> {
         ? _sheet!['counts'] as Map<String, dynamic>
         : <String, dynamic>{};
     return AlertDialog(
+      scrollable: true,
       title: Text('${widget.routeName} · ${widget.registration}'),
       content: SizedBox(
         width: 460,
@@ -299,16 +300,14 @@ class _TripSheetDialogState extends State<_TripSheetDialog> {
             ),
             const SizedBox(height: 12),
             if (_isLoading)
-              const Expanded(
-                  child: Center(child: CircularProgressIndicator()))
+              const Expanded(child: Center(child: CircularProgressIndicator()))
             else if (_error != null)
               Expanded(
                 child: Center(
                   child: Text(_error!,
                       style: TextStyle(
                           fontSize: 13,
-                          color:
-                              isDark ? Colors.white60 : Colors.black54)),
+                          color: isDark ? Colors.white60 : Colors.black54)),
                 ),
               )
             else ...[
@@ -329,15 +328,12 @@ class _TripSheetDialogState extends State<_TripSheetDialog> {
                           'No student rides this route yet.',
                           style: TextStyle(
                               fontSize: 13,
-                              color: isDark
-                                  ? Colors.white60
-                                  : Colors.black54),
+                              color: isDark ? Colors.white60 : Colors.black54),
                         ),
                       )
                     : ListView.separated(
                         itemCount: riders.length,
-                        separatorBuilder: (_, __) =>
-                            const Divider(height: 1),
+                        separatorBuilder: (_, __) => const Divider(height: 1),
                         itemBuilder: (context, i) {
                           final rider = riders[i] as Map<String, dynamic>;
                           final status = rider['status']?.toString();

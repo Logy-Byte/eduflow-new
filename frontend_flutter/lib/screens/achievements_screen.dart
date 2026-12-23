@@ -1,3 +1,5 @@
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -119,6 +121,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text('Delete this $what?'),
         content: Text('This cannot be undone.'),
         actions: [
@@ -157,28 +160,20 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     final canManage = auth.hasPermission('students.manage') ||
         auth.hasPermission('events.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Awards and matches',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Awards and matches',
+      subtitle: 'Recognitions, sports and student achievements',
+      icon: Icons.emoji_events_outlined,
+      onReload: _load,
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: _tab == 'Awards' ? _addAward : _addMatch,
               icon: const Icon(Icons.add),
               label: Text(_tab == 'Awards' ? 'Add award' : 'Add match'),
             )
           : null,
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -219,7 +214,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
       itemBuilder: (context, i) {
         final award = _awards[i] as Map<String, dynamic>;
         final on = award['awarded_on']?.toString().split('T').first;
-        return Card(
+        return EduFlowModuleCard(
           child: ListTile(
             leading: Container(
               padding: const EdgeInsets.all(9),
@@ -235,8 +230,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
             subtitle: Text(
               [
                 award['student_name']?.toString() ?? 'Student',
-                if (award['class_name'] != null)
-                  award['class_name'].toString(),
+                if (award['class_name'] != null) award['class_name'].toString(),
                 _pretty(award['category']?.toString() ?? ''),
                 _pretty(award['level']?.toString() ?? ''),
                 if (on != null) on,
@@ -246,8 +240,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                 ? IconButton(
                     tooltip: 'Delete award',
                     icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _delete(
-                        '/achievements/awards/${award['id']}', 'award'),
+                    onPressed: () =>
+                        _delete('/achievements/awards/${award['id']}', 'award'),
                   )
                 : null,
           ),
@@ -279,7 +273,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
             : result == 'lost'
                 ? Colors.red
                 : Colors.grey;
-        return Card(
+        return EduFlowModuleCard(
           child: ListTile(
             leading: Container(
               padding: const EdgeInsets.all(9),
@@ -297,7 +291,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                 if (match['team'] != null) match['team'].toString(),
                 if (played != null) played,
                 if (match['venue'] != null) match['venue'].toString(),
-                if (match['score_for'] != null || match['score_against'] != null)
+                if (match['score_for'] != null ||
+                    match['score_against'] != null)
                   '${match['score_for'] ?? '-'} - ${match['score_against'] ?? '-'}',
               ].join(' · '),
             ),
@@ -373,6 +368,7 @@ class _AwardDialogState extends State<_AwardDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Add an award'),
       content: SizedBox(
         width: 420,
@@ -430,8 +426,8 @@ class _AwardDialogState extends State<_AwardDialog> {
                         items: widget.categories
                             .map((c) => DropdownMenuItem(
                                 value: c,
-                                child: Text(
-                                    c[0].toUpperCase() + c.substring(1))))
+                                child:
+                                    Text(c[0].toUpperCase() + c.substring(1))))
                             .toList(),
                         onChanged: (v) =>
                             setState(() => _category = v ?? 'other'),
@@ -445,10 +441,10 @@ class _AwardDialogState extends State<_AwardDialog> {
                         decoration: const InputDecoration(labelText: 'Level'),
                         items: widget.levels
                             .map((l) => DropdownMenuItem(
-                                value: l,
-                                child: Text(l.replaceAll('_', ' '))))
+                                value: l, child: Text(l.replaceAll('_', ' '))))
                             .toList(),
-                        onChanged: (v) => setState(() => _level = v ?? 'school'),
+                        onChanged: (v) =>
+                            setState(() => _level = v ?? 'school'),
                       ),
                     ),
                   ],
@@ -529,7 +525,14 @@ class _MatchDialogState extends State<_MatchDialog> {
 
   @override
   void dispose() {
-    for (final c in [_sport, _team, _opponent, _venue, _scoreFor, _scoreAgainst]) {
+    for (final c in [
+      _sport,
+      _team,
+      _opponent,
+      _venue,
+      _scoreFor,
+      _scoreAgainst
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -538,6 +541,7 @@ class _MatchDialogState extends State<_MatchDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Add a match'),
       content: SizedBox(
         width: 420,
@@ -560,8 +564,7 @@ class _MatchDialogState extends State<_MatchDialog> {
                 TextFormField(
                   controller: _opponent,
                   decoration: const InputDecoration(
-                      labelText: 'Opponent',
-                      hintText: 'e.g. St Marys School'),
+                      labelText: 'Opponent', hintText: 'e.g. St Marys School'),
                   validator: (v) => (v == null || v.trim().isEmpty)
                       ? 'Say who the match was against'
                       : null,
@@ -606,8 +609,8 @@ class _MatchDialogState extends State<_MatchDialog> {
                         items: widget.results
                             .map((r) => DropdownMenuItem(
                                 value: r,
-                                child: Text(
-                                    r[0].toUpperCase() + r.substring(1))))
+                                child:
+                                    Text(r[0].toUpperCase() + r.substring(1))))
                             .toList(),
                         onChanged: (v) => setState(() => _result = v ?? 'won'),
                       ),
@@ -622,7 +625,8 @@ class _MatchDialogState extends State<_MatchDialog> {
                             firstDate: DateTime(2000),
                             lastDate: DateTime(2100),
                           );
-                          if (picked != null) setState(() => _playedOn = picked);
+                          if (picked != null)
+                            setState(() => _playedOn = picked);
                         },
                         icon: const Icon(Icons.event_rounded, size: 16),
                         label: Text(_playedOn == null

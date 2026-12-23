@@ -1,3 +1,4 @@
+import '../widgets/eduflow_module_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -52,7 +53,8 @@ class _AttendanceCorrectionsScreenState
     EduFlowToast.show(context, message);
   }
 
-  Future<void> _decide(Map<String, dynamic> row, {required bool approve}) async {
+  Future<void> _decide(Map<String, dynamic> row,
+      {required bool approve}) async {
     final note = await showDialog<String>(
       context: context,
       builder: (ctx) => _ReviewDialog(row: row, approve: approve),
@@ -91,28 +93,19 @@ class _AttendanceCorrectionsScreenState
     final canDecide = auth.hasPermission('attendance.manage') ||
         auth.hasPermission('students.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Attendance corrections',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Attendance corrections',
+      subtitle: 'Review requests and attendance changes',
+      icon: Icons.event_available_outlined,
+      onReload: _load,
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             EduFlowFilterTabs<String>(
               items: _tabs,
-              selectedItem: _tabs.firstWhere(
-                  (t) => t.toLowerCase() == _status,
+              selectedItem: _tabs.firstWhere((t) => t.toLowerCase() == _status,
                   orElse: () => _tabs.first),
               labelBuilder: (t) => t,
               onSelected: (t) {
@@ -127,7 +120,7 @@ class _AttendanceCorrectionsScreenState
                   : _rows.isEmpty
                       ? Center(
                           child: Padding(
-                            padding: const EdgeInsets.all(24),
+                            padding: const EdgeInsets.all(12),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -166,27 +159,24 @@ class _AttendanceCorrectionsScreenState
                               const SizedBox(height: 10),
                           itemBuilder: (context, i) {
                             final row = _rows[i] as Map<String, dynamic>;
-                            final date = row['att_date']
-                                ?.toString()
-                                .split('T')
-                                .first;
-                            return Card(
+                            final date =
+                                row['att_date']?.toString().split('T').first;
+                            return EduFlowModuleCard(
                               child: Padding(
                                 padding: const EdgeInsets.all(16),
                                 child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        Expanded(
-                                          child: Text(
-                                            row['student_name']?.toString() ??
-                                                'Student',
-                                            style: const TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.bold),
-                                          ),
+                                        Text(
+                                          row['student_name']?.toString() ??
+                                              'Student',
+                                          style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold),
                                         ),
                                         Text(
                                           [
@@ -221,7 +211,8 @@ class _AttendanceCorrectionsScreenState
                                                 : Colors.black54)),
                                     if (row['review_note'] != null) ...[
                                       const SizedBox(height: 4),
-                                      Text('Decision note: ${row['review_note']}',
+                                      Text(
+                                          'Decision note: ${row['review_note']}',
                                           style: TextStyle(
                                               fontSize: 12,
                                               color: isDark
@@ -230,7 +221,9 @@ class _AttendanceCorrectionsScreenState
                                     ],
                                     if (_status == 'pending' && canDecide) ...[
                                       const SizedBox(height: 12),
-                                      Row(
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
                                         children: [
                                           FilledButton.icon(
                                             onPressed: () =>
@@ -238,10 +231,9 @@ class _AttendanceCorrectionsScreenState
                                             icon: const Icon(
                                                 Icons.check_circle_outline,
                                                 size: 18),
-                                            label:
-                                                const Text('Approve the change'),
+                                            label: const Text(
+                                                'Approve the change'),
                                           ),
-                                          const SizedBox(width: 10),
                                           OutlinedButton.icon(
                                             onPressed: () =>
                                                 _decide(row, approve: false),
@@ -289,6 +281,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.approve
           ? 'Approve this correction?'
           : 'Reject this correction?'),
@@ -307,7 +300,8 @@ class _ReviewDialogState extends State<_ReviewDialog> {
             controller: _note,
             maxLines: 3,
             decoration: InputDecoration(
-              labelText: widget.approve ? 'Note (optional)' : 'Why it is rejected',
+              labelText:
+                  widget.approve ? 'Note (optional)' : 'Why it is rejected',
             ),
           ),
         ],

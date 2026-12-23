@@ -1,3 +1,5 @@
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -75,6 +77,7 @@ class _GradeScalesScreenState extends State<GradeScalesScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete this scale?'),
         content: Text(
             'Delete "${scale['name']}"? Marks already graded keep their grade; the scale stops being available for new grading.'),
@@ -124,21 +127,13 @@ class _GradeScalesScreenState extends State<GradeScalesScreen> {
         auth.hasPermission('settings.manage') ||
         auth.hasPermission('students.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Grade scales',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Grade scales',
+      subtitle: 'Grading bands and percentage lookup',
+      icon: Icons.workspace_premium_outlined,
+      onReload: _load,
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: () => _save(),
               icon: const Icon(Icons.add),
               label: const Text('Add scale'),
@@ -147,11 +142,14 @@ class _GradeScalesScreenState extends State<GradeScalesScreen> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       SizedBox(
                         width: 160,
@@ -161,8 +159,7 @@ class _GradeScalesScreenState extends State<GradeScalesScreen> {
                           decoration: const InputDecoration(
                             labelText: 'Try a percentage',
                             isDense: true,
-                            prefixIcon:
-                                Icon(Icons.percent_rounded, size: 18),
+                            prefixIcon: Icon(Icons.percent_rounded, size: 18),
                           ),
                           onSubmitted: (_) => _tryPercent(),
                         ),
@@ -189,7 +186,7 @@ class _GradeScalesScreenState extends State<GradeScalesScreen> {
                     child: _scales.isEmpty
                         ? Center(
                             child: Padding(
-                              padding: const EdgeInsets.all(24),
+                              padding: const EdgeInsets.all(12),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -224,27 +221,29 @@ class _GradeScalesScreenState extends State<GradeScalesScreen> {
                             separatorBuilder: (_, __) =>
                                 const SizedBox(height: 10),
                             itemBuilder: (context, i) {
-                              final scale =
-                                  _scales[i] as Map<String, dynamic>;
+                              final scale = _scales[i] as Map<String, dynamic>;
                               final bands = scale['bands'] is List
                                   ? scale['bands'] as List
                                   : [];
-                              return Card(
+                              return EduFlowModuleCard(
                                 child: Padding(
                                   padding: const EdgeInsets.all(16),
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Row(
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
                                         children: [
                                           Text(
                                               scale['name']?.toString() ??
                                                   'Scale',
                                               style: const TextStyle(
                                                   fontSize: 15,
-                                                  fontWeight:
-                                                      FontWeight.bold)),
+                                                  fontWeight: FontWeight.bold)),
                                           if (scale['is_default'] == true) ...[
                                             const SizedBox(width: 8),
                                             Container(
@@ -270,7 +269,6 @@ class _GradeScalesScreenState extends State<GradeScalesScreen> {
                                                           .primary)),
                                             ),
                                           ],
-                                          const Spacer(),
                                           Text(
                                             'Pass ${scale['pass_percent']}%'
                                             '${scale['board'] == null ? '' : ' · ${scale['board']}'}',
@@ -307,22 +305,21 @@ class _GradeScalesScreenState extends State<GradeScalesScreen> {
                                               entry as Map<String, dynamic>;
                                           final points = band['points'];
                                           return Container(
-                                            padding: const EdgeInsets
-                                                .symmetric(
+                                            padding: const EdgeInsets.symmetric(
                                                 horizontal: 10, vertical: 6),
                                             decoration: BoxDecoration(
                                               color: isDark
                                                   ? Colors.white10
-                                                  : Colors.black.withValues(
-                                                      alpha: 0.05),
+                                                  : Colors.black
+                                                      .withValues(alpha: 0.05),
                                               borderRadius:
                                                   BorderRadius.circular(10),
                                             ),
                                             child: Text(
                                               '${band['grade']} · ${band['min_percent']}–${band['max_percent']}%'
                                               '${points == null ? '' : ' · $points pt'}',
-                                              style: const TextStyle(
-                                                  fontSize: 12),
+                                              style:
+                                                  const TextStyle(fontSize: 12),
                                             ),
                                           );
                                         }).toList(),

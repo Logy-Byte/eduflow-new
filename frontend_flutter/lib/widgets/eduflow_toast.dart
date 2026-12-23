@@ -1,6 +1,6 @@
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../core/constants.dart';
 
 enum ToastType {
   info,
@@ -32,8 +32,8 @@ class EduFlowToast {
     // Dismiss existing toast without delay
     dismiss(immediate: true);
 
-    final overlay = Overlay.maybeOf(context, rootOverlay: true) ??
-        Overlay.of(context);
+    final overlay =
+        Overlay.maybeOf(context, rootOverlay: true) ?? Overlay.of(context);
 
     final isDesktop = MediaQuery.of(context).size.width >= 900;
     final padding = MediaQuery.of(context).padding;
@@ -48,21 +48,27 @@ class EduFlowToast {
       builder: (ctx) {
         return Positioned(
           top: topOffset,
-          // On desktop, offset left by the sidebar width (260px) so the toast is
-          // centered in the active content area without overlapping the sidebar.
           left: isDesktop ? 260.0 : 16.0,
           right: isDesktop ? 0.0 : 16.0,
-          child: Material(
-            color: Colors.transparent,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: _EduFlowToastWidget(
-                  message: message,
-                  type: resolvedType,
-                  onDismiss: () => dismiss(),
-                  onReady: (state) => _activeWidgetState = state,
-                ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: _EduFlowToastWidget(
+                message: message,
+                type: resolvedType,
+                onDismiss: () => dismiss(),
+                onReady: (state) => _activeWidgetState = state,
+                onRemoved: () {
+                  // The overlay can be disposed with its enclosing navigator.
+                  // Cancel the corresponding timer, without affecting a newer
+                  // notification mounted in another overlay.
+                  if (identical(_activeEntry, entry)) {
+                    _activeTimer?.cancel();
+                    _activeTimer = null;
+                    _activeEntry = null;
+                    _activeWidgetState = null;
+                  }
+                },
               ),
             ),
           ),
@@ -79,20 +85,32 @@ class EduFlowToast {
     });
   }
 
-  static void showSuccess(BuildContext context, String message, {Duration? duration}) {
-    show(context, message, type: ToastType.success, duration: duration ?? const Duration(milliseconds: 3000));
+  static void showSuccess(BuildContext context, String message,
+      {Duration? duration}) {
+    show(context, message,
+        type: ToastType.success,
+        duration: duration ?? const Duration(milliseconds: 3000));
   }
 
-  static void showError(BuildContext context, String message, {Duration? duration}) {
-    show(context, message, type: ToastType.error, duration: duration ?? const Duration(milliseconds: 4000));
+  static void showError(BuildContext context, String message,
+      {Duration? duration}) {
+    show(context, message,
+        type: ToastType.error,
+        duration: duration ?? const Duration(milliseconds: 4000));
   }
 
-  static void showWarning(BuildContext context, String message, {Duration? duration}) {
-    show(context, message, type: ToastType.warning, duration: duration ?? const Duration(milliseconds: 3500));
+  static void showWarning(BuildContext context, String message,
+      {Duration? duration}) {
+    show(context, message,
+        type: ToastType.warning,
+        duration: duration ?? const Duration(milliseconds: 3500));
   }
 
-  static void showInfo(BuildContext context, String message, {Duration? duration}) {
-    show(context, message, type: ToastType.info, duration: duration ?? const Duration(milliseconds: 3000));
+  static void showInfo(BuildContext context, String message,
+      {Duration? duration}) {
+    show(context, message,
+        type: ToastType.info,
+        duration: duration ?? const Duration(milliseconds: 3000));
   }
 
   /// Dismiss the currently active toast
@@ -100,22 +118,24 @@ class EduFlowToast {
     _activeTimer?.cancel();
     _activeTimer = null;
 
-    if (_activeEntry == null) return;
+    final entry = _activeEntry;
+    final state = _activeWidgetState;
+    if (entry == null) return;
 
-    if (immediate || _activeWidgetState == null) {
-      try {
-        _activeEntry?.remove();
-      } catch (_) {}
+    void removeEntry() {
+      // An exit animation must never remove a newer toast.
+      if (!identical(_activeEntry, entry)) return;
       _activeEntry = null;
       _activeWidgetState = null;
+      try {
+        entry.remove();
+      } catch (_) {}
+    }
+
+    if (immediate || state == null) {
+      removeEntry();
     } else {
-      _activeWidgetState?.animateOut(() {
-        try {
-          _activeEntry?.remove();
-        } catch (_) {}
-        _activeEntry = null;
-        _activeWidgetState = null;
-      });
+      state.animateOut(removeEntry);
     }
   }
 
@@ -173,12 +193,14 @@ class _EduFlowToastWidget extends StatefulWidget {
   final ToastType type;
   final VoidCallback onDismiss;
   final ValueChanged<_EduFlowToastWidgetState> onReady;
+  final VoidCallback onRemoved;
 
   const _EduFlowToastWidget({
     required this.message,
     required this.type,
     required this.onDismiss,
     required this.onReady,
+    required this.onRemoved,
   });
 
   @override
@@ -215,12 +237,30 @@ class _EduFlowToastWidgetState extends State<_EduFlowToastWidget>
       reverseCurve: Curves.easeIn,
     ));
 
-    _controller.forward();
     widget.onReady(this);
+  }
+
+  bool _started = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context)) {
+      _controller.value = 1;
+    } else {
+      _controller.forward();
+    }
   }
 
   void animateOut(VoidCallback onDone) {
     if (!mounted) {
+      onDone();
+      return;
+    }
+    if (MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context)) {
       onDone();
       return;
     }
@@ -231,6 +271,7 @@ class _EduFlowToastWidgetState extends State<_EduFlowToastWidget>
 
   @override
   void dispose() {
+    widget.onRemoved();
     _controller.dispose();
     super.dispose();
   }
@@ -249,30 +290,34 @@ class _EduFlowToastWidgetState extends State<_EduFlowToastWidget>
     switch (widget.type) {
       case ToastType.error:
         bgColor = isDark ? const Color(0xFF2D1619) : const Color(0xFFFEF2F2);
-        borderColor = isDark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA);
+        borderColor =
+            isDark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA);
         textColor = isDark ? const Color(0xFFFECDD3) : const Color(0xFF991B1B);
         iconColor = isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
         iconData = Icons.error_outline_rounded;
         break;
       case ToastType.success:
         bgColor = isDark ? const Color(0xFF0F2B20) : const Color(0xFFECFDF5);
-        borderColor = isDark ? const Color(0xFF065F46) : const Color(0xFFA7F3D0);
+        borderColor =
+            isDark ? const Color(0xFF065F46) : const Color(0xFFA7F3D0);
         textColor = isDark ? const Color(0xFFA7F3D0) : const Color(0xFF065F46);
         iconColor = isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
         iconData = Icons.check_circle_outline_rounded;
         break;
       case ToastType.warning:
         bgColor = isDark ? const Color(0xFF2C200C) : const Color(0xFFFFFBEB);
-        borderColor = isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A);
+        borderColor =
+            isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A);
         textColor = isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E);
         iconColor = isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
         iconData = Icons.warning_amber_rounded;
         break;
       case ToastType.info:
-        bgColor = isDark ? const Color(0xFF191B35) : const Color(0xFFEEF2FF);
-        borderColor = isDark ? const Color(0xFF3730A3) : const Color(0xFFC7D2FE);
-        textColor = isDark ? const Color(0xFFC7D2FE) : const Color(0xFF3730A3);
-        iconColor = isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5);
+        final scheme = Theme.of(context).colorScheme;
+        bgColor = scheme.primaryContainer;
+        borderColor = scheme.primary.withValues(alpha: .4);
+        textColor = scheme.onPrimaryContainer;
+        iconColor = scheme.onPrimaryContainer;
         iconData = Icons.info_outline_rounded;
         break;
     }
@@ -281,70 +326,72 @@ class _EduFlowToastWidgetState extends State<_EduFlowToastWidget>
       position: _slideAnim,
       child: FadeTransition(
         opacity: _fadeAnim,
-        child: GestureDetector(
-          onTap: widget.onDismiss,
-          onVerticalDragEnd: (details) {
-            // Swipe up to dismiss immediately
-            if (details.primaryVelocity != null && details.primaryVelocity! < 0) {
-              widget.onDismiss();
-            }
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: borderColor, width: 1.2),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Semantic icon
-                Icon(iconData, color: iconColor, size: 20),
-                const SizedBox(width: 10),
-
-                // Message Text
-                Flexible(
-                  child: Text(
-                    widget.message,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: textColor,
-                      letterSpacing: -0.1,
-                      height: 1.3,
-                    ),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+        child: Stack(
+          alignment: Alignment.centerLeft,
+          children: [
+            // A transient status message must not intercept a user's next
+            // tap or scroll. Only the explicit dismiss target is interactive.
+            IgnorePointer(
+              child: Semantics(
+                liveRegion: true,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(52, 11, 14, 11),
+                  constraints: const BoxConstraints(minHeight: 48),
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: borderColor, width: 1.2),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black
+                            .withValues(alpha: isDark ? 0.25 : 0.06),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      EduFlowIcon(iconData, color: iconColor, size: 20),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          widget.message,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: textColor,
+                            letterSpacing: -0.1,
+                            height: 1.3,
+                          ),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-
-                const SizedBox(width: 10),
-
-                // Close button
-                InkWell(
-                  onTap: widget.onDismiss,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: textColor.withValues(alpha: 0.7),
-                    ),
+              ),
+            ),
+            Positioned(
+              left: 2,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: IconButton(
+                    tooltip: 'Dismiss notification',
+                    icon: EduFlowIcon(Icons.close_rounded,
+                        size: 18, color: textColor),
+                    onPressed: widget.onDismiss,
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

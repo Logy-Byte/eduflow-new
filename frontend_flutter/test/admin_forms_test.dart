@@ -6,7 +6,8 @@ import 'package:eduflow_app/widgets/room_forms.dart';
 import 'package:eduflow_app/widgets/campus_forms.dart';
 import 'package:eduflow_app/widgets/change_password_form.dart';
 
-Future<void> _open(WidgetTester tester, Future<void> Function(BuildContext) go) async {
+Future<void> _open(
+    WidgetTester tester, Future<void> Function(BuildContext) go) async {
   tester.view.physicalSize = const Size(500, 1000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -14,7 +15,8 @@ Future<void> _open(WidgetTester tester, Future<void> Function(BuildContext) go) 
     home: Builder(
       builder: (context) => Scaffold(
         body: Center(
-          child: ElevatedButton(onPressed: () => go(context), child: const Text('open')),
+          child: ElevatedButton(
+              onPressed: () => go(context), child: const Text('open')),
         ),
       ),
     ),
@@ -34,7 +36,8 @@ void main() {
       'specialization': null,
     };
 
-    testWidgets('opens filled and has no email or password field', (tester) async {
+    testWidgets('opens filled and has no email or password field',
+        (tester) async {
       await _open(tester, (c) async {
         await showFacultyEditForm(c, teacher: teacher);
       });
@@ -44,16 +47,21 @@ void main() {
       expect(find.textContaining('assword'), findsNothing);
     });
 
-    testWidgets('empty name is refused, a valid save returns the values', (tester) async {
+    testWidgets('empty name is refused, a valid save returns the values',
+        (tester) async {
       Map<String, dynamic>? result;
       await _open(tester, (c) async {
         result = await showFacultyEditForm(c, teacher: teacher);
       });
-      await tester.enterText(find.widgetWithText(TextFormField, 'Old Teacher'), '  ');
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Old Teacher'), '  ');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(find.text('Enter the full name'), findsOneWidget);
-      await tester.enterText(find.widgetWithText(TextFormField, '  '), 'New Name');
+      await tester.enterText(
+          find.widgetWithText(TextFormField, '  '), 'New Name');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Save'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(result!['full_name'], 'New Name');
@@ -71,26 +79,33 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(find.text('Enter a room number'), findsOneWidget);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Room number or name *'), '101');
-      await tester.enterText(find.widgetWithText(TextFormField, 'Seats *'), '0');
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Room number or name *'), '101');
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Seats *'), '0');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(find.text('Enter 1 to 5000'), findsOneWidget);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Seats *'), '30');
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Seats *'), '30');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect(result, {'room_number': '101', 'capacity': 30, 'room_type': 'classroom'});
+      expect(result,
+          {'room_number': '101', 'capacity': 30, 'room_type': 'classroom'});
     });
 
-    testWidgets('rooms list shows Add room only with permission', (tester) async {
+    testWidgets('rooms list shows Add room only with permission',
+        (tester) async {
       await _open(tester, (c) async {
-        await showRoomsDialog(c, rooms: [], canManage: false);
+        await showRoomsPage(c,
+            rooms: [], canManage: false, onAdd: (_) async => null);
       });
       expect(find.text('Add room'), findsNothing);
-      expect(find.text('No rooms yet.'), findsOneWidget);
+      expect(find.text('No rooms found.'), findsOneWidget);
     });
 
-    testWidgets('campus form needs a name and never sends is_main true', (tester) async {
+    testWidgets('campus form needs a name and never sends is_main true',
+        (tester) async {
       Map<String, dynamic>? result;
       await _open(tester, (c) async {
         result = await showCampusForm(c);
@@ -110,12 +125,16 @@ void main() {
     test('checks', () {
       expect(checkNewPassword('', 'abcdefgh', 'abcdefgh'), isNotNull);
       expect(checkNewPassword('old-pass', 'short', 'short'), isNotNull);
-      expect(checkNewPassword('old-pass1', 'old-pass1', 'old-pass1'), isNotNull);
-      expect(checkNewPassword('old-pass1', 'new-pass-22', 'new-pass-23'), isNotNull);
-      expect(checkNewPassword('old-pass1', 'new-pass-22', 'new-pass-22'), isNull);
+      expect(
+          checkNewPassword('old-pass1', 'old-pass1', 'old-pass1'), isNotNull);
+      expect(checkNewPassword('old-pass1', 'new-pass-22', 'new-pass-23'),
+          isNotNull);
+      expect(
+          checkNewPassword('old-pass1', 'new-pass-22', 'new-pass-22'), isNull);
     });
 
-    testWidgets('dialog hides the text and shows a mismatch before any request', (tester) async {
+    testWidgets('dialog hides the text and shows a mismatch before any request',
+        (tester) async {
       await _open(tester, (c) async {
         await showChangePassword(c);
       });

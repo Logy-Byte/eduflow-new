@@ -1,3 +1,5 @@
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -79,21 +81,13 @@ class _HostelScreenState extends State<HostelScreen> {
     final auth = context.watch<AuthProvider>();
     final canManage = auth.hasPermission('students.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Hostel',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Hostel',
+      subtitle: 'Blocks, rooms, beds and student assignments',
+      icon: Icons.apartment_rounded,
+      onReload: _load,
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: () => _saveBlock(),
               icon: const Icon(Icons.add),
               label: const Text('Add block'),
@@ -104,7 +98,7 @@ class _HostelScreenState extends State<HostelScreen> {
           : _blocks.isEmpty
               ? Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(12),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -123,15 +117,14 @@ class _HostelScreenState extends State<HostelScreen> {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontSize: 13,
-                              color:
-                                  isDark ? Colors.white60 : Colors.black54),
+                              color: isDark ? Colors.white60 : Colors.black54),
                         ),
                       ],
                     ),
                   ),
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(12),
                   itemCount: _blocks.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, i) {
@@ -140,7 +133,7 @@ class _HostelScreenState extends State<HostelScreen> {
                     final occupied = (block['beds_occupied'] as num?) ?? 0;
                     final free = total - occupied;
                     final warden = block['warden_name']?.toString();
-                    return Card(
+                    return EduFlowModuleCard(
                       child: ListTile(
                         onTap: () => _openBlock(block),
                         leading: Container(
@@ -156,50 +149,28 @@ class _HostelScreenState extends State<HostelScreen> {
                               color: Theme.of(context).colorScheme.primary),
                         ),
                         title: Text(block['name']?.toString() ?? 'Block',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold)),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
                         subtitle: Text(
                           '${block['room_count'] ?? 0} room(s) • $occupied of $total beds taken'
                           '${block['gender'] == null ? '' : ' • ${block['gender']}'}'
-                          '${warden == null ? '' : '\nWarden: $warden'}',
+                          '${warden == null ? '' : '\nWarden: $warden'}'
+                          ' • $free free',
                         ),
                         isThreeLine: warden != null,
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: free > 0
-                                    ? Colors.green.withValues(alpha: 0.12)
-                                    : Colors.red.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                '$free free',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: free > 0
-                                      ? Colors.green.shade800
-                                      : Colors.red.shade800,
-                                ),
-                              ),
-                            ),
-                            if (canManage)
-                              PopupMenuButton<String>(
+                        trailing: canManage
+                            ? PopupMenuButton<String>(
                                 tooltip: 'Block actions',
                                 padding: EdgeInsets.zero,
-                                onSelected: (v) =>
-                                    v == 'edit' ? _saveBlock(existing: block) : null,
+                                onSelected: (v) => v == 'edit'
+                                    ? _saveBlock(existing: block)
+                                    : null,
                                 itemBuilder: (_) => const [
                                   PopupMenuItem(
                                       value: 'edit', child: Text('Edit')),
                                 ],
-                              ),
-                          ],
-                        ),
+                              )
+                            : null,
                       ),
                     );
                   },
@@ -309,8 +280,7 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
       final values = await showBedAllocationForm(context,
           students: students, bedLabel: bedLabel);
       if (values == null) return;
-      await ApiService().post(
-          '/hostel/beds/${bed['id']}/allocate', null,
+      await ApiService().post('/hostel/beds/${bed['id']}/allocate', null,
           {'student_id': values['student_id']});
       _toast('Bed allocated');
       await _load();
@@ -323,6 +293,7 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Free this bed?'),
         content: Text(
             'Take ${bed['student_name'] ?? 'the student'} out of $bedLabel? The bed becomes free and the student is no longer in the hostel.'),
@@ -380,7 +351,7 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(12),
                 children: [
                   Wrap(
                     spacing: 28,
@@ -402,8 +373,7 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
                         children: [
                           Icon(Icons.meeting_room_outlined,
                               size: 40,
-                              color:
-                                  isDark ? Colors.white38 : Colors.black26),
+                              color: isDark ? Colors.white38 : Colors.black26),
                           const SizedBox(height: 10),
                           Text(
                             canManage
@@ -412,9 +382,8 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 fontSize: 13,
-                                color: isDark
-                                    ? Colors.white60
-                                    : Colors.black54),
+                                color:
+                                    isDark ? Colors.white60 : Colors.black54),
                           ),
                         ],
                       ),
@@ -429,18 +398,20 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
     );
   }
 
-  Widget _roomCard(
-      Map<String, dynamic> room, bool canManage, bool isDark) {
+  Widget _roomCard(Map<String, dynamic> room, bool canManage, bool isDark) {
     final beds = room['beds'] is List ? room['beds'] as List : [];
     final capacity = room['capacity'] ?? beds.length;
-    return Card(
+    return EduFlowModuleCard(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Icon(Icons.meeting_room_rounded,
                     size: 18, color: Theme.of(context).colorScheme.primary),
@@ -455,7 +426,6 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
                           fontSize: 12,
                           color: isDark ? Colors.white54 : Colors.black45)),
                 ],
-                const Spacer(),
                 Text('$capacity bed(s)',
                     style: TextStyle(
                         fontSize: 12,
@@ -479,8 +449,7 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
               children: beds.map((entry) {
                 final bed = entry as Map<String, dynamic>;
                 final occupied = bed['status'] == 'occupied';
-                final label =
-                    'Bed ${bed['bed_number'] ?? ''}';
+                final label = 'Bed ${bed['bed_number'] ?? ''}';
                 return InkWell(
                   onTap: !canManage
                       ? null
@@ -489,8 +458,8 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
                           : _allocate(bed, label),
                   borderRadius: BorderRadius.circular(10),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     decoration: BoxDecoration(
                       color: occupied
                           ? Theme.of(context)
@@ -512,9 +481,7 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          occupied
-                              ? Icons.person_rounded
-                              : Icons.bed_outlined,
+                          occupied ? Icons.person_rounded : Icons.bed_outlined,
                           size: 15,
                           color: occupied
                               ? Theme.of(context).colorScheme.primary
@@ -523,14 +490,12 @@ class _HostelBlockScreenState extends State<HostelBlockScreen> {
                         const SizedBox(width: 6),
                         Text(
                           occupied
-                              ? (bed['student_name']?.toString() ??
-                                  'Occupied')
+                              ? (bed['student_name']?.toString() ?? 'Occupied')
                               : 'Free',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: occupied
-                                ? FontWeight.w600
-                                : FontWeight.normal,
+                            fontWeight:
+                                occupied ? FontWeight.w600 : FontWeight.normal,
                             color: occupied
                                 ? (isDark ? Colors.white : Colors.black87)
                                 : (isDark ? Colors.white54 : Colors.black45),

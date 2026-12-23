@@ -1,7 +1,8 @@
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import '../core/constants.dart';
 
-/// Gradient action pill button matching the Figma designs.
+/// Accessible, solid action button. Retains the existing button API.
 class EduFlowPillButton extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -22,63 +23,40 @@ class EduFlowPillButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = gradientColors ??
-        [
-          const Color(0xFF6B51FF),
-          const Color(0xFF4F39ED),
-        ];
-
-    Widget content = Container(
-      height: height,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: onPressed != null ? colors : [Colors.grey.shade400, Colors.grey.shade500],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(height / 2),
-        boxShadow: onPressed != null
-            ? [
-                BoxShadow(
-                  color: colors.last.withValues(alpha: 0.35),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
-                ),
-              ]
-            : null,
+    final scheme = Theme.of(context).colorScheme;
+    final background = gradientColors != null && gradientColors!.isNotEmpty
+        ? gradientColors!.first
+        : scheme.primary;
+    final foreground = gradientColors == null
+        ? scheme.onPrimary
+        : (ThemeData.estimateBrightnessForColor(background) == Brightness.dark
+            ? Colors.white
+            : const Color(0xFF152238));
+    final button = FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: background,
+        foregroundColor: foreground,
+        minimumSize: Size(48, height < 48 ? 48 : height),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       ),
       child: Row(
-        mainAxisSize: isFullWidth ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (icon != null) ...[
-            Icon(icon, color: Colors.white, size: 18),
+            EduFlowIcon(icon, size: 18),
             const SizedBox(width: 8),
           ],
-          Flexible(
-            child: Text(
-              label,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
-              ),
-            ),
-          ),
+          Flexible(child: Text(label, textAlign: TextAlign.center)),
         ],
       ),
     );
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(height / 2),
-        child: isFullWidth ? SizedBox(width: double.infinity, child: content) : content,
-      ),
-    );
+    return isFullWidth
+        ? SizedBox(width: double.infinity, child: button)
+        : button;
   }
 }
 
@@ -99,7 +77,7 @@ class EduFlowFilterTabs<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       physics: const BouncingScrollPhysics(),
@@ -112,30 +90,29 @@ class EduFlowFilterTabs<T> extends StatelessWidget {
               color: Colors.transparent,
               child: InkWell(
                 onTap: () => onSelected(item),
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(10),
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  constraints: const BoxConstraints(minHeight: 44),
+                  alignment: Alignment.center,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   decoration: BoxDecoration(
                     color: isSelected
-                        ? (isDark
-                            ? Theme.of(context).colorScheme.primary
-                            : const Color(0xFF2E236C))
-                        : (isDark
-                            ? const Color(0xFF263349)
-                            : const Color(0xFFF1F3F9)),
-                    borderRadius: BorderRadius.circular(20),
+                        ? scheme.primary.withValues(alpha: 0.12)
+                        : scheme.surface,
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
                     labelBuilder(item),
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                      color: isSelected
-                          ? Colors.white
-                          : (isDark
-                              ? const Color(0xFFCBD5E1)
-                              : const Color(0xFF64748B)),
+                      fontWeight:
+                          isSelected ? FontWeight.w600 : FontWeight.w500,
+                      color:
+                          isSelected ? scheme.primary : scheme.onSurfaceVariant,
                     ),
                   ),
                 ),
@@ -163,7 +140,8 @@ class EduFlowStatusBadge extends StatelessWidget {
     this.showArrow = false,
   });
 
-  factory EduFlowStatusBadge.active({String label = 'Active', bool showArrow = true}) {
+  factory EduFlowStatusBadge.active(
+      {String label = 'Active', bool showArrow = true}) {
     return EduFlowStatusBadge(
       label: label,
       backgroundColor: const Color(0xFFE8F8F0),
@@ -172,7 +150,8 @@ class EduFlowStatusBadge extends StatelessWidget {
     );
   }
 
-  factory EduFlowStatusBadge.pending({String label = 'Pending', bool showArrow = true}) {
+  factory EduFlowStatusBadge.pending(
+      {String label = 'Pending', bool showArrow = true}) {
     return EduFlowStatusBadge(
       label: label,
       backgroundColor: const Color(0xFFFFF7ED),
@@ -193,8 +172,8 @@ class EduFlowStatusBadge extends StatelessWidget {
   factory EduFlowStatusBadge.event({String label = 'Event'}) {
     return EduFlowStatusBadge(
       label: label,
-      backgroundColor: const Color(0xFFF0EDFF),
-      textColor: const Color(0xFF6366F1),
+      backgroundColor: const Color(0xFFE9F1FC),
+      textColor: const Color(0xFF3976D2),
       showArrow: false,
     );
   }
@@ -219,10 +198,20 @@ class EduFlowStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final base = textColor ?? scheme.onSurfaceVariant;
+    final ink = dark
+        ? Color.lerp(base, Colors.white, 0.42)!
+        : (ThemeData.estimateBrightnessForColor(base) == Brightness.light
+            ? Color.lerp(base, Colors.black, 0.36)!
+            : base);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: backgroundColor ?? const Color(0xFFF1F5F9),
+        color: dark
+            ? Color.alphaBlend(base.withValues(alpha: 0.18), scheme.surface)
+            : (backgroundColor ?? const Color(0xFFF1F5F9)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -233,12 +222,12 @@ class EduFlowStatusBadge extends StatelessWidget {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: textColor ?? const Color(0xFF475569),
+              color: ink,
             ),
           ),
           if (showArrow) ...[
             const SizedBox(width: 2),
-            Icon(Icons.chevron_right, size: 12, color: textColor ?? const Color(0xFF475569)),
+            EduFlowIcon(Icons.chevron_right, size: 12, color: ink),
           ],
         ],
       ),
@@ -260,7 +249,7 @@ class EduFlowCard extends StatelessWidget {
     this.padding,
     this.color,
     this.onTap,
-    this.borderRadius = 18,
+    this.borderRadius = 14,
   });
 
   @override
@@ -274,15 +263,15 @@ class EduFlowCard extends StatelessWidget {
         color: cardBg,
         borderRadius: BorderRadius.circular(borderRadius),
         border: Border.all(
-          color: isDark ? AppConstants.darkBorder : const Color(0xFFF0EFF8),
+          color: isDark ? AppConstants.darkBorder : const Color(0xFFE2E5E9),
         ),
         boxShadow: isDark
             ? null
             : [
                 BoxShadow(
                   color: const Color(0xFF64748B).withValues(alpha: 0.06),
-                  blurRadius: 14,
-                  offset: const Offset(0, 4),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
                 ),
               ],
       ),
@@ -301,4 +290,71 @@ class EduFlowCard extends StatelessWidget {
     }
     return content;
   }
+}
+
+/// The approved Student filter visual, shared by all directory filters.
+class EduFlowFilterFace extends StatelessWidget {
+  const EduFlowFilterFace(
+      {super.key, required this.label, this.icon = Icons.tune_rounded});
+  final String label;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+        constraints: const BoxConstraints(minHeight: 44, maxWidth: 360),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+            color: cs.surface,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: cs.outlineVariant)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          EduFlowIcon(icon, size: 18, color: cs.primary),
+          const SizedBox(width: 6),
+          Flexible(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelMedium
+                      ?.copyWith(fontWeight: FontWeight.w600))),
+          const SizedBox(width: 6),
+          EduFlowIcon(Icons.expand_more_rounded,
+              size: 18, color: cs.onSurfaceVariant),
+        ]));
+  }
+}
+
+class EduFlowFilterMenu<T> extends StatelessWidget {
+  const EduFlowFilterMenu(
+      {super.key,
+      required this.items,
+      required this.selectedItem,
+      required this.labelBuilder,
+      required this.onSelected,
+      this.icon = Icons.tune_rounded,
+      this.prefix});
+  final List<T> items;
+  final T selectedItem;
+  final String Function(T) labelBuilder;
+  final ValueChanged<T> onSelected;
+  final IconData icon;
+  final String? prefix;
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<T>(
+        tooltip: prefix == null ? 'Change filter' : 'Filter by $prefix',
+        initialValue: selectedItem,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        itemBuilder: (_) => [
+          for (final item in items)
+            PopupMenuItem<T>(value: item, child: Text(labelBuilder(item)))
+        ],
+        onSelected: onSelected,
+        child: EduFlowFilterFace(
+            icon: icon,
+            label: prefix == null
+                ? labelBuilder(selectedItem)
+                : '$prefix: ${labelBuilder(selectedItem)}'),
+      );
 }

@@ -1,16 +1,27 @@
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import '../widgets/eduflow_paginator.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
+import '../widgets/eduflow_ui_components.dart';
 
 import '../core/api_service.dart';
 import '../core/friendly_error.dart';
 import '../widgets/api_error_notice.dart';
 import '../widgets/eduflow_toast.dart';
+import '../widgets/eduflow_form_sheet.dart';
+import '../widgets/eduflow_edit_guard.dart';
+import '../widgets/eduflow_scroll_fab.dart';
 
 /// Invitations from other EduFlow schools, and inviting one to your own event.
 class InterSchoolEventsScreen extends StatefulWidget {
   const InterSchoolEventsScreen({super.key});
 
   @override
-  State<InterSchoolEventsScreen> createState() => _InterSchoolEventsScreenState();
+  State<InterSchoolEventsScreen> createState() =>
+      _InterSchoolEventsScreenState();
 }
 
 class _InterSchoolEventsScreenState extends State<InterSchoolEventsScreen> {
@@ -18,6 +29,9 @@ class _InterSchoolEventsScreenState extends State<InterSchoolEventsScreen> {
   String? _error;
   List<dynamic> _invitations = [];
   List<dynamic> _events = [];
+  String _query = '';
+
+  int _page = 0, _pageSize = 20;
 
   @override
   void initState() {
@@ -50,19 +64,24 @@ class _InterSchoolEventsScreenState extends State<InterSchoolEventsScreen> {
 
   Future<void> _respond(Map<String, dynamic> invite, bool accept) async {
     final ctl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showEduFlowModal<bool>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: Text(accept ? 'Accept this invitation?' : 'Decline this invitation?'),
-        content: TextField(
+      builder: (c) => EduFlowFormSheet(
+        title: accept ? 'Accept this invitation?' : 'Decline this invitation?',
+        icon: Icons.event_available_outlined,
+        body: TextField(
           controller: ctl,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Participants from our school (optional)'),
+          decoration: const InputDecoration(
+              labelText: 'Participants from our school (optional)'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
           FilledButton(
-              onPressed: () => Navigator.pop(c, true), child: Text(accept ? 'Accept' : 'Decline')),
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(accept ? 'Accept' : 'Decline')),
         ],
       ),
     );
@@ -73,7 +92,8 @@ class _InterSchoolEventsScreenState extends State<InterSchoolEventsScreen> {
         'participants_count': int.tryParse(ctl.text.trim()),
       });
       if (!mounted) return;
-      EduFlowToast.show(context, accept ? 'Invitation accepted' : 'Invitation declined');
+      EduFlowToast.show(
+          context, accept ? 'Invitation accepted' : 'Invitation declined');
       await _load();
     } catch (e) {
       if (!mounted) return;
@@ -89,68 +109,94 @@ class _InterSchoolEventsScreenState extends State<InterSchoolEventsScreen> {
     Map<String, dynamic>? event;
     final schoolCtl = TextEditingController();
     final outsideCtl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showEduFlowModal<bool>(
       context: context,
+      isDismissible: false,
+      enableDrag: false,
       builder: (c) => StatefulBuilder(
-        builder: (c, setDialogState) => AlertDialog(
-          title: const Text('Invite a school to an event'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<Map<String, dynamic>>(
-                  value: event,
-                  hint: const Text('Choose an event'),
-                  decoration: const InputDecoration(labelText: 'Event'),
-                  items: [
-                    for (final e in _events)
-                      DropdownMenuItem<Map<String, dynamic>>(
-                        value: (e as Map).cast<String, dynamic>(),
-                        child: Text((e['title'] ?? '').toString(),
-                            style: const TextStyle(fontSize: 13)),
-                      ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => event = v);
-                  },
-                ),
-                TextField(
-                  controller: schoolCtl,
-                  decoration: const InputDecoration(
-                    labelText: 'EduFlow school subdomain',
-                    hintText: 'e.g. greenwood',
+        builder: (c, setDialogState) => EduFlowDirtyGuard(
+            dirty: event != null ||
+                schoolCtl.text.isNotEmpty ||
+                outsideCtl.text.isNotEmpty,
+            child: EduFlowFormSheet(
+              title: 'Invite a school to an event',
+              icon: Icons.school_outlined,
+              onClose: () => Navigator.of(c).maybePop(),
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  EduFlowSearchSelect<String>(
+                    value: event?['id']?.toString(),
+                    isExpanded: true,
+                    hint: const Text('Choose an event'),
+                    decoration: const InputDecoration(
+                        labelText: 'Event',
+                        prefixIcon: EduFlowIcon(Icons.event_available_outlined,
+                            size: 20)),
+                    items: [
+                      for (final e in _events.whereType<Map>())
+                        if (e['id'] != null)
+                          DropdownMenuItem<String>(
+                            value: e['id'].toString(),
+                            child: Text((e['title'] ?? '').toString(),
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      final chosen = _events
+                          .whereType<Map>()
+                          .firstWhere((e) => e['id'].toString() == v);
+                      setDialogState(
+                          () => event = Map<String, dynamic>.from(chosen));
+                    },
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: outsideCtl,
-                  decoration:
-                      const InputDecoration(labelText: 'Or a school outside EduFlow (name)'),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: schoolCtl,
+                    onChanged: (_) => setDialogState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'EduFlow subdomain',
+                      hintText: 'e.g. greenwood',
+                      prefixIcon: EduFlowIcon(Icons.domain_outlined, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: outsideCtl,
+                    onChanged: (_) => setDialogState(() {}),
+                    decoration: const InputDecoration(
+                        labelText: 'Outside school name',
+                        helperText: 'Use this for schools outside EduFlow.',
+                        prefixIcon:
+                            EduFlowIcon(Icons.school_outlined, size: 20)),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.of(c).maybePop(),
+                    child: const Text('Cancel')),
+                FilledButton(
+                  onPressed: event == null ||
+                          (schoolCtl.text.trim().isEmpty &&
+                              outsideCtl.text.trim().isEmpty)
+                      ? null
+                      : () => Navigator.pop(c, true),
+                  child: const Text('Invite'),
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () {
-                if (event == null) {
-                  EduFlowToast.show(c, 'Pick an event first');
-                  return;
-                }
-                Navigator.pop(c, true);
-              },
-              child: const Text('Invite'),
-            ),
-          ],
-        ),
+            )),
       ),
     );
     if (ok != true || event == null) return;
     final chosenEvent = event!;
     final body = <String, dynamic>{};
-    if (schoolCtl.text.trim().isNotEmpty) body['partner_slug'] = schoolCtl.text.trim();
-    if (outsideCtl.text.trim().isNotEmpty) body['partner_name'] = outsideCtl.text.trim();
+    if (schoolCtl.text.trim().isNotEmpty)
+      body['partner_slug'] = schoolCtl.text.trim();
+    if (outsideCtl.text.trim().isNotEmpty)
+      body['partner_name'] = outsideCtl.text.trim();
     if (body.isEmpty) return;
     try {
       await ApiService().post('/events/${chosenEvent['id']}/invite', body);
@@ -164,16 +210,27 @@ class _InterSchoolEventsScreenState extends State<InterSchoolEventsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final shown = _invitations.whereType<Map>().where((inv) {
+      final event = inv['event'] is Map ? inv['event'] as Map : const {};
+      return q.isEmpty ||
+          [inv['host_school'], inv['status'], event['title'], event['location']]
+              .any((v) => v?.toString().toLowerCase().contains(q) == true);
+    }).toList();
+    final currentPage =
+        _page.clamp(0, shown.isEmpty ? 0 : (shown.length - 1) ~/ _pageSize);
+    final pageRows =
+        shown.skip(currentPage * _pageSize).take(_pageSize).toList();
     return Scaffold(
       appBar: AppBar(
+        leading: EduFlowBackButton.maybe(context),
         title: const Text('Inter-school events'),
-        actions: [
-          IconButton(
-            onPressed: _invite,
-            icon: const Icon(Icons.add),
-            tooltip: 'Invite a school to an event',
-          ),
-        ],
+      ),
+      floatingActionButton: EduFlowAdaptiveFab(
+        onPressed: _invite,
+        icon: const EduFlowIcon(Icons.add, size: 22),
+        label: const Text('Invite school'),
+        tooltip: 'Invite a school to an event',
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -182,54 +239,150 @@ class _InterSchoolEventsScreenState extends State<InterSchoolEventsScreen> {
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.fromLTRB(16, 16, 16,
+                        AppShell.floatingFabPadding(context, hasFab: true)),
                     children: [
-                      const Text('Invitations to our school',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      EduFlowCard(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(children: [
+                          Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .primary
+                                      .withValues(alpha: .10),
+                                  borderRadius: BorderRadius.circular(10)),
+                              child: EduFlowIcon(Icons.event_available_outlined,
+                                  size: 20,
+                                  color:
+                                      Theme.of(context).colorScheme.primary)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                Text('School invitations',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(
+                                            fontWeight: FontWeight.w700)),
+                                const SizedBox(height: 3),
+                                Text(
+                                    '${_invitations.length} invitations · ${_events.length} available events',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurfaceVariant))
+                              ]))
+                        ]),
+                      ),
                       const SizedBox(height: 6),
-                      if (_invitations.isEmpty)
-                        const Text('No invitations yet.',
-                            style: TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)))
+                      RoundedExpandableSearch(
+                          key: const ValueKey('invitations-search'),
+                          initiallyExpanded: true,
+                          hintText: 'Search invitations',
+                          tooltip: 'Search invitations',
+                          onChanged: (q) => setState(() {
+                                _query = q;
+                                _page = 0;
+                              })),
+                      const SizedBox(height: 10),
+                      if (shown.isEmpty)
+                        Text(
+                            q.isEmpty
+                                ? 'No invitations yet.'
+                                : 'No matching invitations.',
+                            style: TextStyle(
+                                fontSize: 12.5, color: Color(0xFF94A3B8)))
                       else
-                        for (final raw in _invitations)
+                        for (final raw in pageRows)
                           Builder(builder: (context) {
                             final inv = (raw as Map).cast<String, dynamic>();
-                            final ev = (inv['event'] as Map?)?.cast<String, dynamic>() ?? {};
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              child: ListTile(
-                                title: Text((ev['title'] ?? '').toString(),
-                                    style: const TextStyle(fontSize: 14)),
-                                subtitle: Text(
-                                  '${inv['host_school']} · ${ev['start_date'] ?? ''}'
-                                  '${ev['location'] != null ? ' · ${ev['location']}' : ''}'
-                                  ' · ${inv['status']}',
-                                  style: const TextStyle(fontSize: 11.5),
-                                ),
-                                trailing: (inv['status'] == 'invited')
-                                    ? Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          TextButton(
-                                            onPressed: () => _respond(inv, false),
-                                            child: const Text('Decline',
-                                                style: TextStyle(fontSize: 12)),
-                                          ),
-                                          FilledButton(
-                                            onPressed: () => _respond(inv, true),
-                                            child: const Text('Accept',
-                                                style: TextStyle(fontSize: 12)),
-                                          ),
-                                        ],
-                                      )
-                                    : Text((inv['participants_count'] ?? '').toString()),
-                              ),
-                            );
+                            final ev = (inv['event'] as Map?)
+                                    ?.cast<String, dynamic>() ??
+                                {};
+                            return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: EduFlowCard(
+                                  onTap: () => showReadOnlyRecord(context,
+                                      heading: 'Invitation details',
+                                      title: '${ev['title'] ?? 'Invitation'}',
+                                      icon: Icons.event_available_outlined,
+                                      fields: {
+                                        'Host school': inv['host_school'],
+                                        'Date': ev['start_date'],
+                                        'Location': ev['location'],
+                                        'Status': inv['status'],
+                                        'Participants':
+                                            inv['participants_count']
+                                      }),
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text((ev['title'] ?? '').toString(),
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleSmall
+                                                ?.copyWith(
+                                                    fontWeight:
+                                                        FontWeight.w700)),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                            '${inv['host_school']} · ${ev['start_date'] ?? ''}${ev['location'] != null ? ' · ${ev['location']}' : ''} · ${inv['status']}',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .onSurfaceVariant)),
+                                        if (inv['status'] == 'invited') ...[
+                                          const SizedBox(height: 10),
+                                          Wrap(
+                                              spacing: 8,
+                                              runSpacing: 8,
+                                              children: [
+                                                TextButton(
+                                                    onPressed: () =>
+                                                        _respond(inv, false),
+                                                    child:
+                                                        const Text('Decline')),
+                                                FilledButton(
+                                                    onPressed: () =>
+                                                        _respond(inv, true),
+                                                    child: const Text('Accept'))
+                                              ])
+                                        ] else
+                                          Text(
+                                              '${inv['participants_count'] ?? ''}',
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelMedium),
+                                      ]),
+                                ));
                           }),
+                      if (shown.length > 10)
+                        EduFlowPaginator(
+                            totalItems: shown.length,
+                            page: currentPage,
+                            pageSize: _pageSize,
+                            onPageChanged: (v) => setState(() => _page = v),
+                            onPageSizeChanged: (v) => setState(() {
+                                  _pageSize = v;
+                                  _page = 0;
+                                })),
                       const SizedBox(height: 16),
                       const Text(
                         'Invite another EduFlow school by its subdomain, or record a school that does not use EduFlow by name. Each invitation only ever shares that one event.',
-                        style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                        style:
+                            TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                       ),
                     ],
                   ),

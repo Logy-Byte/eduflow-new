@@ -1,3 +1,6 @@
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -85,9 +88,11 @@ class _ProgrammesScreenState extends State<ProgrammesScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Retire this programme?'),
         content: Text(
-            'Retire "${programme['name']}"? It stops showing in the list. Existing classes and students keep their records; nothing is deleted.'),
+          'Retire "${programme['name']}"? It stops showing in the list. Existing classes and students keep their records; nothing is deleted.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -102,8 +107,9 @@ class _ProgrammesScreenState extends State<ProgrammesScreen> {
     );
     if (ok != true) return;
     try {
-      await ApiService()
-          .put('/programmes/${programme['id']}', {'is_active': false});
+      await ApiService().put('/programmes/${programme['id']}', {
+        'is_active': false,
+      });
       _toast('Programme retired');
       await _load();
     } catch (e) {
@@ -114,24 +120,17 @@ class _ProgrammesScreenState extends State<ProgrammesScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final canManage = auth.hasPermission('classes.manage') ||
+    final canManage =
+        auth.hasPermission('classes.manage') ||
         auth.hasPermission('settings.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Programmes',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Programmes',
+      subtitle: 'Degrees, semester plans and linked cohorts',
+      icon: Icons.school_rounded,
+      onReload: _load,
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: () => _save(),
               icon: const Icon(Icons.add),
               label: const Text('Add programme'),
@@ -140,157 +139,172 @@ class _ProgrammesScreenState extends State<ProgrammesScreen> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _programmes.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'No programmes yet. A programme is a degree: its name, how many semesters it runs, and the cohorts attached to each semester.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: isDark ? Colors.white60 : Colors.black54),
-                    ),
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'No programmes yet. A programme is a degree: its name, how many semesters it runs, and the cohorts attached to each semester.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.white60 : Colors.black54,
                   ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(24),
-                  itemCount: _programmes.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (context, i) {
-                    final programme = _programmes[i] as Map<String, dynamic>;
-                    final id = programme['id'] as int;
-                    final open = _expanded == id;
-                    final semesters = _semesters[id] ?? [];
-                    return Card(
-                      child: Column(
-                        children: [
-                          ListTile(
-                            onTap: () async {
-                              setState(() => _expanded = open ? null : id);
-                              if (!open) await _loadSemesters(id);
-                            },
-                            leading: Container(
-                              padding: const EdgeInsets.all(9),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .primary
-                                    .withValues(alpha: 0.10),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Icon(Icons.school_outlined,
-                                  size: 20,
-                                  color:
-                                      Theme.of(context).colorScheme.primary),
-                            ),
-                            title: Text(programme['name']?.toString() ??
-                                'Programme',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold)),
-                            subtitle: Text([
-                              if (programme['code'] != null)
-                                programme['code'].toString(),
-                              if (programme['degree_type'] != null)
-                                programme['degree_type'].toString(),
-                              '${programme['duration_semesters'] ?? 0} semesters',
-                              '${programme['class_count'] ?? 0} cohort(s)',
-                            ].join(' · ')),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(open
-                                    ? Icons.expand_less_rounded
-                                    : Icons.expand_more_rounded),
-                                if (canManage)
-                                  PopupMenuButton<String>(
-                                    tooltip: 'Programme actions',
-                                    padding: EdgeInsets.zero,
-                                    onSelected: (v) {
-                                      if (v == 'edit') {
-                                        _save(existing: programme);
-                                      }
-                                      if (v == 'retire') _retire(programme);
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                          value: 'edit', child: Text('Edit')),
-                                      PopupMenuItem(
-                                          value: 'retire', child: Text('Retire')),
-                                    ],
-                                  ),
-                              ],
-                            ),
+                ),
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.all(12),
+              itemCount: _programmes.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, i) {
+                final programme = _programmes[i] as Map<String, dynamic>;
+                final id = programme['id'] as int;
+                final open = _expanded == id;
+                final semesters = _semesters[id] ?? [];
+                return EduFlowModuleCard(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        onTap: () async {
+                          setState(() => _expanded = open ? null : id);
+                          if (!open) await _loadSemesters(id);
+                        },
+                        leading: Container(
+                          padding: const EdgeInsets.all(9),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.primary
+                                .withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                          if (open)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Divider(height: 1),
-                                  const SizedBox(height: 10),
-                                  if (semesters.isEmpty)
-                                    const Text('Loading semesters…',
-                                        style: TextStyle(fontSize: 12))
-                                  else
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: semesters.map((entry) {
-                                        final sem =
-                                            entry as Map<String, dynamic>;
-                                        final set =
-                                            sem['is_set_up'] == true;
-                                        final classes = sem['classes'] is List
-                                            ? sem['classes'] as List
-                                            : [];
-                                        final names = classes
-                                            .map((c) =>
-                                                (c as Map<String, dynamic>)[
-                                                        'name']
-                                                    ?.toString() ??
-                                                '')
-                                            .where((n) => n.isNotEmpty)
-                                            .join(', ');
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 10, vertical: 6),
-                                          decoration: BoxDecoration(
-                                            color: set
-                                                ? Colors.green
-                                                    .withValues(alpha: 0.12)
-                                                : (isDark
-                                                    ? Colors.white10
-                                                    : Colors.black12),
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                          ),
-                                          child: Text(
-                                            'Sem ${sem['semester_number']}'
-                                            '${set ? ': $names' : ' · not set up'}',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: set
-                                                  ? FontWeight.w600
-                                                  : FontWeight.normal,
-                                              color: set
-                                                  ? Colors.green.shade800
-                                                  : (isDark
-                                                      ? Colors.white54
-                                                      : Colors.black45),
-                                            ),
-                                          ),
-                                        );
-                                      }).toList(),
-                                    ),
+                          child: Icon(
+                            Icons.school_outlined,
+                            size: 20,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                        title: Text(
+                          programme['name']?.toString() ?? 'Programme',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Text(
+                          [
+                            if (programme['code'] != null)
+                              programme['code'].toString(),
+                            if (programme['degree_type'] != null)
+                              programme['degree_type'].toString(),
+                            '${programme['duration_semesters'] ?? 0} semesters',
+                            '${programme['class_count'] ?? 0} cohort(s)',
+                          ].join(' · '),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              open
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                            ),
+                            if (canManage)
+                              PopupMenuButton<String>(
+                                tooltip: 'Programme actions',
+                                padding: EdgeInsets.zero,
+                                onSelected: (v) {
+                                  if (v == 'edit') {
+                                    _save(existing: programme);
+                                  }
+                                  if (v == 'retire') _retire(programme);
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'edit',
+                                    child: Text('Edit'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'retire',
+                                    child: Text('Retire'),
+                                  ),
                                 ],
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
-                    );
-                  },
-                ),
+                      if (open)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Divider(height: 1),
+                              const SizedBox(height: 10),
+                              if (semesters.isEmpty)
+                                const Text(
+                                  'Loading semesters…',
+                                  style: TextStyle(fontSize: 12),
+                                )
+                              else
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: semesters.map((entry) {
+                                    final sem = entry as Map<String, dynamic>;
+                                    final set = sem['is_set_up'] == true;
+                                    final classes = sem['classes'] is List
+                                        ? sem['classes'] as List
+                                        : [];
+                                    final names = classes
+                                        .map(
+                                          (c) =>
+                                              (c
+                                                      as Map<
+                                                        String,
+                                                        dynamic
+                                                      >)['name']
+                                                  ?.toString() ??
+                                              '',
+                                        )
+                                        .where((n) => n.isNotEmpty)
+                                        .join(', ');
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: set
+                                            ? Colors.green.withValues(
+                                                alpha: 0.12,
+                                              )
+                                            : (isDark
+                                                  ? Colors.white10
+                                                  : Colors.black12),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        'Sem ${sem['semester_number']}'
+                                        '${set ? ': $names' : ' · not set up'}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: set
+                                              ? FontWeight.w600
+                                              : FontWeight.normal,
+                                          color: set
+                                              ? Colors.green.shade800
+                                              : (isDark
+                                                    ? Colors.white54
+                                                    : Colors.black45),
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
     );
   }
 }
@@ -306,13 +320,17 @@ class _ProgrammeDialog extends StatefulWidget {
 class _ProgrammeDialogState extends State<_ProgrammeDialog> {
   final _key = GlobalKey<FormState>();
   late final _name = TextEditingController(
-      text: widget.existing?['name']?.toString() ?? '');
+    text: widget.existing?['name']?.toString() ?? '',
+  );
   late final _code = TextEditingController(
-      text: widget.existing?['code']?.toString() ?? '');
+    text: widget.existing?['code']?.toString() ?? '',
+  );
   late final _degree = TextEditingController(
-      text: widget.existing?['degree_type']?.toString() ?? '');
+    text: widget.existing?['degree_type']?.toString() ?? '',
+  );
   late final _semesters = TextEditingController(
-      text: widget.existing?['duration_semesters']?.toString() ?? '6');
+    text: widget.existing?['duration_semesters']?.toString() ?? '6',
+  );
 
   @override
   void dispose() {
@@ -326,6 +344,7 @@ class _ProgrammeDialogState extends State<_ProgrammeDialog> {
   Widget build(BuildContext context) {
     final editing = widget.existing != null;
     return AlertDialog(
+      scrollable: true,
       title: Text(editing ? 'Edit programme' : 'Add programme'),
       content: SizedBox(
         width: 420,
@@ -338,8 +357,9 @@ class _ProgrammeDialogState extends State<_ProgrammeDialog> {
               TextFormField(
                 controller: _name,
                 decoration: const InputDecoration(
-                    labelText: 'Programme name',
-                    hintText: 'e.g. B.Sc Computer Science'),
+                  labelText: 'Programme name',
+                  hintText: 'e.g. B.Sc Computer Science',
+                ),
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Name it' : null,
               ),
@@ -350,8 +370,9 @@ class _ProgrammeDialogState extends State<_ProgrammeDialog> {
                     child: TextFormField(
                       controller: _code,
                       decoration: const InputDecoration(
-                          labelText: 'Code (optional)',
-                          hintText: 'e.g. BSC-CS'),
+                        labelText: 'Code (optional)',
+                        hintText: 'e.g. BSC-CS',
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -359,8 +380,9 @@ class _ProgrammeDialogState extends State<_ProgrammeDialog> {
                     child: TextFormField(
                       controller: _degree,
                       decoration: const InputDecoration(
-                          labelText: 'Degree (optional)',
-                          hintText: 'e.g. B.Sc'),
+                        labelText: 'Degree (optional)',
+                        hintText: 'e.g. B.Sc',
+                      ),
                     ),
                   ),
                 ],
@@ -370,8 +392,9 @@ class _ProgrammeDialogState extends State<_ProgrammeDialog> {
                 controller: _semesters,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                    labelText: 'How many semesters',
-                    helperText: 'From 1 to 16'),
+                  labelText: 'How many semesters',
+                  helperText: 'From 1 to 16',
+                ),
                 validator: (v) {
                   final n = int.tryParse((v ?? '').trim());
                   return (n == null || n < 1 || n > 16)

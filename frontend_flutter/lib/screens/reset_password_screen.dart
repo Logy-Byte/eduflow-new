@@ -1,4 +1,6 @@
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
+import '../widgets/student_form_controls.dart';
 
 import '../core/api_service.dart';
 import '../widgets/eduflow_ui_components.dart';
@@ -92,12 +94,14 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Icon(Icons.check_circle_outline, size: 42),
+        const EduFlowIcon(Icons.check_circle_outline, size: 42),
         const SizedBox(height: 12),
-        const Text('Password changed', textAlign: TextAlign.center,
+        const Text('Password changed',
+            textAlign: TextAlign.center,
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
-        const Text('Sign in with the new password.', textAlign: TextAlign.center),
+        const Text('Sign in with the new password.',
+            textAlign: TextAlign.center),
         const SizedBox(height: 18),
         EduFlowPillButton(
           label: 'Back to sign in',
@@ -123,11 +127,11 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           obscureText: _obscure,
           decoration: InputDecoration(
             labelText: 'New password',
-            prefixIcon: const Icon(Icons.lock_outline, size: 20),
-            suffixIcon: IconButton(
-              icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20),
-              onPressed: () => setState(() => _obscure = !_obscure),
-            ),
+            prefixIcon: const EduFlowIcon(Icons.lock_outline, size: 20),
+            suffixIcon: StudentPasswordEye(
+                hidden: _obscure,
+                enabled: true,
+                toggle: () => setState(() => _obscure = !_obscure)),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
@@ -137,14 +141,15 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           obscureText: _obscure,
           decoration: InputDecoration(
             labelText: 'Repeat the password',
-            prefixIcon: const Icon(Icons.lock_outline, size: 20),
+            prefixIcon: const EduFlowIcon(Icons.lock_outline, size: 20),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
           onSubmitted: (_) => _busy ? null : _submit(),
         ),
         if (_error != null) ...[
           const SizedBox(height: 10),
-          Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          Text(_error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ],
         const SizedBox(height: 18),
         EduFlowPillButton(

@@ -1,3 +1,4 @@
+import '../widgets/eduflow_module_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -38,8 +39,7 @@ class _TransportRouteScreenState extends State<TransportRouteScreen> {
   Future<void> _load() async {
     setState(() => _isLoading = true);
     try {
-      final res =
-          await ApiService().get('/transport/routes/${widget.routeId}');
+      final res = await ApiService().get('/transport/routes/${widget.routeId}');
       if (!mounted) return;
       final route = res is Map<String, dynamic> ? res : <String, dynamic>{};
       setState(() {
@@ -85,8 +85,8 @@ class _TransportRouteScreenState extends State<TransportRouteScreen> {
   }
 
   Future<void> _addStop({Map<String, dynamic>? existing}) async {
-    final values =
-        await showStopForm(context, initial: existing, nextSequence: _nextSequence);
+    final values = await showStopForm(context,
+        initial: existing, nextSequence: _nextSequence);
     if (values == null) return;
     try {
       if (existing == null) {
@@ -182,6 +182,7 @@ class _TransportRouteScreenState extends State<TransportRouteScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text(title),
         content: Text(body),
         actions: [
@@ -229,30 +230,32 @@ class _TransportRouteScreenState extends State<TransportRouteScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(12),
                 children: [
                   _headerCard(route),
                   const SizedBox(height: 20),
-                  _sectionTitle('Stops in order', trailing: canManage
-                      ? TextButton.icon(
-                          onPressed: () => _addStop(),
-                          icon: const Icon(Icons.add_location_alt_outlined),
-                          label: const Text('Add stop'),
-                        )
-                      : null),
+                  _sectionTitle('Stops in order',
+                      trailing: canManage
+                          ? TextButton.icon(
+                              onPressed: () => _addStop(),
+                              icon: const Icon(Icons.add_location_alt_outlined),
+                              label: const Text('Add stop'),
+                            )
+                          : null),
                   if (_stops.isEmpty)
                     _emptyNote(
                         'No stops yet. Add them in the order the bus reaches them, with the pickup and drop time at each.')
                   else
                     ..._stops.map(_stopTile),
                   const SizedBox(height: 24),
-                  _sectionTitle('Students on this bus', trailing: canManage
-                      ? TextButton.icon(
-                          onPressed: () => _assignRider(),
-                          icon: const Icon(Icons.person_add_alt_1_outlined),
-                          label: const Text('Add student'),
-                        )
-                      : null),
+                  _sectionTitle('Students on this bus',
+                      trailing: canManage
+                          ? TextButton.icon(
+                              onPressed: () => _assignRider(),
+                              icon: const Icon(Icons.person_add_alt_1_outlined),
+                              label: const Text('Add student'),
+                            )
+                          : null),
                   if (_riders.isEmpty)
                     _emptyNote(
                         'No students ride this route yet. Add one and pick their stop.')
@@ -277,7 +280,7 @@ class _TransportRouteScreenState extends State<TransportRouteScreen> {
     final fee = route['monthly_fee'] ?? 0;
     final start = route['start_point']?.toString();
     final end = route['end_point']?.toString();
-    return Card(
+    return EduFlowModuleCard(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -287,8 +290,7 @@ class _TransportRouteScreenState extends State<TransportRouteScreen> {
               Row(
                 children: [
                   Icon(Icons.trip_origin_rounded,
-                      size: 16,
-                      color: Theme.of(context).colorScheme.primary),
+                      size: 16, color: Theme.of(context).colorScheme.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -314,10 +316,13 @@ class _TransportRouteScreenState extends State<TransportRouteScreen> {
             ),
             if (route['is_active'] == false) ...[
               const SizedBox(height: 12),
-              Text('This route is retired and does not show on the transport list.',
+              Text(
+                  'This route is retired and does not show on the transport list.',
                   style: TextStyle(
                       fontSize: 12,
-                      color: isDark ? Colors.orange.shade200 : Colors.orange.shade900)),
+                      color: isDark
+                          ? Colors.orange.shade200
+                          : Colors.orange.shade900)),
             ],
           ],
         ),
@@ -375,7 +380,7 @@ class _TransportRouteScreenState extends State<TransportRouteScreen> {
     final pickup = stop['pickup_time']?.toString();
     final drop = stop['drop_time']?.toString();
     final fee = stop['monthly_fee'];
-    return Card(
+    return EduFlowModuleCard(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         leading: CircleAvatar(
@@ -429,14 +434,13 @@ class _TransportRouteScreenState extends State<TransportRouteScreen> {
         : direction == 'drop'
             ? 'Drop only'
             : 'Both ways';
-    return Card(
+    return EduFlowModuleCard(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         leading: const Icon(Icons.airline_seat_recline_normal_rounded),
         title: Text(rider['full_name']?.toString() ?? 'Student',
             style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle:
-            Text('${stopName ?? 'No stop'} • $directionLabel'),
+        subtitle: Text('${stopName ?? 'No stop'} • $directionLabel'),
         trailing: canManage
             ? IconButton(
                 tooltip: 'Take off this bus',
@@ -452,7 +456,7 @@ class _TransportRouteScreenState extends State<TransportRouteScreen> {
     final vehicle = entry as Map<String, dynamic>;
     final driver = vehicle['driver_name']?.toString();
     final phone = vehicle['driver_phone']?.toString();
-    return Card(
+    return EduFlowModuleCard(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         leading: const Icon(Icons.directions_bus_rounded),

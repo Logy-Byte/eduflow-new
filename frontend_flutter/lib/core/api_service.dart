@@ -1,6 +1,8 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'constants.dart';
 
 class ApiService {
@@ -85,8 +87,11 @@ class ApiService {
     return _handleResponse(res, path);
   }
 
-  Future<dynamic> post(String path,
-      [dynamic body, Map<String, dynamic>? queryParams]) async {
+  Future<dynamic> post(
+    String path, [
+    dynamic body,
+    Map<String, dynamic>? queryParams,
+  ]) async {
     final res = await http
         .post(
           _buildUri(path, queryParams),
@@ -97,8 +102,11 @@ class ApiService {
     return _handleResponse(res, path);
   }
 
-  Future<dynamic> put(String path,
-      [dynamic body, Map<String, dynamic>? queryParams]) async {
+  Future<dynamic> put(
+    String path, [
+    dynamic body,
+    Map<String, dynamic>? queryParams,
+  ]) async {
     final res = await http
         .put(
           _buildUri(path, queryParams),
@@ -109,8 +117,11 @@ class ApiService {
     return _handleResponse(res, path);
   }
 
-  Future<dynamic> patch(String path,
-      [dynamic body, Map<String, dynamic>? queryParams]) async {
+  Future<dynamic> patch(
+    String path, [
+    dynamic body,
+    Map<String, dynamic>? queryParams,
+  ]) async {
     final res = await http
         .patch(
           _buildUri(path, queryParams),
@@ -131,15 +142,19 @@ class ApiService {
     final req = http.MultipartRequest('POST', _buildUri(path));
     req.headers.addAll(_headers);
     req.fields.addAll(fields);
-    req.files.add(http.MultipartFile.fromBytes(field, bytes, filename: filename));
+    req.files.add(
+      http.MultipartFile.fromBytes(field, bytes, filename: filename),
+    );
     final streamed = await req.send().timeout(_requestTimeout);
     final body = await streamed.stream.bytesToString();
     return _handleResponse(http.Response(body, streamed.statusCode), path);
   }
 
   /// A raw text response, for an endpoint that returns CSV rather than JSON.
-  Future<String> getText(String path,
-      {Map<String, dynamic>? queryParams}) async {
+  Future<String> getText(
+    String path, {
+    Map<String, dynamic>? queryParams,
+  }) async {
     final res = await http
         .get(_buildUri(path, queryParams), headers: _headers)
         .timeout(_requestTimeout);
@@ -168,8 +183,8 @@ class ApiService {
   }
 
   dynamic _handleResponse(http.Response res, String path) {
-    final isPublic = path.endsWith('/auth/login') ||
-        path.endsWith('/auth/register-school');
+    final isPublic =
+        path.endsWith('/auth/login') || path.endsWith('/auth/register-school');
     if (res.statusCode == 401 &&
         !isPublic &&
         _token != null &&

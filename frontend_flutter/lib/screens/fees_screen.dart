@@ -1,3 +1,8 @@
+import '../widgets/eduflow_paginator.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/read_only_record_page.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
@@ -29,11 +34,25 @@ class _FeesScreenState extends State<FeesScreen> {
         .where((i) => (i['status'] ?? '').toString() != 'paid')
         .toList();
     if (open.isEmpty) return null;
-    open.sort((a, b) => '${a['due_date'] ?? ''}'.compareTo('${b['due_date'] ?? ''}'));
+    open.sort(
+        (a, b) => '${a['due_date'] ?? ''}'.compareTo('${b['due_date'] ?? ''}'));
     return open.first.cast<String, dynamic>();
   }
 
-  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec'
+  ];
 
   String _prettyDate(dynamic value) {
     final parsed = DateTime.tryParse('${value ?? ''}');
@@ -57,20 +76,24 @@ class _FeesScreenState extends State<FeesScreen> {
   Future<void> _checkOnlinePayment() async {
     try {
       final raw = await ApiService().get('/payments/status');
-      final status = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-      final ready = status['enabled'] == true && status['keys_configured'] == true;
+      final status =
+          raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+      final ready =
+          status['enabled'] == true && status['keys_configured'] == true;
       if (mounted && ready != _onlinePaymentReady) {
         setState(() => _onlinePaymentReady = ready);
       }
     } catch (_) {
-      if (mounted && _onlinePaymentReady) setState(() => _onlinePaymentReady = false);
+      if (mounted && _onlinePaymentReady)
+        setState(() => _onlinePaymentReady = false);
     }
   }
 
   Future<void> _payOnline(Map<String, dynamic> inv) async {
     setState(() => _payingOnline = true);
     try {
-      final order = await ApiService().post('/payments/orders', {'invoice_id': inv['id']});
+      final order = await ApiService()
+          .post('/payments/orders', {'invoice_id': inv['id']});
       if (!mounted) return;
       final orderId = order['order_id'] ?? order['id'] ?? '';
       await showDialog<void>(
@@ -82,7 +105,9 @@ class _FeesScreenState extends State<FeesScreen> {
             'Complete the card payment in the Razorpay checkout; the payment is recorded here once Razorpay confirms it.',
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close')),
           ],
         ),
       );
@@ -122,7 +147,8 @@ class _FeesScreenState extends State<FeesScreen> {
           builder: (ctx, setDialogState) {
             return EduFlowFormSheet(
               title: 'Collect Fee Payment',
-              subtitle: 'Invoice ${inv['invoice_number']} • ${inv['student_name']}',
+              subtitle:
+                  'Invoice ${inv['invoice_number']} • ${inv['student_name']}',
               icon: Icons.payments_rounded,
               error: dialogError,
               body: Column(
@@ -134,15 +160,21 @@ class _FeesScreenState extends State<FeesScreen> {
                     padding: const EdgeInsets.all(12),
                     margin: const EdgeInsets.only(bottom: 14),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primary.withOpacity(0.08),
+                      color: Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withOpacity(0.08),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: Theme.of(context).colorScheme.primary.withOpacity(0.2),
+                        color: Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withOpacity(0.2),
                       ),
                     ),
                     child: Row(
                       children: [
-                        Icon(
+                        EduFlowIcon(
                           Icons.person_outline_rounded,
                           size: 20,
                           color: Theme.of(context).colorScheme.primary,
@@ -154,13 +186,17 @@ class _FeesScreenState extends State<FeesScreen> {
                             children: [
                               Text(
                                 '${inv['student_name']}',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 14),
                               ),
                               Text(
                                 'Roll: ${inv['roll_number'] ?? 'N/A'} • Remaining Due: ₹$due',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: Theme.of(context).colorScheme.onSurface.withOpacity(0.65),
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurface
+                                      .withOpacity(0.65),
                                 ),
                               ),
                             ],
@@ -173,12 +209,15 @@ class _FeesScreenState extends State<FeesScreen> {
                     future: ApiService()
                         .get('/payments/status')
                         .then<Map<String, dynamic>>(
-                          (v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{},
+                          (v) => v is Map
+                              ? Map<String, dynamic>.from(v)
+                              : <String, dynamic>{},
                         )
                         .catchError((_) => <String, dynamic>{}),
                     builder: (context, snap) {
                       final st = snap.data;
-                      if (st == null || st.isEmpty) return const SizedBox.shrink();
+                      if (st == null || st.isEmpty)
+                        return const SizedBox.shrink();
                       final onlineOn = st['enabled'] == true;
                       final keysReady = st['keys_configured'] == true;
                       final message = !onlineOn
@@ -191,15 +230,23 @@ class _FeesScreenState extends State<FeesScreen> {
                         padding: const EdgeInsets.all(10),
                         margin: const EdgeInsets.only(bottom: 12),
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.5),
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest
+                              .withOpacity(0.5),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Row(
                           children: [
-                            Icon(
-                              onlineOn ? Icons.credit_card_rounded : Icons.money_off_rounded,
+                            EduFlowIcon(
+                              onlineOn
+                                  ? Icons.credit_card_rounded
+                                  : Icons.money_off_rounded,
                               size: 18,
-                              color: Theme.of(context).colorScheme.onSurface.withOpacity(0.7),
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurface
+                                  .withOpacity(0.7),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -207,7 +254,10 @@ class _FeesScreenState extends State<FeesScreen> {
                                 message,
                                 style: TextStyle(
                                   fontSize: 11.5,
-                                  color: Theme.of(context).colorScheme.onSurface.withOpacity(0.75),
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurface
+                                      .withOpacity(0.75),
                                 ),
                               ),
                             ),
@@ -221,16 +271,21 @@ class _FeesScreenState extends State<FeesScreen> {
                       padding: const EdgeInsets.only(bottom: 12),
                       child: OutlinedButton.icon(
                         onPressed: _payingOnline ? null : () => _payOnline(inv),
-                        icon: const Icon(Icons.credit_card_rounded, size: 18),
-                        label: Text(_payingOnline ? 'Opening checkout...' : 'Pay online'),
+                        icon: const EduFlowIcon(Icons.credit_card_rounded,
+                            size: 18),
+                        label: Text(_payingOnline
+                            ? 'Opening checkout...'
+                            : 'Pay online'),
                       ),
                     ),
                   TextField(
                     controller: amountCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(
                       labelText: 'Payment Amount (INR) *',
-                      prefixIcon: Icon(Icons.currency_rupee_rounded, size: 20),
+                      prefixIcon:
+                          EduFlowIcon(Icons.currency_rupee_rounded, size: 20),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -239,15 +294,22 @@ class _FeesScreenState extends State<FeesScreen> {
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Payment Mode',
-                      prefixIcon: Icon(Icons.account_balance_wallet_outlined, size: 20),
+                      prefixIcon: EduFlowIcon(
+                          Icons.account_balance_wallet_outlined,
+                          size: 20),
                     ),
                     items: const [
-                      DropdownMenuItem(value: 'upi', child: Text('UPI / QR Code')),
-                      DropdownMenuItem(value: 'cash', child: Text('Cash Counter')),
-                      DropdownMenuItem(value: 'card', child: Text('Debit / Credit Card')),
-                      DropdownMenuItem(value: 'netbanking', child: Text('Net Banking')),
+                      DropdownMenuItem(
+                          value: 'upi', child: Text('UPI / QR Code')),
+                      DropdownMenuItem(
+                          value: 'cash', child: Text('Cash Counter')),
+                      DropdownMenuItem(
+                          value: 'card', child: Text('Debit / Credit Card')),
+                      DropdownMenuItem(
+                          value: 'netbanking', child: Text('Net Banking')),
                     ],
-                    onChanged: (val) => setDialogState(() => paymentMethod = val ?? 'upi'),
+                    onChanged: (val) =>
+                        setDialogState(() => paymentMethod = val ?? 'upi'),
                   ),
                 ],
               ),
@@ -261,14 +323,18 @@ class _FeesScreenState extends State<FeesScreen> {
                   onPressed: isSaving
                       ? null
                       : () async {
-                          final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
-                          final currentDue = (inv['total_amount'] as num) - (inv['paid_amount'] as num);
+                          final amt =
+                              double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                          final currentDue = (inv['total_amount'] as num) -
+                              (inv['paid_amount'] as num);
                           if (amt > currentDue + 0.000001) {
-                            setDialogState(() => dialogError = 'The amount still due is ₹$currentDue.');
+                            setDialogState(() => dialogError =
+                                'The amount still due is ₹$currentDue.');
                             return;
                           }
                           if (amt <= 0) {
-                            setDialogState(() => dialogError = 'Enter an amount greater than zero.');
+                            setDialogState(() => dialogError =
+                                'Enter an amount greater than zero.');
                             return;
                           }
                           setDialogState(() {
@@ -300,7 +366,8 @@ class _FeesScreenState extends State<FeesScreen> {
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
                         )
                       : const Text('Record Payment'),
                 ),
@@ -329,7 +396,8 @@ class _FeesScreenState extends State<FeesScreen> {
           final cats = await ApiService().get('/fees/categories');
           if (!mounted) return;
           final body = await showFeeStructureForm(context,
-              classes: classes is List ? classes : [], categories: cats is List ? cats : []);
+              classes: classes is List ? classes : [],
+              categories: cats is List ? cats : []);
           if (body != null) await ApiService().post('/fees/structures', body);
         }
       }
@@ -344,7 +412,8 @@ class _FeesScreenState extends State<FeesScreen> {
     try {
       final students = await ApiService().get('/students');
       if (!mounted) return;
-      final body = await showInvoiceForm(context, students: students is List ? students : []);
+      final body = await showInvoiceForm(context,
+          students: students is List ? students : []);
       if (body == null) return;
       await ApiService().post('/fees/invoices', body);
       _loadFees();
@@ -358,6 +427,93 @@ class _FeesScreenState extends State<FeesScreen> {
     }
   }
 
+  Widget _transactionCard(Map inv, bool canCollect) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final isPaid = inv['status'] == 'paid';
+    final totalAmt = inv['total_amount'] ?? 0;
+    final invoiceNumber = inv['invoice_number'] ?? inv['id'] ?? '—';
+    final studentName = inv['student_name'] ?? 'Student';
+
+    return EduFlowCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      onTap: (!isPaid && canCollect)
+          ? () => _showCollectPaymentDialog(inv)
+          : () => showReadOnlyRecord(context,
+                  heading: 'Transaction details',
+                  title: 'Invoice #$invoiceNumber',
+                  icon: Icons.receipt_long_outlined,
+                  fields: {
+                    'Student': studentName,
+                    'Amount': totalAmt,
+                    'Status': inv['status'],
+                    'Due date': inv['due_date']
+                  }),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: isPaid ? const Color(0xFFE8F8F0) : const Color(0xFFFFF7ED),
+              shape: BoxShape.circle,
+            ),
+            child: EduFlowIcon(
+              isPaid ? Icons.check_circle_rounded : Icons.schedule_rounded,
+              color: isPaid ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isPaid ? 'Fee Payment' : 'Fee Due',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: isDark ? Colors.white : const Color(0xFF152238),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$studentName • #$invoiceNumber',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.grey.shade500,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          Text(
+            '₹ $totalAmt',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white : const Color(0xFF152238),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _viewAllTransactions(bool canCollect) async {
+    await showEduFlowDataPage<void>(
+        context: context,
+        builder: (ctx) => _FeeTransactionsPage(
+              invoices: _invoices.whereType<Map>().toList(),
+              card: (invoice) => _transactionCard(invoice, canCollect),
+            ));
+    if (mounted) _loadFees();
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -365,40 +521,36 @@ class _FeesScreenState extends State<FeesScreen> {
     final canManage = auth.hasPermission('fees.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final pendingAmount = _summary?['pending_amount'] ?? 45000;
+    final pendingAmount = _summary?['pending_amount'];
 
     return Scaffold(
-      backgroundColor: isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      backgroundColor:
+          isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Stack(
               children: [
                 SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 80),
+                  padding: EdgeInsets.fromLTRB(
+                      16, 14, 16, AppShell.floatingBarPadding(context, 24)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Total Due Card (Figma Violet Gradient with 3D Wallet)
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 22),
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [
-                              Color(0xFF6C52FF),
-                              Color(0xFF5038ED),
-                              Color(0xFF3F26D8),
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
+                          color: const Color(0xFF174EAF),
                           borderRadius: BorderRadius.circular(24),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF5038ED).withValues(alpha: 0.35),
-                              blurRadius: 20,
-                              offset: const Offset(0, 8),
+                              color: const Color(0xFF64748B)
+                                  .withValues(alpha: 0.14),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
                             ),
                           ],
                         ),
@@ -411,14 +563,17 @@ class _FeesScreenState extends State<FeesScreen> {
                                   Text(
                                     'Total Due',
                                     style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.85),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.85),
                                       fontSize: 13,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
-                                    '₹ $pendingAmount',
+                                    pendingAmount == null
+                                        ? 'Unavailable'
+                                        : '₹ $pendingAmount',
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 26,
@@ -430,9 +585,11 @@ class _FeesScreenState extends State<FeesScreen> {
                                   InkWell(
                                     onTap: _feeStructures,
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 6),
                                       decoration: BoxDecoration(
-                                        color: Colors.white.withValues(alpha: 0.2),
+                                        color:
+                                            Colors.white.withValues(alpha: 0.2),
                                         borderRadius: BorderRadius.circular(20),
                                       ),
                                       child: const Row(
@@ -447,7 +604,10 @@ class _FeesScreenState extends State<FeesScreen> {
                                             ),
                                           ),
                                           SizedBox(width: 4),
-                                          Icon(Icons.arrow_forward_rounded, size: 12, color: Colors.white),
+                                          EduFlowIcon(
+                                              Icons.arrow_forward_rounded,
+                                              size: 12,
+                                              color: Colors.white),
                                         ],
                                       ),
                                     ),
@@ -455,7 +615,8 @@ class _FeesScreenState extends State<FeesScreen> {
                                 ],
                               ),
                             ),
-                            const Wallet3DIllustration(size: 80),
+                            if (MediaQuery.sizeOf(context).width >= 360)
+                              const Wallet3DIllustration(size: 68),
                           ],
                         ),
                       ),
@@ -465,22 +626,25 @@ class _FeesScreenState extends State<FeesScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
+                          Expanded(
+                              child: Text(
                             'Recent Transactions',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF152238),
                             ),
-                          ),
+                          )),
                           GestureDetector(
-                            onTap: _feeStructures,
+                            onTap: () => _viewAllTransactions(canCollect),
                             child: const Text(
                               'View All  ›',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: Color(0xFF5038ED),
+                                color: Color(0xFF174EAF),
                               ),
                             ),
                           ),
@@ -493,96 +657,41 @@ class _FeesScreenState extends State<FeesScreen> {
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 24),
                           child: Center(
-                            child: Text('No recent fee transactions.', style: TextStyle(color: Colors.grey.shade500)),
+                            child: Text('No recent fee transactions.',
+                                style: TextStyle(color: Colors.grey.shade500)),
                           ),
                         )
                       else
                         ListView.separated(
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
-                          itemCount: _invoices.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemCount: _invoices.length.clamp(0, 5),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
                           itemBuilder: (context, i) {
-                            final inv = _invoices[i];
-                            final isPaid = inv['status'] == 'paid';
-                            final totalAmt = inv['total_amount'] ?? 0;
-                            final invoiceNumber = inv['invoice_number'] ?? 'FC01';
-                            final studentName = inv['student_name'] ?? 'Student';
-
-                            return EduFlowCard(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                              onTap: (!isPaid && canCollect) ? () => _showCollectPaymentDialog(inv) : null,
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 40,
-                                    height: 40,
-                                    decoration: BoxDecoration(
-                                      color: isPaid ? const Color(0xFFE8F8F0) : const Color(0xFFFFF7ED),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      isPaid ? Icons.check_circle_rounded : Icons.schedule_rounded,
-                                      color: isPaid ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
-                                      size: 20,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          isPaid ? 'Fee Payment' : 'Fee Due',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 14,
-                                            color: isDark ? Colors.white : const Color(0xFF1E1B4B),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          '$studentName • #$invoiceNumber',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.grey.shade500,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Text(
-                                    '₹ $totalAmt',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? Colors.white : const Color(0xFF1E1B4B),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
+                            final inv = _invoices[i] as Map;
+                            return _transactionCard(inv, canCollect);
                           },
                         ),
 
                       if (_nextUnpaidInvoice != null) ...[
                         const SizedBox(height: 12),
                         EduFlowCard(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
                           child: Row(
                             children: [
                               Container(
                                 width: 40,
                                 height: 40,
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFF0EDFF),
+                                  color: const Color(0xFFE9F1FC),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: const Icon(Icons.calendar_month_rounded,
-                                    color: Color(0xFF5038ED), size: 20),
+                                child: const EduFlowIcon(
+                                    Icons.calendar_month_rounded,
+                                    color: Color(0xFF174EAF),
+                                    size: 20),
                               ),
                               const SizedBox(width: 14),
                               Expanded(
@@ -591,12 +700,16 @@ class _FeesScreenState extends State<FeesScreen> {
                                   children: [
                                     const Text(
                                       'Next Installment',
-                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13),
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
                                       'Due on ${_prettyDate(_nextUnpaidInvoice!['due_date'])}',
-                                      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF64748B)),
                                     ),
                                   ],
                                 ),
@@ -605,37 +718,85 @@ class _FeesScreenState extends State<FeesScreen> {
                           ),
                         ),
                       ],
+                      const SizedBox(height: 18),
+                      EduFlowPillButton(
+                        key: const ValueKey('fees-primary-action'),
+                        label: canManage ? 'Generate Invoice' : 'Pay Fees',
+                        icon: Icons.payment_rounded,
+                        isFullWidth: true,
+                        onPressed: () {
+                          if (canManage) {
+                            _newInvoice();
+                          } else if (_invoices.isNotEmpty) {
+                            _showCollectPaymentDialog(_invoices.first);
+                          } else {
+                            EduFlowToast.showInfo(
+                                context, 'No pending fees found.');
+                          }
+                        },
+                      ),
                     ],
-                  ),
-                ),
-
-                // Bottom "Pay Fees ->" Pill Button
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 16,
-                  child: Center(
-                    child: EduFlowPillButton(
-                      label: canManage ? 'Generate Invoice' : 'Pay Fees',
-                      icon: Icons.payment_rounded,
-                      isFullWidth: true,
-                      onPressed: () {
-                        if (canManage) {
-                          _newInvoice();
-                        } else if (_invoices.isNotEmpty) {
-                          _showCollectPaymentDialog(_invoices.first);
-                        } else {
-                          EduFlowToast.showInfo(
-                            context,
-                            'No pending fees found.',
-                          );
-                        }
-                      },
-                    ),
                   ),
                 ),
               ],
             ),
     );
+  }
+}
+
+class _FeeTransactionsPage extends StatefulWidget {
+  const _FeeTransactionsPage({required this.invoices, required this.card});
+  final List<Map> invoices;
+  final Widget Function(Map) card;
+  @override
+  State<_FeeTransactionsPage> createState() => _FeeTransactionsPageState();
+}
+
+class _FeeTransactionsPageState extends State<_FeeTransactionsPage> {
+  String _query = '';
+  int _page = 0, _pageSize = 10;
+  @override
+  Widget build(BuildContext context) {
+    final filter = _query.trim().toLowerCase();
+    final rows = widget.invoices
+        .where((r) => [r['student_name'], r['invoice_number'], r['status']]
+            .any((v) => (v?.toString() ?? '').toLowerCase().contains(filter)))
+        .toList();
+    final page =
+        _page.clamp(0, rows.isEmpty ? 0 : (rows.length - 1) ~/ _pageSize);
+    final shown = rows.skip(page * _pageSize).take(_pageSize).toList();
+    return EduFlowDataPage(
+        title: const Text('Transactions'),
+        body: Column(children: [
+          RoundedExpandableSearch(
+              initiallyExpanded: true,
+              hintText: 'Search transactions…',
+              onChanged: (value) => setState(() {
+                    _query = value;
+                    _page = 0;
+                  })),
+          const SizedBox(height: 12),
+          if (rows.isEmpty)
+            const Expanded(
+                child: Center(child: Text('No matching transactions.')))
+          else
+            Expanded(
+                child: ListView.separated(
+              key: ValueKey((page, _pageSize)),
+              itemCount: shown.length + (rows.length > 10 ? 1 : 0),
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (_, i) => i < shown.length
+                  ? widget.card(shown[i])
+                  : EduFlowPaginator(
+                      totalItems: rows.length,
+                      page: page,
+                      pageSize: _pageSize,
+                      onPageChanged: (p) => setState(() => _page = p),
+                      onPageSizeChanged: (n) => setState(() {
+                            _pageSize = n;
+                            _page = 0;
+                          })),
+            )),
+        ]));
   }
 }

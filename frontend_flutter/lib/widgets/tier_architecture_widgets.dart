@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../core/constants.dart';
@@ -51,186 +52,167 @@ class TierArchitectureBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final categoryTitle = TierPalette.institutionCategoryTitle(institutionType);
-    final categoryIcon = TierPalette.institutionCategoryIcon(institutionType);
-
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final ink = TierPalette.textPrimary(isDark);
+    final secondary = TierPalette.textSecondary(isDark);
+    final accent = theme.colorScheme.primary;
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    final activeFill = Color.alphaBlend(
+        accent.withValues(alpha: isDark ? .19 : .085),
+        TierPalette.surfaceCard(isDark));
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: TierPalette.surfaceCard(isDark),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: TierPalette.hairlineBorder(isDark)),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: TierPalette.platformSlate,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Text(
-                        '8-TIER ARCHITECTURE',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text('8-TIER ARCHITECTURE',
+                      style: TextStyle(
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(categoryIcon,
-                            size: 15, color: TierPalette.orgTeal),
-                        const SizedBox(width: 4),
-                        Text(
-                          categoryTitle,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: TierPalette.textSecondary(isDark),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (organizationName != null &&
-                        organizationName!.isNotEmpty)
-                      Text(
-                        '· ${organizationName!}',
-                        style: TextStyle(
+                          letterSpacing: .8,
+                          color: secondary)),
+                  const SizedBox(height: 4),
+                  Text('Institution structure',
+                      style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: ink,
+                          letterSpacing: -.3)),
+                ])),
+            TextButton.icon(
+              key: const ValueKey('explore-8-tiers-btn'),
+              style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  foregroundColor: accent),
+              onPressed: () => _openExplorer(context),
+              icon: const EduFlowIcon(Icons.account_tree_outlined, size: 17),
+              label: const Text('Explore 8 Tiers',
+                  style:
+                      TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                EduFlowIcon(
+                    TierPalette.institutionCategoryIcon(institutionType),
+                    size: 15,
+                    color: secondary),
+                Text(TierPalette.institutionCategoryTitle(institutionType),
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: secondary)),
+                if (organizationName?.isNotEmpty ?? false)
+                  Text(organizationName!,
+                      style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: TierPalette.textPrimary(isDark),
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                  ],
-                ),
-              ),
-              TextButton.icon(
-                key: const ValueKey('explore-8-tiers-btn'),
-                style: TextButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: () => _openExplorer(context),
-                icon: const Icon(Icons.account_tree_rounded, size: 15),
-                label: const Text('Explore 8 Tiers',
-                    style:
-                        TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-              ),
-            ],
+                          fontWeight: FontWeight.w600,
+                          color: ink)),
+              ]),
+          const SizedBox(height: 16),
+          DecoratedBox(
+            decoration: BoxDecoration(
+                color: TierPalette.subtleSurface(isDark),
+                borderRadius: BorderRadius.circular(10)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(children: [
+                EduFlowIcon(activeTier.icon, color: accent, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text('CURRENT TIER · ${activeTier.number} OF 8',
+                          style: TextStyle(
+                              fontSize: 10,
+                              letterSpacing: .4,
+                              color: secondary,
+                              fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text(activeTier.title,
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: ink)),
+                    ])),
+              ]),
+            ),
           ),
           const SizedBox(height: 10),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
             child: Row(
-              children: TierLevel.values.map((tier) {
-                final isSelected = tier == activeTier;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
+                children: TierLevel.values.map((tier) {
+              final selected = tier == activeTier;
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Semantics(
+                  selected: selected,
+                  button: true,
+                  label: 'Tier ${tier.number}, ${tier.title}',
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
                       key: ValueKey('tier-pill-${tier.number}'),
                       onTap: () => onTierSelected(tier),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(9),
                       child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
+                        duration: reduceMotion
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
+                        curve: Curves.easeOut,
+                        constraints: const BoxConstraints(minHeight: 48),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 8,
-                        ),
+                            horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
-                          color: isSelected
-                              ? tier.accent
-                              : TierPalette.subtleSurface(isDark),
-                          borderRadius: BorderRadius.circular(12),
+                          color: selected ? activeFill : Colors.transparent,
+                          borderRadius: BorderRadius.circular(9),
                           border: Border.all(
-                            color: isSelected
-                                ? tier.accent
-                                : TierPalette.hairlineBorder(isDark),
-                          ),
+                              color: selected
+                                  ? accent.withValues(alpha: .55)
+                                  : TierPalette.hairlineBorder(isDark)),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 20,
-                              height: 20,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? Colors.white.withValues(alpha: 0.22)
-                                    : TierPalette.softTint(tier.accent, isDark),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                '${tier.number}',
-                                style: TierPalette.tabular(
-                                  TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color:
-                                        isSelected ? Colors.white : tier.accent,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 7),
-                            Icon(
-                              tier.icon,
-                              size: 15,
-                              color: isSelected
-                                  ? Colors.white
-                                  : TierPalette.textSecondary(isDark),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              tier.title,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text('${tier.number}',
+                              style: TierPalette.tabular(TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: selected ? accent : secondary))),
+                          const SizedBox(width: 8),
+                          EduFlowIcon(tier.icon,
+                              size: 16, color: selected ? accent : secondary),
+                          const SizedBox(width: 7),
+                          Text(tier.title,
                               style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: isSelected
-                                    ? FontWeight.w700
-                                    : FontWeight.w600,
-                                color: isSelected
-                                    ? Colors.white
-                                    : TierPalette.textPrimary(isDark),
-                              ),
-                            ),
-                          ],
-                        ),
+                                  fontSize: 12.5,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: selected ? accent : ink)),
+                        ]),
                       ),
                     ),
                   ),
-                );
-              }).toList(),
-            ),
+                ),
+              );
+            }).toList()),
           ),
         ],
       ),
@@ -287,136 +269,182 @@ class EduflowArchitectureExplorer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return EduFlowFormSheet(
-      title: '8-Tier Live Architecture Explorer',
-      subtitle: organizationName != null && organizationName!.isNotEmpty
+    return LayoutBuilder(builder: (context, constraints) {
+      final narrow =
+          constraints.maxWidth < 430 || MediaQuery.sizeOf(context).width < 430;
+      final description = organizationName != null &&
+              organizationName!.isNotEmpty
           ? 'Hierarchical command map for $organizationName'
-          : 'Tap any tier below to jump directly to its operational console',
-      icon: Icons.account_tree_rounded,
-      body: Column(
-        children: [
-          for (var i = 0; i < TierLevel.values.length; i++) ...[
-            _tierNode(context, TierLevel.values[i], isDark),
-            if (i < TierLevel.values.length - 1)
+          : 'Tap any tier below to jump directly to its operational console';
+      if (narrow) {
+        return Material(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+          clipBehavior: Clip.antiAlias,
+          child: SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * .9),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Align(
+                          alignment: Alignment.center,
+                          child: Container(
+                              width: 40,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                  color: TierPalette.hairlineBorder(isDark),
+                                  borderRadius: BorderRadius.circular(4)))),
+                      Row(children: [
+                        Expanded(
+                            child: Text('8-Tier Live Architecture Explorer',
+                                style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                    color: TierPalette.textPrimary(isDark)))),
+                        TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('Close')),
+                      ]),
+                      const SizedBox(height: 6),
+                      Text(description,
+                          style: TextStyle(
+                              fontSize: 12,
+                              color: TierPalette.textSecondary(isDark))),
+                      const SizedBox(height: 12),
+                      for (final tier in TierLevel.values)
+                        Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _tierNode(context, tier, isDark)),
+                    ]),
+              ),
+            ),
+          ),
+        );
+      }
+      return EduFlowFormSheet(
+        title: '8-Tier Live Architecture Explorer',
+        subtitle: narrow ? null : description,
+        icon: narrow ? null : Icons.account_tree_rounded,
+        maxHeightFactor: .94,
+        body: Column(
+          children: [
+            if (narrow)
               Padding(
-                padding: const EdgeInsets.only(left: 23),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    width: 2,
-                    height: 12,
-                    color: TierPalette.hairlineBorder(isDark),
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(description,
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: TierPalette.textSecondary(isDark))),
+              ),
+            for (var i = 0; i < TierLevel.values.length; i++) ...[
+              _tierNode(context, TierLevel.values[i], isDark),
+              if (i < TierLevel.values.length - 1)
+                Padding(
+                  padding: const EdgeInsets.only(left: 23),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      width: 2,
+                      height: 12,
+                      color: TierPalette.hairlineBorder(isDark),
+                    ),
                   ),
                 ),
-              ),
+            ],
           ],
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
         ),
-      ],
-    );
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      );
+    });
   }
 
   Widget _tierNode(BuildContext context, TierLevel tier, bool isDark) {
-    final isSelected = tier == activeTier;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => onSelectTier(tier),
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? TierPalette.softTint(tier.accent, isDark)
-                : TierPalette.subtleSurface(isDark),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isSelected
-                  ? tier.accent
-                  : TierPalette.hairlineBorder(isDark),
-              width: isSelected ? 1.5 : 1.0,
-            ),
-          ),
-          child: Row(
-            children: [
+    final selected = tier == activeTier;
+    final accent = Theme.of(context).colorScheme.primary;
+    final primary = TierPalette.textPrimary(isDark);
+    final secondary = TierPalette.textSecondary(isDark);
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected
+            ? Color.alphaBlend(accent.withValues(alpha: isDark ? .18 : .07),
+                TierPalette.surfaceCard(isDark))
+            : TierPalette.surfaceCard(isDark),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: () => onSelectTier(tier),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                    color: selected
+                        ? accent.withValues(alpha: .55)
+                        : TierPalette.hairlineBorder(isDark))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: tier.accent,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  'T${tier.number}',
-                  style: TierPalette.tabular(
-                    const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ),
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      color: TierPalette.subtleSurface(isDark),
+                      borderRadius: BorderRadius.circular(9)),
+                  child: Text('T${tier.number}',
+                      style: TierPalette.tabular(TextStyle(
+                          color: selected ? accent : secondary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12)))),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            tier.title,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                              color: TierPalette.textPrimary(isDark),
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
+                    Text(tier.title,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            color: primary)),
+                    const SizedBox(height: 4),
+                    Text(tier.subtitle,
+                        style: TextStyle(
+                            fontSize: 12, color: secondary, height: 1.35)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 6, runSpacing: 4, children: [
+                      Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 2),
+                              horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
-                            color: TierPalette.softTint(tier.accent, isDark),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            _liveCountFor(tier),
-                            style: TierPalette.tabular(
-                              TextStyle(
-                                fontSize: 10.5,
+                              color: TierPalette.subtleSurface(isDark),
+                              borderRadius: BorderRadius.circular(6)),
+                          child: Text(_liveCountFor(tier),
+                              style: TierPalette.tabular(TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: secondary)))),
+                      if (selected)
+                        Text('Current tier',
+                            style: TextStyle(
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: tier.accent,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      tier.subtitle,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: TierPalette.textSecondary(isDark),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(Icons.arrow_forward_ios_rounded,
-                  size: 13, color: TierPalette.textSecondary(isDark)),
-            ],
+                                color: accent)),
+                    ]),
+                  ])),
+              const SizedBox(width: 4),
+              EduFlowIcon(Icons.chevron_right_rounded,
+                  color: selected ? accent : secondary, size: 18),
+            ]),
           ),
         ),
       ),
@@ -438,9 +466,14 @@ class LivePeriodAlertBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
     final accent = alert.isLiveNow
-        ? const Color(0xFF10B981)
-        : AppConstants.primaryIndigo;
+        ? (isDark ? const Color(0xFF6EE7B7) : const Color(0xFF036C50))
+        : cs.primary;
+    final iconInk = AppConstants.contrastRatio(Colors.white, accent) >=
+            AppConstants.contrastRatio(Colors.black, accent)
+        ? Colors.white
+        : Colors.black;
 
     return Material(
       color: Colors.transparent,
@@ -463,11 +496,11 @@ class LivePeriodAlertBanner extends StatelessWidget {
                   color: accent,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(
+                child: EduFlowIcon(
                   alert.isLiveNow
                       ? Icons.sensors_rounded
                       : Icons.notifications_active_rounded,
-                  color: Colors.white,
+                  color: iconInk,
                   size: 19,
                 ),
               ),
@@ -502,7 +535,7 @@ class LivePeriodAlertBanner extends StatelessWidget {
                 ),
               ),
               if (onTap != null)
-                Icon(Icons.chevron_right_rounded,
+                EduFlowIcon(Icons.chevron_right_rounded,
                     color: TierPalette.textSecondary(isDark)),
             ],
           ),
@@ -530,33 +563,26 @@ class PrincipalWingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final wing = summary.wing;
+    final accent = Theme.of(context).colorScheme.primary;
+    final secondary = TierPalette.textSecondary(isDark);
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.all(15),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: TierPalette.surfaceCard(isDark),
-            borderRadius: BorderRadius.circular(18),
+            color: isSelected
+                ? Color.alphaBlend(accent.withValues(alpha: isDark ? .12 : .04),
+                    TierPalette.surfaceCard(isDark))
+                : TierPalette.surfaceCard(isDark),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: isSelected
-                  ? wing.color
-                  : TierPalette.hairlineBorder(isDark),
+              color: isSelected ? accent : TierPalette.hairlineBorder(isDark),
               width: isSelected ? 1.8 : 1.0,
             ),
-            boxShadow: isDark
-                ? null
-                : [
-                    BoxShadow(
-                      color:
-                          wing.color.withValues(alpha: isSelected ? 0.12 : 0.05),
-                      blurRadius: 14,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -567,10 +593,11 @@ class PrincipalWingCard extends StatelessWidget {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: wing.softBg(isDark),
+                      color: TierPalette.subtleSurface(isDark),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(wing.icon, color: wing.color, size: 20),
+                    child: EduFlowIcon(wing.icon,
+                        color: isSelected ? accent : secondary, size: 20),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -592,13 +619,13 @@ class PrincipalWingCard extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: wing.color,
+                            color: secondary,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  Icon(
+                  EduFlowIcon(
                     Icons.arrow_forward_ios_rounded,
                     size: 13,
                     color: TierPalette.textSecondary(isDark),
@@ -623,8 +650,8 @@ class PrincipalWingCard extends StatelessWidget {
                 children: [
                   _metricChip(
                     '${summary.classCount} Classes',
-                    wing.color,
-                    wing.softBg(isDark),
+                    TierPalette.textPrimary(isDark),
+                    TierPalette.pillSurface(isDark),
                   ),
                   _metricChip(
                     '${summary.studentCount} Students',
@@ -687,12 +714,15 @@ class BentoKpiTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final resolvedBg = iconBg ?? TierPalette.softTint(iconColor, isDark);
+    final displayInk = isDark
+        ? Color.lerp(iconColor, Colors.white, 0.50)!
+        : Color.lerp(iconColor, Colors.black, 0.28)!;
 
     final card = Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: TierPalette.surfaceCard(isDark),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: TierPalette.hairlineBorder(isDark)),
         boxShadow: isDark
             ? null
@@ -718,7 +748,7 @@ class BentoKpiTile extends StatelessWidget {
                   color: resolvedBg,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, color: iconColor, size: 19),
+                child: EduFlowIcon(icon, color: displayInk, size: 19),
               ),
               if (badge != null)
                 Flexible(
@@ -734,7 +764,7 @@ class BentoKpiTile extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: iconColor,
+                        color: displayInk,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -781,7 +811,7 @@ class BentoKpiTile extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         child: card,
       ),
     );
@@ -937,7 +967,7 @@ class CrossWingLecturerCard extends StatelessWidget {
                   if (canEdit && onEdit != null)
                     IconButton(
                       tooltip: 'Edit faculty',
-                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      icon: const EduFlowIcon(Icons.edit_outlined, size: 18),
                       onPressed: onEdit,
                     ),
                 ],
@@ -1068,7 +1098,7 @@ class DigitalIdAndCertificateCard extends StatelessWidget {
       case 'tc':
         return const Color(0xFF0D9488);
       case 'graduation':
-        return const Color(0xFF7C3AED);
+        return const Color(0xFF2867B2);
       case 'badge':
         return const Color(0xFFD97706);
       case 'id_card':
@@ -1080,8 +1110,7 @@ class DigitalIdAndCertificateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final initial =
-        studentName.isNotEmpty ? studentName[0].toUpperCase() : 'S';
+    final initial = studentName.isNotEmpty ? studentName[0].toUpperCase() : 'S';
 
     return Container(
       width: double.infinity,
@@ -1112,13 +1141,11 @@ class DigitalIdAndCertificateCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [_accent, AppConstants.darken(_accent, 0.16)],
-                  ),
+                  color: AppConstants.darken(_accent, 0.12),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.verified_user_rounded,
+                    const EduFlowIcon(Icons.verified_user_rounded,
                         color: Colors.white, size: 20),
                     const SizedBox(width: 8),
                     Expanded(
@@ -1255,7 +1282,8 @@ class DigitalIdAndCertificateCard extends StatelessWidget {
                             ),
                           ),
                           child: CustomPaint(
-                            painter: _DeterministicQrPainter(seed: serialNumber),
+                            painter:
+                                _DeterministicQrPainter(seed: serialNumber),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -1276,32 +1304,43 @@ class DigitalIdAndCertificateCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 color: TierPalette.subtleSurface(isDark),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Serial: $serialNumber',
-                        style: TierPalette.tabular(
-                          TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: TierPalette.textPrimary(isDark),
-                          ),
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                child: LayoutBuilder(builder: (context, constraints) {
+                  final serial = Text(
+                    'Serial: $serialNumber',
+                    style: TierPalette.tabular(TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: TierPalette.textPrimary(isDark),
+                    )),
+                    softWrap: true,
+                  );
+                  final signature = Text(
+                    'Authorized Signatory',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontStyle: FontStyle.italic,
+                      color: TierPalette.textSecondary(isDark),
                     ),
-                    Text(
-                      'Authorized Signatory',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontStyle: FontStyle.italic,
-                        color: TierPalette.textSecondary(isDark),
-                      ),
-                    ),
-                  ],
-                ),
+                    softWrap: true,
+                  );
+                  // Let the credential serial and signatory wrap independently
+                  // rather than collapsing the serial into a zero-width box.
+                  if (constraints.maxWidth < 420 ||
+                      MediaQuery.textScalerOf(context).scale(10) > 12) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [serial, const SizedBox(height: 4), signature],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: serial),
+                      const SizedBox(width: 12),
+                      Flexible(flex: 2, child: signature),
+                    ],
+                  );
+                }),
               ),
             ],
           ),
@@ -1372,7 +1411,7 @@ class _DeterministicQrPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     const grid = 9;
     final cell = size.width / grid;
-    final paint = Paint()..color = const Color(0xFF0F172A);
+    final paint = Paint()..color = const Color(0xFF111820);
 
     int hash = 2166136261;
     for (final code in seed.codeUnits) {
@@ -1395,8 +1434,7 @@ class _DeterministicQrPainter extends CustomPainter {
                 c == grid - 1 ||
                 c == grid - 3 ||
                 ((r == 1 || r == grid - 2) && (c == 1 || c == grid - 2)));
-        final bit =
-            ((hash >> ((r * grid + c) % 29)) ^ (r * 7 + c * 13)) & 1;
+        final bit = ((hash >> ((r * grid + c) % 29)) ^ (r * 7 + c * 13)) & 1;
         if (cornerBorder || (!isCorner && bit == 1)) {
           canvas.drawRect(
             Rect.fromLTWH(c * cell, r * cell, cell - 0.3, cell - 0.3),

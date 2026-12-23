@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
@@ -10,16 +11,22 @@ import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/timetable_repeat_dialog.dart';
 import '../widgets/timetable_slot_form.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/record_feedback_motion.dart';
+import '../widgets/crud_dialogs.dart';
 import 'student_detail_screen.dart';
 
 class ClassDetailScreen extends StatefulWidget {
   final int classId;
   final String title;
+  final Future<bool> Function(Map<String, dynamic>)? onEdit, onDelete;
 
   const ClassDetailScreen({
     super.key,
     required this.classId,
     required this.title,
+    this.onEdit,
+    this.onDelete,
   });
 
   @override
@@ -31,7 +38,12 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
   late final TabController _tabs;
   Map<String, dynamic>? _data;
   bool _loading = true;
+  bool _recordAction = false;
+  int _recordRevision = 0;
   String? _error;
+  String _studentQuery = '';
+  final _studentSearch = TextEditingController();
+  final Set<dynamic> _removing = {}, _pendingDelete = {};
 
   static const _dayNames = [
     'Mon',
@@ -52,6 +64,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
 
   @override
   void dispose() {
+    _studentSearch.dispose();
     _tabs.dispose();
     super.dispose();
   }
@@ -77,7 +90,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
     }
   }
 
-  Future<void> _addClassTimetableSlot({int day = 0}) async {
+  Future<void> _addClassTimetableSlot({int day = 0, int period = 1}) async {
     final info = (_data?['class_info'] as Map?)?.cast<String, dynamic>() ?? {};
     final shiftId = HierarchyAdapter.asInt(info['shift_id']);
     try {
@@ -85,13 +98,16 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
       final teachers = await ApiService().get('/teachers');
       if (!mounted) return;
       final forClass = (subjects is List ? subjects : [])
-          .where((s) => s['class_id'] == null || s['class_id'] == widget.classId)
+          .where(
+              (s) => s['class_id'] == null || s['class_id'] == widget.classId)
           .toList();
       final data = await showTimetableSlotForm(
         context,
         subjects: forClass,
         teachers: teachers is List ? teachers : [],
         dayOfWeek: day,
+        initialPeriod: period,
+        fullPage: true,
         classId: widget.classId,
         shiftId: shiftId,
       );
@@ -111,13 +127,32 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
   }
 
   Future<void> _removeClassTimetableSlot(Map slot) async {
+    final id = slot['id'];
+    if (id == null || _pendingDelete.contains(id)) return;
+    final ok = await confirmDelete(context,
+        title: 'Remove session?',
+        message:
+            'Remove ${slot['subject_name'] ?? 'this period'} from the timetable?');
+    if (!ok || !mounted || !_pendingDelete.add(id)) return;
     try {
       await ApiService().delete('/timetable/${slot['id']}');
       if (!mounted) return;
       EduFlowToast.showSuccess(context, 'Period removed.');
-      _load();
+      final delay = RecordFeedbackMotion.removalDelay(context);
+      setState(() => _removing.add(id));
+      await Future<void>.delayed(delay);
+      if (!mounted) return;
+      setState(() {
+        final timetable = _data?['timetable'];
+        if (timetable is List)
+          timetable.removeWhere((r) => r is Map && r['id'] == id);
+        _removing.remove(id);
+      });
+      await _load();
     } catch (e) {
       if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    } finally {
+      _pendingDelete.remove(id);
     }
   }
 
@@ -130,21 +165,61 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
     if (ok && mounted) _load();
   }
 
+  Future<void> _recordMutation({required bool deleting}) async {
+    final auth = context.read<AuthProvider>();
+    final action = deleting ? widget.onDelete : widget.onEdit;
+    if (_recordAction ||
+        _loading ||
+        action == null ||
+        !auth.hasPermission('classes.manage')) return;
+    final info = (_data?['class_info'] as Map?)?.cast<String, dynamic>() ?? {};
+    if (info.isEmpty) return;
+    setState(() => _recordAction = true);
+    final success = await action({...info, 'id': widget.classId});
+    if (!mounted) return;
+    if (success && deleting) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() => _recordAction = false);
+    if (success) {
+      await _load();
+      if (mounted) setState(() => _recordRevision++);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final info = (_data?['class_info'] as Map?)?.cast<String, dynamic>() ?? {};
+    final canManage =
+        context.watch<AuthProvider>().hasPermission('classes.manage');
+    final ready =
+        !_recordAction && !_loading && _error == null && info.isNotEmpty;
     final label = info.isNotEmpty
         ? '${info['name'] ?? ''} - ${info['section'] ?? ''}'
         : widget.title;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(label),
+      appBar: AppBar(leading: EduFlowBackButton.maybe(context), 
+        title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          if (canManage && widget.onEdit != null)
+            IconButton(
+                tooltip: 'Edit class record',
+                icon: const EduFlowIcon(Icons.edit_outlined),
+                onPressed:
+                    ready ? () => _recordMutation(deleting: false) : null),
+          if (canManage && widget.onDelete != null)
+            IconButton(
+                tooltip: 'Delete class record',
+                icon: EduFlowIcon(Icons.delete_outline_rounded,
+                    color: Theme.of(context).colorScheme.error),
+                onPressed:
+                    ready ? () => _recordMutation(deleting: true) : null),
           IconButton(
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _recordAction ? null : _load,
+            icon: const EduFlowIcon(Icons.refresh_rounded),
             tooltip: 'Refresh',
           ),
         ],
@@ -205,59 +280,68 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                 'Students',
                 '${students.length} / ${info['capacity'] ?? '-'}',
                 Icons.groups_rounded,
-                const Color(0xFF6C52FF),
+                const Color(0xFF2563D8),
                 isDark,
               ),
               _kpiBox(
                 'Attendance Rate',
-                '${att['rate_percent'] ?? 0}%',
+                attRate == null ? '—' : '${att['rate_percent']}%',
                 Icons.fact_check_rounded,
                 attColor,
                 isDark,
                 valueColor: attColor,
               ),
-              _kpiBox(
-                'Fee Collected',
-                '₹${fees['total_paid'] ?? 0}',
-                Icons.payments_rounded,
-                const Color(0xFF0284C7),
-                isDark,
-              ),
-              _kpiBox(
-                'Fee Pending',
-                '₹${fees['pending_amount'] ?? 0}',
-                Icons.pending_actions_rounded,
-                const Color(0xFFF59E0B),
-                isDark,
-              ),
+              if (context.read<AuthProvider>().hasPermission('fees.view'))
+                _kpiBox(
+                  'Fee Collected',
+                  fees['total_paid'] == null ? '—' : '₹${fees['total_paid']}',
+                  Icons.payments_rounded,
+                  const Color(0xFF0284C7),
+                  isDark,
+                ),
+              if (context.read<AuthProvider>().hasPermission('fees.view'))
+                _kpiBox(
+                  'Fee Pending',
+                  fees['pending_amount'] == null
+                      ? '—'
+                      : '₹${fees['pending_amount']}',
+                  Icons.pending_actions_rounded,
+                  const Color(0xFFF59E0B),
+                  isDark,
+                ),
             ],
           ),
           const SizedBox(height: 16),
-          EduFlowCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Class Details',
-                    style:
-                        TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                const SizedBox(height: 10),
-                _kv('Academic Year', '${info['academic_year'] ?? '—'}', isDark),
-                _kv('Campus', '${info['campus_name'] ?? '—'}', isDark),
-                _kv('Shift', '${info['shift_name'] ?? '—'}', isDark),
-                _kv('Room', '${info['room_number'] ?? '—'}', isDark),
-                _kv(
-                  'Class Teacher',
-                  ct != null
-                      ? '${ct['full_name']} (${ct['email'] ?? ''})'
-                      : 'Not assigned',
-                  isDark,
+          RecordFeedbackMotion(
+              key: const ValueKey('class-detail-record'),
+              shineRevision: _recordRevision,
+              child: EduFlowCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Class Details',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 14)),
+                    const SizedBox(height: 10),
+                    _kv('Academic Year', '${info['academic_year'] ?? '—'}',
+                        isDark),
+                    _kv('Campus', '${info['campus_name'] ?? '—'}', isDark),
+                    _kv('Shift', '${info['shift_name'] ?? '—'}', isDark),
+                    _kv('Room', '${info['room_number'] ?? '—'}', isDark),
+                    _kv(
+                      'Class Teacher',
+                      ct != null
+                          ? '${ct['full_name']} (${ct['email'] ?? ''})'
+                          : 'Not assigned',
+                      isDark,
+                    ),
+                    _kv(
+                        'Subjects / Faculty',
+                        '${subjects.length} subjects · ${teachers.length} faculty',
+                        isDark),
+                  ],
                 ),
-                _kv('Subjects / Faculty',
-                    '${subjects.length} subjects · ${teachers.length} faculty',
-                    isDark),
-              ],
-            ),
-          ),
+              )),
           const SizedBox(height: 16),
           EduFlowCard(
             child: Column(
@@ -284,7 +368,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                         radius: 15,
                         backgroundColor: idx == 0
                             ? const Color(0xFFF59E0B).withValues(alpha: 0.2)
-                            : const Color(0xFF6C52FF).withValues(alpha: 0.14),
+                            : const Color(0xFF2563D8).withValues(alpha: 0.14),
                         child: Text(
                           '#${idx + 1}',
                           style: TextStyle(
@@ -292,7 +376,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                             fontWeight: FontWeight.w700,
                             color: idx == 0
                                 ? const Color(0xFFD97706)
-                                : const Color(0xFF6C52FF),
+                                : const Color(0xFF2563D8),
                           ),
                         ),
                       ),
@@ -316,72 +400,103 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
   }
 
   Widget _buildStudentsTab(bool isDark) {
-    final students = (_data?['students'] as List?) ?? [];
-    final canManage = context.read<AuthProvider>().hasPermission('students.manage');
-    if (students.isEmpty) {
-      return const Center(child: Text('No students enrolled in this class yet.'));
+    final allStudents = (_data?['students'] as List?) ?? [];
+    final students = allStudents
+        .whereType<Map>()
+        .where((s) => [s['full_name'], s['roll_number'], s['admission_number']]
+            .join(' ')
+            .toLowerCase()
+            .contains(_studentQuery))
+        .toList();
+    final canManage =
+        context.read<AuthProvider>().hasPermission('students.manage');
+    if (allStudents.isEmpty) {
+      return const Center(
+          child: Text('No students enrolled in this class yet.'));
     }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: students.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (_, i) {
-        final s = Map<String, dynamic>.from(students[i] as Map);
-        final sid = HierarchyAdapter.asInt(s['id']);
-        final canOpen = s['can_open_detail'] != false;
-        return EduFlowCard(
-          onTap: (!canOpen || sid == null)
-              ? null
-              : () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => StudentDetailScreen(
-                        studentId: sid,
-                        title: '${s['full_name'] ?? 'Student'}',
-                        canManage: canManage,
+    return Column(children: [
+      Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: RoundedExpandableSearch(
+              controller: _studentSearch,
+              hintText: 'Search enrolled students…',
+              initiallyExpanded: true,
+              onChanged: (q) =>
+                  setState(() => _studentQuery = q.trim().toLowerCase()))),
+      Expanded(
+          child: students.isEmpty
+              ? const Center(child: Text('No matching students.'))
+              : ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: students.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (_, i) {
+                    final s = Map<String, dynamic>.from(students[i] as Map);
+                    final sid = HierarchyAdapter.asInt(s['id']);
+                    final canOpen = s['can_open_detail'] != false;
+                    return EduFlowCard(
+                      onTap: (!canOpen || sid == null)
+                          ? null
+                          : () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => StudentDetailScreen(
+                                    studentId: sid,
+                                    title: '${s['full_name'] ?? 'Student'}',
+                                    canManage: canManage,
+                                  ),
+                                ),
+                              ).then((_) => _load()),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            child: Text(
+                              ('${s['full_name'] ?? 'S'}').isNotEmpty
+                                  ? ('${s['full_name']}')
+                                      .substring(0, 1)
+                                      .toUpperCase()
+                                  : 'S',
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${s['full_name'] ?? ''}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700)),
+                                Text(
+                                  canOpen
+                                      ? 'Roll: ${s['roll_number'] ?? '—'} · Adm: ${s['admission_number'] ?? '—'}'
+                                      : 'Roll: ${s['roll_number'] ?? '—'}${s['shift_name'] != null ? ' · ${s['shift_name']}' : ''}',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: TierPalette.textSecondary(isDark)),
+                                ),
+                                if (canOpen &&
+                                    (s['parent_name'] ?? '')
+                                        .toString()
+                                        .isNotEmpty)
+                                  Text(
+                                    'Parent: ${s['parent_name']} (${s['parent_phone'] ?? s['phone'] ?? '—'})',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color:
+                                            TierPalette.textSecondary(isDark)),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          EduFlowStatusBadge(
+                              label:
+                                  '${s['status'] ?? 'active'}'.toUpperCase()),
+                        ],
                       ),
-                    ),
-                  ).then((_) => _load()),
-          child: Row(
-            children: [
-              CircleAvatar(
-                child: Text(
-                  ('${s['full_name'] ?? 'S'}').isNotEmpty
-                      ? ('${s['full_name']}').substring(0, 1).toUpperCase()
-                      : 'S',
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${s['full_name'] ?? ''}',
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text(
-                      canOpen
-                          ? 'Roll: ${s['roll_number'] ?? '—'} · Adm: ${s['admission_number'] ?? '—'}'
-                          : 'Roll: ${s['roll_number'] ?? '—'}${s['shift_name'] != null ? ' · ${s['shift_name']}' : ''}',
-                      style: TextStyle(
-                          fontSize: 12,
-                          color: TierPalette.textSecondary(isDark)),
-                    ),
-                    if (canOpen && (s['parent_name'] ?? '').toString().isNotEmpty)
-                      Text(
-                        'Parent: ${s['parent_name']} (${s['parent_phone'] ?? s['phone'] ?? '—'})',
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: TierPalette.textSecondary(isDark)),
-                      ),
-                  ],
-                ),
-              ),
-              EduFlowStatusBadge(label: '${s['status'] ?? 'active'}'.toUpperCase()),
-            ],
-          ),
-        );
-      },
-    );
+                    );
+                  },
+                ))
+    ]);
   }
 
   Widget _buildTeachersSubjectsTab(bool isDark) {
@@ -407,13 +522,15 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
               child: EduFlowCard(
                 child: ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const CircleAvatar(child: Icon(Icons.person_rounded)),
+                  leading: const CircleAvatar(
+                      child: EduFlowIcon(Icons.person_rounded)),
                   title: Text('${t['full_name'] ?? ''}',
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text([
                     if (roles.isNotEmpty) roles,
                     if (subs.isNotEmpty) 'Subjects: $subs',
-                    if ((t['email'] ?? '').toString().isNotEmpty) '${t['email']}',
+                    if ((t['email'] ?? '').toString().isNotEmpty)
+                      '${t['email']}',
                   ].join(' · ')),
                 ),
               ),
@@ -424,7 +541,8 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
         const SizedBox(height: 8),
         if (subjects.isEmpty)
-          const EduFlowCard(child: Text('No subjects linked to this class yet.'))
+          const EduFlowCard(
+              child: Text('No subjects linked to this class yet.'))
         else
           ...subjects.map((item) {
             final sub = item as Map;
@@ -439,7 +557,8 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('${sub['name'] ?? ''}',
-                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
                           Text(
                             'Code: ${sub['code'] ?? '—'} · Credits: ${sub['credits'] ?? 1}',
                             style: TextStyle(
@@ -449,37 +568,59 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                         ],
                       ),
                     ),
-                    Text('${sub['teacher_name'] ?? 'Unassigned'}',
-                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                    const SizedBox(width: 10),
+                    Flexible(
+                        child: Text('${sub['teacher_name'] ?? 'Unassigned'}',
+                            textAlign: TextAlign.end,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600))),
                   ],
                 ),
               ),
             );
           }),
         const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text('Class Timetable (Table View)',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-            if (context.read<AuthProvider>().hasPermission('timetable.manage'))
-              Wrap(
-                spacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _repeatDayTimetable,
-                    icon: const Icon(Icons.copy_all_rounded, size: 16),
-                    label: const Text('Repeat Day'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: () => _addClassTimetableSlot(day: 0),
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text('Add Period'),
-                  ),
-                ],
+        LayoutBuilder(builder: (context, constraints) {
+          final title = const Text('Class Timetable (Table View)',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15));
+          if (!context.read<AuthProvider>().hasPermission('timetable.manage')) {
+            return title;
+          }
+          final actions = Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey('class-repeat-day'),
+                onPressed: _repeatDayTimetable,
+                icon: const EduFlowIcon(Icons.copy_all_rounded, size: 16),
+                label: const Text('Repeat Day'),
               ),
-          ],
-        ),
+              FilledButton.icon(
+                key: const ValueKey('class-add-period'),
+                onPressed: () => _addClassTimetableSlot(day: 0),
+                icon: const EduFlowIcon(Icons.add_rounded, size: 16),
+                label: const Text('Add Period'),
+              ),
+            ],
+          );
+          // Both buttons need their natural touch target widths. The table
+          // alone is horizontally scrollable; the heading and actions are not.
+          if (constraints.maxWidth <
+              MediaQuery.textScalerOf(context).scale(570)) {
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [title, const SizedBox(height: 10), actions]);
+          }
+          return Row(children: [
+            Expanded(child: title),
+            const SizedBox(width: 8),
+            actions
+          ]);
+        }),
+        const SizedBox(height: 5),
+        const Text('Swipe horizontally to view all seven days.',
+            style: TextStyle(fontSize: 12)),
         const SizedBox(height: 10),
         _buildTimetableTable(timetable, isDark),
       ],
@@ -523,7 +664,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                       style: TextStyle(fontWeight: FontWeight.w800)),
                 ),
                 ...List.generate(
-                  6,
+                  _dayNames.length,
                   (d) => Padding(
                     padding: const EdgeInsets.all(10),
                     child: Text(_dayNames[d],
@@ -540,8 +681,8 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                     child: Text('P$p',
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                   ),
-                  for (int d = 0; d < 6; d++)
-                    _buildTableCell(cellMap['$d:$p'], d, canManage, isDark),
+                  for (int d = 0; d < _dayNames.length; d++)
+                    _buildTableCell(cellMap['$d:$p'], d, p, canManage, isDark),
                 ],
               ),
           ],
@@ -550,18 +691,19 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
     );
   }
 
-  Widget _buildTableCell(
-      Map<String, dynamic>? slot, int day, bool canManage, bool isDark) {
+  Widget _buildTableCell(Map<String, dynamic>? slot, int day, int period,
+      bool canManage, bool isDark) {
     if (slot == null) {
       return SizedBox(
         height: 74,
         child: Center(
           child: canManage
               ? IconButton(
-                  tooltip: 'Add period on ${_dayNames[day]}',
-                  icon: Icon(Icons.add_circle_outline_rounded,
+                  tooltip: 'Add period $period on ${_dayNames[day]}',
+                  icon: EduFlowIcon(Icons.add_circle_outline_rounded,
                       size: 18, color: TierPalette.textSecondary(isDark)),
-                  onPressed: () => _addClassTimetableSlot(day: day),
+                  onPressed: () =>
+                      _addClassTimetableSlot(day: day, period: period),
                 )
               : Text('—',
                   style: TextStyle(color: TierPalette.textSecondary(isDark))),
@@ -573,63 +715,67 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
       slot['subject_id'] ?? slot['subject_name'],
       isLeisure: isLeisure,
     );
-    return Container(
-      height: 74,
-      padding: const EdgeInsets.all(6),
-      color: subColor.withValues(alpha: isDark ? 0.16 : 0.08),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
+    return RecordFeedbackMotion(
+        key: ValueKey('class-detail-slot-${slot['id']}'),
+        removing: _removing.contains(slot['id']),
+        child: Container(
+          height: 74,
+          padding: const EdgeInsets.all(6),
+          color: subColor.withValues(alpha: isDark ? 0.16 : 0.08),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: Text(
-                  isLeisure
-                      ? 'Leisure / Free'
-                      : '${slot['subject_name'] ?? 'Subject'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 11.5,
-                      color: subColor),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      isLeisure
+                          ? 'Leisure / Free'
+                          : '${slot['subject_name'] ?? 'Subject'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 11.5,
+                          color: subColor),
+                    ),
+                  ),
+                  if (canManage)
+                    GestureDetector(
+                      onTap: () => _removeClassTimetableSlot(slot),
+                      child: const EduFlowIcon(Icons.close_rounded,
+                          size: 13, color: Colors.redAccent),
+                    ),
+                ],
               ),
-              if (canManage)
-                GestureDetector(
-                  onTap: () => _removeClassTimetableSlot(slot),
-                  child: const Icon(Icons.close_rounded,
-                      size: 13, color: Colors.redAccent),
-                ),
+              Text(
+                isLeisure
+                    ? 'Free Period'
+                    : '${slot['teacher_name'] ?? 'Faculty'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: subColor),
+              ),
+              Text(
+                '${slot['start_time'] ?? ''}-${slot['end_time'] ?? ''}',
+                style: TextStyle(
+                    fontSize: 9.5, color: TierPalette.textSecondary(isDark)),
+              ),
             ],
           ),
-          Text(
-            isLeisure
-                ? 'Free Period'
-                : '${slot['teacher_name'] ?? 'Faculty'}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: subColor),
-          ),
-          Text(
-            '${slot['start_time'] ?? ''}-${slot['end_time'] ?? ''}',
-            style: TextStyle(
-                fontSize: 9.5, color: TierPalette.textSecondary(isDark)),
-          ),
-        ],
-      ),
-    );
+        ));
   }
 
   Widget _buildExamsTab(bool isDark) {
     final exams = (_data?['exams'] as List?) ?? [];
     final toppers = (_data?['overall_toppers'] as List?) ?? [];
     if (exams.isEmpty && toppers.isEmpty) {
-      return const Center(child: Text('No exams scheduled for this class yet.'));
+      return const Center(
+          child: Text('No exams scheduled for this class yet.'));
     }
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -666,12 +812,13 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                          color:
+                              const Color(0xFFF59E0B).withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.emoji_events_rounded,
+                            const EduFlowIcon(Icons.emoji_events_rounded,
                                 color: Color(0xFFD97706), size: 18),
                             const SizedBox(width: 8),
                             Expanded(
@@ -698,14 +845,16 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                               child: Text(
                                   '${sub['subject_name']} (${sub['exam_date'] ?? ''})'),
                             ),
-                            Text(
+                            const SizedBox(width: 8),
+                            Flexible(
+                                child: Text(
                               sh != null
                                   ? 'Top: ${sh['student_name']} (${sh['marks_obtained']}/${sub['max_marks']})'
                                   : 'Not graded (${sub['graded_count']})',
                               style: TextStyle(
                                   fontSize: 12,
                                   color: TierPalette.textSecondary(isDark)),
-                            ),
+                            )),
                           ],
                         ),
                       );
@@ -747,7 +896,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      '${att['rate_percent'] ?? 0}%',
+                      attRate == null ? '—' : '${att['rate_percent']}%',
                       style: TextStyle(
                         color: rateColor,
                         fontWeight: FontWeight.w800,
@@ -794,10 +943,14 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('${day['date']}',
-                            style: const TextStyle(fontWeight: FontWeight.w600)),
-                        Text(
-                            'P: ${day['present']} · A: ${day['absent']} · L: ${day['late']}'),
+                        Expanded(
+                            child: Text('${day['date']}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600))),
+                        Flexible(
+                            child: Text(
+                                'P: ${day['present']} · A: ${day['absent']} · L: ${day['late']}',
+                                textAlign: TextAlign.end)),
                       ],
                     ),
                   );
@@ -805,23 +958,40 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
               ],
             ),
           ),
-        const SizedBox(height: 12),
-        EduFlowCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Class Fee Summary',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              const SizedBox(height: 8),
-              _kv('Invoices Issued', '${fees['invoice_count'] ?? 0}', isDark),
-              _kv('Unpaid / Partial Invoices', '${fees['unpaid_count'] ?? 0}',
-                  isDark),
-              _kv('Total Invoiced', '₹${fees['total_invoiced'] ?? 0}', isDark),
-              _kv('Total Collected', '₹${fees['total_paid'] ?? 0}', isDark),
-              _kv('Pending Balance', '₹${fees['pending_amount'] ?? 0}', isDark),
-            ],
+        if (context.read<AuthProvider>().hasPermission('fees.view')) ...[
+          const SizedBox(height: 12),
+          EduFlowCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Class Fee Summary',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                const SizedBox(height: 8),
+                _kv('Invoices Issued', '${fees['invoice_count'] ?? '—'}',
+                    isDark),
+                _kv('Unpaid / Partial Invoices',
+                    '${fees['unpaid_count'] ?? '—'}', isDark),
+                _kv(
+                    'Total Invoiced',
+                    fees['total_invoiced'] == null
+                        ? '—'
+                        : '₹${fees['total_invoiced']}',
+                    isDark),
+                _kv(
+                    'Total Collected',
+                    fees['total_paid'] == null ? '—' : '₹${fees['total_paid']}',
+                    isDark),
+                _kv(
+                    'Pending Balance',
+                    fees['pending_amount'] == null
+                        ? '—'
+                        : '₹${fees['pending_amount']}',
+                    isDark),
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -835,7 +1005,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: color, size: 20),
+            EduFlowIcon(icon, color: color, size: 20),
             const SizedBox(height: 8),
             Text(value,
                 style: TextStyle(
@@ -872,21 +1042,42 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
   }
 
   Widget _kv(String k, String v, bool isDark) {
+    final glyph = switch (k) {
+      'Academic Year' => 'Calendar03',
+      'Campus' => 'School',
+      'Shift' => 'TimeSchedule',
+      'Room' => 'MeetingRoom',
+      'Class Teacher' => 'Teaching',
+      'Subjects / Faculty' => 'BookOpen01',
+      'Total Records' => 'ListChecks',
+      'Invoices Issued' => 'Invoice01',
+      'Unpaid / Partial Invoices' => 'MoneyNotFound01',
+      'Total Invoiced' => 'Receipt',
+      'Total Collected' => 'Payment02',
+      'Pending Balance' => 'Wallet01',
+      _ => 'Info',
+    };
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(k,
-              style: TextStyle(
-                  fontSize: 12.5, color: TierPalette.textSecondary(isDark))),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(v,
-                textAlign: TextAlign.end,
-                style: const TextStyle(
-                    fontSize: 12.5, fontWeight: FontWeight.w600)),
-          ),
+          EduFlowGlyph(
+              name: glyph, size: 20, color: TierPalette.textSecondary(isDark)),
+          const SizedBox(width: 8),
+          Expanded(
+              flex: 4,
+              child: Text(k,
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      color: TierPalette.textSecondary(isDark)))),
+          const SizedBox(width: 10),
+          Expanded(
+              flex: 6,
+              child: Text(v,
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w600))),
         ],
       ),
     );

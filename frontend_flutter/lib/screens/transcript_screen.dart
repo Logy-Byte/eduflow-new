@@ -1,3 +1,4 @@
+import '../widgets/eduflow_module_scaffold.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api_service.dart';
@@ -91,31 +92,27 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
         : <dynamic>[];
     final student = _transcript?['student'] as Map<String, dynamic>?;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Transcripts',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          if (_student != null)
-            IconButton(
-              tooltip: 'Reload',
-              onPressed: _load,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Transcripts',
+      subtitle: 'Student exam results and academic history',
+      icon: Icons.description_outlined,
+      onReload: _student == null ? null : _load,
       body: _loadingStudents
           ? const Center(child: CircularProgressIndicator())
           : Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       SizedBox(
-                        width: 380,
+                        width: MediaQuery.sizeOf(context).width < 600
+                            ? double.infinity
+                            : 380,
                         child: Autocomplete<Map<String, dynamic>>(
                           displayStringForOption: _label,
                           optionsBuilder: (value) {
@@ -143,7 +140,8 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
                               focusNode: focusNode,
                               decoration: const InputDecoration(
                                 labelText: 'Student',
-                                hintText: 'Search by name, class or admission no',
+                                hintText:
+                                    'Search by name, class or admission no',
                                 isDense: true,
                                 prefixIcon:
                                     Icon(Icons.person_search_rounded, size: 20),
@@ -163,8 +161,9 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
                               if (_student != null) _load();
                             },
                           ),
-                          const Text('Include unpublished exams',
-                              style: TextStyle(fontSize: 12)),
+                          const Flexible(
+                              child: Text('Include unpublished exams',
+                                  style: TextStyle(fontSize: 12))),
                         ],
                       ),
                     ],
@@ -226,8 +225,7 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
   Widget _header(Map<String, dynamic>? student, List<dynamic> years) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final facts = <String>[
-      if (student?['roll_number'] != null)
-        'Roll ${student!['roll_number']}',
+      if (student?['roll_number'] != null) 'Roll ${student!['roll_number']}',
       if (student?['admission_number'] != null)
         'Admission ${student!['admission_number']}',
       if (student?['date_of_birth'] != null)
@@ -235,15 +233,15 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
       if (_transcript?['grade_scale'] != null)
         'Graded on ${_transcript!['grade_scale']}',
     ];
-    return Card(
+    return EduFlowModuleCard(
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(student?['name']?.toString() ?? 'Student',
-                style: const TextStyle(
-                    fontSize: 18, fontWeight: FontWeight.bold)),
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             if (facts.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(facts.join(' · '),
@@ -259,8 +257,8 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
                 children: years.map((entry) {
                   final year = entry as Map<String, dynamic>;
                   return Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 5),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
                       color: Theme.of(context)
                           .colorScheme
@@ -284,13 +282,12 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
   }
 
   Widget _examCard(Map<String, dynamic> exam, bool isDark) {
-    final subjects = exam['subjects'] is List
-        ? exam['subjects'] as List
-        : <dynamic>[];
+    final subjects =
+        exam['subjects'] is List ? exam['subjects'] as List : <dynamic>[];
     final result = exam['result']?.toString();
     final published = exam['published'] == true;
     final start = exam['start_date']?.toString().split('T').first;
-    return Card(
+    return EduFlowModuleCard(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -307,8 +304,8 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
                 if (!published)
                   Container(
                     margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: Colors.orange.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(10),
@@ -382,16 +379,11 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
               );
             }),
             const Divider(height: 20),
-            Row(
-              children: [
-                Text(
-                  'Total ${exam['total_obtained']} / ${exam['total_max']}'
-                  ' · ${exam['percentage']}%'
-                  '${exam['grade'] == null ? '' : ' · grade ${exam['grade']}'}',
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-              ],
+            Text(
+              'Total ${exam['total_obtained']} / ${exam['total_max']}'
+              ' · ${exam['percentage']}%'
+              '${exam['grade'] == null ? '' : ' · grade ${exam['grade']}'}',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ],
         ),

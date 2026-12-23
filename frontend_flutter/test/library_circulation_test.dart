@@ -1,10 +1,12 @@
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:eduflow_app/widgets/library_circulation.dart';
 
 // Plain maps shaped like the API lists. No server, nothing saved.
-Future<void> _host(WidgetTester tester, Future<void> Function(BuildContext) go) async {
+Future<void> _host(
+    WidgetTester tester, Future<void> Function(BuildContext) go) async {
   tester.view.physicalSize = const Size(500, 900);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -12,7 +14,8 @@ Future<void> _host(WidgetTester tester, Future<void> Function(BuildContext) go) 
     home: Builder(
       builder: (context) => Scaffold(
         body: Center(
-            child: ElevatedButton(onPressed: () => go(context), child: const Text('open'))),
+            child: ElevatedButton(
+                onPressed: () => go(context), child: const Text('open'))),
       ),
     ),
   ));
@@ -40,13 +43,14 @@ void main() {
     expect(result, isNull);
   });
 
-  testWidgets('issue returns the borrower and a due date 14 days out', (tester) async {
+  testWidgets('issue returns the borrower and a due date 14 days out',
+      (tester) async {
     Map<String, dynamic>? result;
     await _host(tester, (c) async {
       result = await showIssueBookForm(c,
           bookTitle: 'B', people: people, today: DateTime(2030, 1, 1));
     });
-    await tester.tap(find.widgetWithText(DropdownButtonFormField<int>, 'Borrower'));
+    await tester.tap(find.widgetWithText(EduFlowSearchSelect<int>, 'Borrower'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Person One').last);
     await tester.pumpAndSettle();
@@ -55,12 +59,23 @@ void main() {
     expect(result, {'user_id': 4, 'due_date': '2030-01-15'});
   });
 
-  testWidgets('return list shows books out and returns the chosen id', (tester) async {
+  testWidgets('return list shows books out and returns the chosen id',
+      (tester) async {
     Map<String, dynamic>? picked;
     await _host(tester, (c) async {
       picked = await showReturnBookDialog(c, issues: [
-        {'id': 11, 'book_title': 'T', 'user_name': 'U', 'due_date': '2030-01-15'},
-        {'id': 12, 'book_title': 'T2', 'user_name': 'U2', 'due_date': '2030-01-16'},
+        {
+          'id': 11,
+          'book_title': 'T',
+          'user_name': 'U',
+          'due_date': '2030-01-15'
+        },
+        {
+          'id': 12,
+          'book_title': 'T2',
+          'user_name': 'U2',
+          'due_date': '2030-01-16'
+        },
       ]);
     });
     expect(find.text('T2'), findsOneWidget);
@@ -76,7 +91,9 @@ void main() {
     expect(find.text('No books are out right now.'), findsOneWidget);
   });
 
-  test('a date before today is overdue; today and later are not; unreadable counts as overdue', () {
+  test(
+      'a date before today is overdue; today and later are not; unreadable counts as overdue',
+      () {
     final today = DateTime(2030, 1, 10, 15, 30);
     expect(isOverdue('2030-01-09', today), isTrue);
     expect(isOverdue('2030-01-10', today), isFalse);
@@ -85,7 +102,8 @@ void main() {
     expect(isOverdue('soon', today), isTrue);
   });
 
-  testWidgets('fine must be entered; 0 is accepted; negative is not', (tester) async {
+  testWidgets('fine must be entered; 0 is accepted; negative is not',
+      (tester) async {
     double? fine;
     var closed = false;
     await _host(tester, (c) async {

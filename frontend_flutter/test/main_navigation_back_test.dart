@@ -37,31 +37,21 @@ Future<void> _pumpHub(WidgetTester tester) async {
 
 Future<void> _tapDestination(WidgetTester tester, String label) async {
   await tester.tap(
-    find.descendant(
-      of: find.byType(NavigationBar),
-      matching: find.text(label),
-    ),
+    find.byKey(ValueKey('phone-tab-$label')),
   );
   await tester.pumpAndSettle();
 }
 
-String? _currentPageTitle(WidgetTester tester) {
-  final appBar = tester.widget<AppBar>(find.byType(AppBar).first);
-  if (appBar.title is Text) return (appBar.title! as Text).data;
-  if (appBar.title is Row) {
-    final title = tester.widget<Text>(find.text('EduFlow'));
-    return title.data;
-  }
-  return null;
-}
+String? _currentPageTitle(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const ValueKey('shell-page-title'))).data;
 
 void main() {
   testWidgets('system back returns one screen at a time', (tester) async {
     await _pumpHub(tester);
 
     await _tapDestination(tester, 'Students');
-    await _tapDestination(tester, 'Attendance');
-    expect(_currentPageTitle(tester), 'Attendance');
+    await _tapDestination(tester, 'Faculty');
+    expect(_currentPageTitle(tester), 'Faculty');
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -98,7 +88,7 @@ void main() {
       (tester) async {
     await _pumpHub(tester);
     await _tapDestination(tester, 'Students');
-    await _tapDestination(tester, 'Attendance');
+    await _tapDestination(tester, 'Faculty');
 
     await tester.tap(find.byIcon(Icons.menu_rounded));
     await tester.pumpAndSettle();
@@ -107,7 +97,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsNothing);
-    expect(_currentPageTitle(tester), 'Attendance');
+    expect(_currentPageTitle(tester), 'Faculty');
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -118,15 +108,15 @@ void main() {
       (tester) async {
     await _pumpHub(tester);
     await _tapDestination(tester, 'Students');
-    await _tapDestination(tester, 'Attendance');
+    await _tapDestination(tester, 'Faculty');
 
-    await tester.tap(find.text('More'));
+    await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsNothing);
-    expect(_currentPageTitle(tester), 'Attendance');
+    expect(_currentPageTitle(tester), 'Faculty');
 
     showDialog<void>(
       context: tester.element(find.byType(MainNavigationHub)),
@@ -136,7 +126,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Dialog'), findsNothing);
-    expect(_currentPageTitle(tester), 'Attendance');
+    expect(_currentPageTitle(tester), 'Faculty');
 
     Navigator.of(tester.element(find.byType(MainNavigationHub))).push<void>(
       MaterialPageRoute<void>(
@@ -147,7 +137,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Nested detail'), findsNothing);
-    expect(_currentPageTitle(tester), 'Attendance');
+    expect(_currentPageTitle(tester), 'Faculty');
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -158,7 +148,7 @@ void main() {
       (tester) async {
     await _pumpHub(tester);
     await _tapDestination(tester, 'Students');
-    await _tapDestination(tester, 'Home');
+    await _tapDestination(tester, 'Dashboard');
     expect(_currentPageTitle(tester), 'EduFlow');
 
     await tester.binding.handlePopRoute();

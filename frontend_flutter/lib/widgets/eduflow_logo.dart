@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../core/constants.dart';
+
 
 /// The EduFlow mark: an open book whose pages flow into a wave, on a rounded accent square.
 /// Drawn in code, so it needs no image file and follows the chosen accent color.
@@ -17,26 +17,24 @@ class EduFlowLogo extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [base, AppConstants.darken(base, 0.14)],
-          ),
+          color: base,
           borderRadius: BorderRadius.circular(size * 0.28),
         ),
-        child: CustomPaint(painter: _MarkPainter()),
+        child: CustomPaint(painter: _MarkPainter(ThemeData.estimateBrightnessForColor(base) == Brightness.dark ? Colors.white : const Color(0xFF152238))),
       ),
     );
   }
 }
 
 class _MarkPainter extends CustomPainter {
+  final Color ink;
+  const _MarkPainter(this.ink);
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
     final stroke = Paint()
-      ..color = Colors.white
+      ..color = ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = w * 0.075
       ..strokeCap = StrokeCap.round
@@ -61,5 +59,5 @@ class _MarkPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _MarkPainter oldDelegate) => oldDelegate.ink != ink;
 }

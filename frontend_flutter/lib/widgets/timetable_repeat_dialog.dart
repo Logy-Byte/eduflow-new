@@ -1,3 +1,5 @@
+import 'eduflow_spring_switch.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import '../core/api_service.dart';
 import '../core/friendly_error.dart';
@@ -42,6 +44,7 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
     'Thursday',
     'Friday',
     'Saturday',
+    'Sunday',
   ];
 
   late int _sourceDay;
@@ -53,7 +56,7 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
   @override
   void initState() {
     super.initState();
-    _sourceDay = widget.initialSourceDay.clamp(0, 5);
+    _sourceDay = widget.initialSourceDay.clamp(0, 6);
     _targetDays = {
       for (int i = 0; i < 5; i++)
         if (i != _sourceDay) i,
@@ -114,7 +117,7 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Copy From (Source Day)',
-              prefixIcon: Icon(Icons.calendar_today_rounded, size: 18),
+              prefixIcon: EduFlowIcon(Icons.calendar_today_rounded, size: 18),
             ),
             items: List.generate(
               _days.length,
@@ -151,7 +154,7 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
                   TextButton(
                     onPressed: () => setState(() {
                       _targetDays = {
-                        for (int i = 0; i < 6; i++)
+                        for (int i = 0; i < 7; i++)
                           if (i != _sourceDay) i,
                       };
                     }),
@@ -184,7 +187,7 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
             }),
           ),
           const SizedBox(height: 10),
-          SwitchListTile.adaptive(
+          EduFlowSpringSwitchTile(
             contentPadding: EdgeInsets.zero,
             value: _replaceExisting,
             title: const Text('Replace existing periods on target days',
@@ -208,7 +211,7 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
                   child: CircularProgressIndicator(
                       strokeWidth: 2, color: Colors.white),
                 )
-              : const Icon(Icons.check_rounded, size: 18),
+              : const EduFlowIcon(Icons.check_rounded, size: 18),
           label: Text(_saving ? 'Copying...' : 'Repeat Timetable'),
         ),
       ],

@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -219,7 +220,7 @@ class _StudentDocumentsCardState extends State<StudentDocumentsCard> {
                       if ((d['status'] ?? '') != 'verified')
                         TextButton.icon(
                           onPressed: () => _upload(Map<String, dynamic>.from(d)),
-                          icon: const Icon(Icons.upload_file, size: 16),
+                          icon: const EduFlowIcon(Icons.upload_file, size: 16),
                           label: const Text('Upload', style: TextStyle(fontSize: 12)),
                         ),
                     ],

@@ -1,3 +1,5 @@
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -63,8 +65,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   Future<void> _saveItem({Map<String, dynamic>? existing}) async {
     final values = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (ctx) =>
-          _ItemDialog(existing: existing, statuses: _statuses),
+      builder: (ctx) => _ItemDialog(existing: existing, statuses: _statuses),
     );
     if (values == null) return;
     try {
@@ -105,6 +106,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Mark it returned?'),
         content: Text(
             '${issue['quantity']} × ${issue['item_name'] ?? 'item'} comes back to the shelf.'),
@@ -134,6 +136,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete this item?'),
         content: Text(
             'Delete "${item['name']}"? It is refused while stock is still out on loan.'),
@@ -175,28 +178,20 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final canManage = auth.hasPermission('students.manage') ||
         auth.hasPermission('settings.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Inventory',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Inventory',
+      subtitle: 'School assets, stock and item handouts',
+      icon: Icons.inventory_2_rounded,
+      onReload: _load,
       floatingActionButton: canManage && _tab == 'Items'
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: () => _saveItem(),
               icon: const Icon(Icons.add),
               label: const Text('Add item'),
             )
           : null,
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -208,9 +203,15 @@ class _InventoryScreenState extends State<InventoryScreen> {
             ),
             const SizedBox(height: 16),
             if (_tab == 'Items')
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
+                  SizedBox(
+                    width: MediaQuery.sizeOf(context).width < 600
+                        ? double.infinity
+                        : 360,
                     child: TextField(
                       decoration: InputDecoration(
                         hintText: 'Search items...',
@@ -225,7 +226,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
                       },
                     ),
                   ),
-                  const SizedBox(width: 12),
                   FilterChip(
                     label: const Text('Low stock only'),
                     selected: _lowStockOnly,
@@ -269,7 +269,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         final low = item['low_stock'] == true;
         final available = item['available'] ?? 0;
         final unit = item['unit']?.toString() ?? 'unit';
-        return Card(
+        return EduFlowModuleCard(
           child: ListTile(
             leading: Container(
               padding: const EdgeInsets.all(9),
@@ -357,7 +357,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         final who = issue['issued_to_name']?.toString() ??
             issue['issued_to_type']?.toString() ??
             'someone';
-        return Card(
+        return EduFlowModuleCard(
           child: ListTile(
             leading: const Icon(Icons.outbox_outlined),
             title: Text(
@@ -387,20 +387,20 @@ class _ItemDialog extends StatefulWidget {
 
 class _ItemDialogState extends State<_ItemDialog> {
   final _key = GlobalKey<FormState>();
-  late final _name = TextEditingController(
-      text: widget.existing?['name']?.toString() ?? '');
+  late final _name =
+      TextEditingController(text: widget.existing?['name']?.toString() ?? '');
   late final _category = TextEditingController(
       text: widget.existing?['category']?.toString() ?? 'general');
   late final _quantity = TextEditingController(
       text: widget.existing?['quantity']?.toString() ?? '0');
-  late final _unit =
-      TextEditingController(text: widget.existing?['unit']?.toString() ?? 'unit');
+  late final _unit = TextEditingController(
+      text: widget.existing?['unit']?.toString() ?? 'unit');
   late final _reorder = TextEditingController(
       text: widget.existing?['reorder_level']?.toString() ?? '0');
   late final _location = TextEditingController(
       text: widget.existing?['location']?.toString() ?? '');
-  late final _cost =
-      TextEditingController(text: widget.existing?['unit_cost']?.toString() ?? '');
+  late final _cost = TextEditingController(
+      text: widget.existing?['unit_cost']?.toString() ?? '');
   late final _supplier = TextEditingController(
       text: widget.existing?['supplier']?.toString() ?? '');
   late String _status = widget.existing?['status']?.toString() ?? 'in_store';
@@ -426,6 +426,7 @@ class _ItemDialogState extends State<_ItemDialog> {
   Widget build(BuildContext context) {
     final editing = widget.existing != null;
     return AlertDialog(
+      scrollable: true,
       title: Text(editing ? 'Edit item' : 'Add item'),
       content: SizedBox(
         width: 440,
@@ -493,8 +494,8 @@ class _ItemDialogState extends State<_ItemDialog> {
                       child: TextFormField(
                         controller: _reorder,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                            labelText: 'Warn below'),
+                        decoration:
+                            const InputDecoration(labelText: 'Warn below'),
                       ),
                     ),
                   ],
@@ -527,8 +528,7 @@ class _ItemDialogState extends State<_ItemDialog> {
                   decoration: const InputDecoration(labelText: 'Status'),
                   items: widget.statuses
                       .map((s) => DropdownMenuItem(
-                          value: s,
-                          child: Text(s.replaceAll('_', ' '))))
+                          value: s, child: Text(s.replaceAll('_', ' '))))
                       .toList(),
                   onChanged: (v) => setState(() => _status = v ?? 'in_store'),
                 ),
@@ -599,6 +599,7 @@ class _IssueDialogState extends State<_IssueDialog> {
   Widget build(BuildContext context) {
     final unit = widget.item['unit']?.toString() ?? 'unit';
     return AlertDialog(
+      scrollable: true,
       title: Text('Hand out ${widget.item['name'] ?? 'item'}'),
       content: SizedBox(
         width: 400,
@@ -641,8 +642,7 @@ class _IssueDialogState extends State<_IssueDialog> {
               TextFormField(
                 controller: _name,
                 decoration: const InputDecoration(
-                    labelText: 'Their name',
-                    hintText: 'e.g. Ramesh, or Lab 2'),
+                    labelText: 'Their name', hintText: 'e.g. Ramesh, or Lab 2'),
                 validator: (v) => (v == null || v.trim().isEmpty)
                     ? 'Say who is taking it'
                     : null,

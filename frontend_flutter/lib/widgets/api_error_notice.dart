@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import '../screens/login_screen.dart';
 
@@ -25,7 +26,7 @@ class ApiErrorNotice extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.cloud_off_outlined, color: colors.onErrorContainer, size: 20),
+          EduFlowIcon(Icons.cloud_off_outlined, color: colors.onErrorContainer, size: 20),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

@@ -1,3 +1,6 @@
+import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
@@ -10,6 +13,9 @@ import '../widgets/crud_dialogs.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/room_forms.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/record_feedback_motion.dart';
+import '../widgets/eduflow_paginator.dart';
 import 'class_detail_screen.dart';
 
 class ClassesScreen extends StatefulWidget {
@@ -26,6 +32,57 @@ class _ClassesScreenState extends State<ClassesScreen> {
   AcademicWing _selectedWing = AcademicWing.general;
   String? _loadError;
   bool _isLoading = true;
+  String _classQuery = '', _subjectQuery = '';
+  int _classPage = 0,
+      _subjectPage = 0,
+      _classPageSize = 20,
+      _subjectPageSize = 20;
+  final _classSearch = TextEditingController(),
+      _subjectSearch = TextEditingController();
+  final Map<String, int> _shine = {};
+  final Set<String> _removing = {}, _pendingDelete = {};
+  int _revision = 0;
+  @override
+  void dispose() {
+    _classSearch.dispose();
+    _subjectSearch.dispose();
+    super.dispose();
+  }
+
+  String _recordKey(String type, dynamic id) => '$type:$id';
+  Widget _feedback(String type, dynamic id, Widget child) {
+    if (id == null) return child;
+    final key = _recordKey(type, id);
+    return RecordFeedbackMotion(
+        key: ValueKey(key),
+        shineRevision: _shine[key] ?? 0,
+        removing: _removing.contains(key),
+        child: child);
+  }
+
+  void _updated(String type, dynamic id) {
+    if (!mounted || id == null) return;
+    final key = _recordKey(type, id), revision = ++_revision;
+    setState(() => _shine[key] = revision);
+    Future<void>.delayed(const Duration(milliseconds: 450), () {
+      if (mounted && _shine[key] == revision)
+        setState(() => _shine.remove(key));
+    });
+  }
+
+  Future<void> _deleted(String type, dynamic id) async {
+    final key = _recordKey(type, id);
+    if (!mounted) return;
+    final delay = RecordFeedbackMotion.removalDelay(context);
+    setState(() => _removing.add(key));
+    await Future<void>.delayed(delay);
+    if (!mounted) return;
+    setState(() {
+      (type == 'class' ? _classes : _subjects)
+          .removeWhere((r) => r is Map && r['id'] == id);
+      _removing.remove(key);
+    });
+  }
 
   @override
   void initState() {
@@ -64,18 +121,21 @@ class _ClassesScreenState extends State<ClassesScreen> {
   }
 
   Future<void> _openRooms(bool canManage) async {
-    final add =
-        await showRoomsDialog(context, rooms: _rooms, canManage: canManage);
-    if (!add || !mounted) return;
-    final values = await showRoomForm(context);
-    if (values == null) return;
-    try {
-      await ApiService().post('/classes/rooms', values);
-      _toast('Room added.');
-      await _loadClasses();
-    } catch (e) {
-      _toast(friendlyError(e));
-    }
+    await showRoomsPage(context, rooms: _rooms, canManage: canManage,
+        onAdd: (values) async {
+      if (!mounted ||
+          !context.read<AuthProvider>().hasPermission('classes.manage'))
+        return null;
+      try {
+        await ApiService().post('/classes/rooms', values);
+        _toast('Room added.');
+        await _loadClasses();
+        return mounted ? _rooms : null;
+      } catch (e) {
+        _toast(friendlyError(e));
+        return null;
+      }
+    });
   }
 
   void _toast(String msg) {
@@ -83,9 +143,11 @@ class _ClassesScreenState extends State<ClassesScreen> {
     EduFlowToast.show(context, msg);
   }
 
-  Future<void> _saveClass({Map<String, dynamic>? existing}) async {
+  Future<bool> _saveClass({Map<String, dynamic>? existing}) async {
+    if (!context.read<AuthProvider>().hasPermission('classes.manage'))
+      return false;
     final values = await showClassForm(context, initial: existing);
-    if (values == null) return;
+    if (values == null || !mounted) return false;
     try {
       if (existing == null) {
         await ApiService().post('/classes', values);
@@ -94,34 +156,46 @@ class _ClassesScreenState extends State<ClassesScreen> {
       }
       _toast(existing == null ? 'Class added' : 'Class saved');
       await _loadClasses();
+      if (existing != null) _updated('class', existing['id']);
       if (mounted) {
         await HierarchyProvider.maybeOf(context, listen: false)
             ?.refreshAll(force: true);
       }
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
-  Future<void> _deleteClass(Map<String, dynamic> c) async {
+  Future<bool> _deleteClass(Map<String, dynamic> c) async {
+    if (!context.read<AuthProvider>().hasPermission('classes.manage'))
+      return false;
     final ok = await confirmDelete(
       context,
       title: 'Delete class?',
-      message:
-          'Delete ${c['name']} - ${c['section']}? This cannot be undone. '
+      message: 'Delete ${c['name']} - ${c['section']}? This cannot be undone. '
           'It is blocked if students, subjects or other records still use it.',
     );
-    if (!ok) return;
+    if (!ok || !mounted || c['id'] == null) return false;
+    final key = _recordKey('class', c['id']);
+    if (!_pendingDelete.add(key)) return false;
     try {
       await ApiService().delete('/classes/${c['id']}');
       _toast('Class deleted');
-      await _loadClasses();
+      await _deleted('class', c['id']);
+      if (mounted) await _loadClasses();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
+    } finally {
+      _pendingDelete.remove(key);
     }
   }
 
   Future<void> _saveSubject({Map<String, dynamic>? existing}) async {
+    if (!context.read<AuthProvider>().hasPermission('subjects.manage')) return;
     List<dynamic> teachers = const [];
     try {
       final res = await ApiService().get('/teachers');
@@ -151,26 +225,32 @@ class _ClassesScreenState extends State<ClassesScreen> {
       }
       _toast(existing == null ? 'Subject added' : 'Subject saved');
       await _loadClasses();
+      if (existing != null) _updated('subject', existing['id']);
     } catch (e) {
       _toast(friendlyError(e));
     }
   }
 
   Future<void> _deleteSubject(Map<String, dynamic> s) async {
+    if (!context.read<AuthProvider>().hasPermission('subjects.manage')) return;
     final ok = await confirmDelete(
       context,
       title: 'Delete subject?',
-      message:
-          'Delete ${s['name']}? This cannot be undone. '
+      message: 'Delete ${s['name']}? This cannot be undone. '
           'It is blocked if timetable, assignments or exams still use it.',
     );
-    if (!ok) return;
+    if (!ok || !mounted) return;
+    final key = _recordKey('subject', s['id']);
+    if (!_pendingDelete.add(key)) return;
     try {
       await ApiService().delete('/subjects/${s['id']}');
       _toast('Subject deleted');
-      await _loadClasses();
+      await _deleted('subject', s['id']);
+      if (mounted) await _loadClasses();
     } catch (e) {
       _toast(friendlyError(e));
+    } finally {
+      _pendingDelete.remove(key);
     }
   }
 
@@ -205,45 +285,132 @@ class _ClassesScreenState extends State<ClassesScreen> {
               : 'No subjects yet.',
           isDark);
     }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _subjects.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (context, i) {
-        final s = _subjects[i] as Map<String, dynamic>;
-        final parts = <String>[
-          if (s['code'] != null) '${s['code']}',
-          if (s['class_name'] != null) '${s['class_name']}',
-          if (s['teacher_name'] != null) '${s['teacher_name']}',
-          'Credits ${s['credits'] ?? 1}',
-        ];
-        return Card(
-          child: ListTile(
-            title: Text(s['name'] ?? '',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(parts.join('  |  ')),
-            trailing: canManage
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Edit subject',
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () => _saveSubject(existing: s),
-                      ),
-                      IconButton(
-                        tooltip: 'Delete subject',
-                        icon: Icon(Icons.delete_outline,
-                            color: Colors.red.shade700),
-                        onPressed: () => _deleteSubject(s),
-                      ),
-                    ],
-                  )
-                : null,
-          ),
-        );
-      },
-    );
+    final filtered = _subjects
+        .whereType<Map>()
+        .where((s) => [s['name'], s['code'], s['class_name'], s['teacher_name']]
+            .join(' ')
+            .toLowerCase()
+            .contains(_subjectQuery))
+        .toList();
+    final subjectPage = _subjectPage
+        .clamp(
+            0, filtered.isEmpty ? 0 : (filtered.length - 1) ~/ _subjectPageSize)
+        .toInt();
+    if (subjectPage != _subjectPage) {
+      final previous = _subjectPage;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _subjectPage == previous)
+          setState(() => _subjectPage = subjectPage);
+      });
+    }
+    final pageSubjects = filtered
+        .skip(subjectPage * _subjectPageSize)
+        .take(_subjectPageSize)
+        .toList();
+    return Column(children: [
+      Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: RoundedExpandableSearch(
+              controller: _subjectSearch,
+              hintText: 'Search subjects…',
+              initiallyExpanded: true,
+              onChanged: (q) => setState(() {
+                    _subjectQuery = q.trim().toLowerCase();
+                    _subjectPage = 0;
+                  }))),
+      Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text('${filtered.length} subjects',
+                  style: Theme.of(context).textTheme.bodySmall))),
+      Expanded(
+          child: filtered.isEmpty
+              ? const Center(child: Text('No matching subjects.'))
+              : ListView.separated(
+                  padding: EdgeInsets.fromLTRB(16, 12, 16,
+                      AppShell.floatingFabPadding(context, hasFab: canManage)),
+                  key: ValueKey('subjects-page-$subjectPage-$_subjectPageSize'),
+                  itemCount:
+                      pageSubjects.length + (filtered.length > 10 ? 1 : 0),
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, i) {
+                    if (i == pageSubjects.length)
+                      return EduFlowPaginator(
+                        totalItems: filtered.length,
+                        page: subjectPage,
+                        pageSize: _subjectPageSize,
+                        onPageChanged: (page) =>
+                            setState(() => _subjectPage = page),
+                        onPageSizeChanged: (size) => setState(() {
+                          _subjectPageSize = size;
+                          _subjectPage = 0;
+                        }),
+                      );
+                    final s = Map<String, dynamic>.from(pageSubjects[i]);
+                    final name = (s['name'] ?? 'Subject').toString();
+                    final meta = [
+                      if (s['code'] != null && s['code'].toString().isNotEmpty)
+                        s['code'].toString(),
+                      if (s['class_name'] != null) s['class_name'].toString()
+                    ].join(' • ');
+                    return _feedback(
+                        'subject',
+                        s['id'],
+                        EduFlowCard(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          child: Row(children: [
+                            CircleAvatar(
+                                radius: 20,
+                                backgroundColor: Theme.of(context)
+                                    .colorScheme
+                                    .primary
+                                    .withValues(alpha: .10),
+                                child: EduFlowIcon(Icons.menu_book_outlined,
+                                    size: 20,
+                                    color:
+                                        Theme.of(context).colorScheme.primary)),
+                            const SizedBox(width: 10),
+                            Expanded(
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                  Text(name,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14)),
+                                  if (meta.isNotEmpty)
+                                    Text(meta,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurfaceVariant)),
+                                ])),
+                            if (canManage && s['id'] != null) ...[
+                              IconButton(
+                                  tooltip: 'Edit subject',
+                                  icon: const EduFlowIcon(Icons.edit_outlined,
+                                      size: 20),
+                                  onPressed: () => _saveSubject(existing: s)),
+                              IconButton(
+                                  tooltip: 'Delete subject',
+                                  icon: EduFlowIcon(
+                                      Icons.delete_outline_rounded,
+                                      size: 20,
+                                      color:
+                                          Theme.of(context).colorScheme.error),
+                                  onPressed: () => _deleteSubject(s)),
+                            ],
+                          ]),
+                        ));
+                  },
+                ))
+    ]);
   }
 
   @override
@@ -259,13 +426,13 @@ class _ClassesScreenState extends State<ClassesScreen> {
         builder: (context) {
           final tabs = DefaultTabController.of(context);
           return Scaffold(
-            appBar: AppBar(
+            appBar: AppBar(leading: EduFlowBackButton.maybe(context), 
               title: const Text('Classes & Subjects',
                   style: TextStyle(fontWeight: FontWeight.bold)),
               actions: [
                 IconButton(
                   tooltip: 'Rooms',
-                  icon: const Icon(Icons.meeting_room_outlined),
+                  icon: const EduFlowIcon(Icons.meeting_room_outlined),
                   onPressed: () => _openRooms(canManageClasses),
                 ),
               ],
@@ -279,9 +446,9 @@ class _ClassesScreenState extends State<ClassesScreen> {
                 if (onClasses ? !canManageClasses : !canManageSubjects) {
                   return const SizedBox.shrink();
                 }
-                return FloatingActionButton.extended(
+                return EduFlowAdaptiveFab(
                   onPressed: () => onClasses ? _saveClass() : _saveSubject(),
-                  icon: const Icon(Icons.add),
+                  icon: const EduFlowIcon(Icons.add),
                   label: Text(onClasses ? 'Add class' : 'Add subject'),
                 );
               },
@@ -317,6 +484,10 @@ class _ClassesScreenState extends State<ClassesScreen> {
 
     final filteredClasses = _classes.where((raw) {
       if (raw is! Map) return false;
+      if (![raw['name'], raw['section'], raw['shift_name'], raw['stream']]
+          .join(' ')
+          .toLowerCase()
+          .contains(_classQuery)) return false;
       if (_selectedWing == AcademicWing.general) return true;
       final wing = HierarchyAdapter.classifyClassWing(
         Map<String, dynamic>.from(raw),
@@ -324,18 +495,49 @@ class _ClassesScreenState extends State<ClassesScreen> {
       );
       return wing == _selectedWing;
     }).toList();
-
+    final classPage = _classPage
+        .clamp(
+            0,
+            filteredClasses.isEmpty
+                ? 0
+                : (filteredClasses.length - 1) ~/ _classPageSize)
+        .toInt();
+    if (classPage != _classPage) {
+      final previous = _classPage;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _classPage == previous)
+          setState(() => _classPage = classPage);
+      });
+    }
+    final pageClasses = filteredClasses
+        .skip(classPage * _classPageSize)
+        .take(_classPageSize)
+        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-          child: EduFlowFilterTabs<AcademicWing>(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: RoundedExpandableSearch(
+                controller: _classSearch,
+                hintText: 'Search classes…',
+                initiallyExpanded: true,
+                onChanged: (q) => setState(() {
+                      _classQuery = q.trim().toLowerCase();
+                      _classPage = 0;
+                    }))),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: EduFlowFilterMenu<AcademicWing>(
+            prefix: 'Wing',
             items: wingFilters,
             selectedItem: _selectedWing,
             labelBuilder: (w) => w.shortLabel,
             onSelected: (w) {
-              setState(() => _selectedWing = w);
+              setState(() {
+                _selectedWing = w;
+                _classPage = 0;
+              });
               HierarchyProvider.maybeOf(context, listen: false)
                   ?.setActiveWingFilter(w);
             },
@@ -344,13 +546,11 @@ class _ClassesScreenState extends State<ClassesScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
           child: Text(
-            _selectedWing == AcademicWing.general
-                ? 'Primary (1–5 · Sections A–D) · Secondary (6–10 · Sections A–D) · Senior/College (11–12 · Science, Commerce, Arts)'
-                : '${_selectedWing.principalTitle} • ${_selectedWing.gradeBand}',
-            style: TextStyle(
-              fontSize: 11.5,
-              color: TierPalette.textSecondary(isDark),
-            ),
+            '${filteredClasses.length} ${filteredClasses.length == 1 ? 'class' : 'classes'} · ${_selectedWing == AcademicWing.general ? 'All wings' : _selectedWing.label}',
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: TierPalette.textSecondary(isDark)),
           ),
         ),
         Expanded(
@@ -361,193 +561,120 @@ class _ClassesScreenState extends State<ClassesScreen> {
                     style: TextStyle(color: TierPalette.textSecondary(isDark)),
                   ),
                 )
-              : GridView.builder(
-                  padding: const EdgeInsets.all(16),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 360,
-                    crossAxisSpacing: 14,
-                    mainAxisSpacing: 14,
-                    mainAxisExtent: 172,
-                  ),
-                  itemCount: filteredClasses.length,
+              : ListView.separated(
+                  padding: EdgeInsets.fromLTRB(16, 12, 16,
+                      AppShell.floatingFabPadding(context, hasFab: canManage)),
+                  key: ValueKey('classes-page-$classPage-$_classPageSize'),
+                  itemCount: pageClasses.length +
+                      (filteredClasses.length > 10 ? 1 : 0),
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (context, i) {
-                    final c = Map<String, dynamic>.from(
-                        filteredClasses[i] as Map);
-                    final info = HierarchyAdapter.toClassWingInfo(
-                      c,
-                      institutionType: institutionType,
-                    );
+                    if (i == pageClasses.length)
+                      return EduFlowPaginator(
+                        totalItems: filteredClasses.length,
+                        page: classPage,
+                        pageSize: _classPageSize,
+                        onPageChanged: (page) =>
+                            setState(() => _classPage = page),
+                        onPageSizeChanged: (size) => setState(() {
+                          _classPageSize = size;
+                          _classPage = 0;
+                        }),
+                      );
+                    final c = Map<String, dynamic>.from(pageClasses[i] as Map);
+                    final info = HierarchyAdapter.toClassWingInfo(c,
+                        institutionType: institutionType);
                     final cid = HierarchyAdapter.asInt(c['id']);
-                    return Card(
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: cid == null
-                            ? null
-                            : () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => ClassDetailScreen(
-                                      classId: cid,
-                                      title:
-                                          '${c['name'] ?? ''} - ${c['section'] ?? ''}',
-                                    ),
-                                  ),
-                                ).then((_) => _loadClasses()),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
+                    final name = (c['name'] ?? 'Class').toString();
+                    final section = c['section']?.toString();
+                    final capacity = c['capacity']?.toString();
+                    final meta = [
+                      if (section != null && section.isNotEmpty)
+                        'Section $section',
+                      if (capacity != null && capacity.isNotEmpty)
+                        'Capacity $capacity'
+                    ].join(' • ');
+                    Future<void> open() async {
+                      if (cid == null) return;
+                      await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => ClassDetailScreen(
+                                    classId: cid,
+                                    title: section == null || section.isEmpty
+                                        ? name
+                                        : '$name - $section',
+                                    onEdit: canManage
+                                        ? (record) => _saveClass(existing: {
+                                              ...c,
+                                              ...record,
+                                              'id': cid
+                                            })
+                                        : null,
+                                    onDelete: canManage
+                                        ? (record) => _deleteClass(
+                                            {...c, ...record, 'id': cid})
+                                        : null,
+                                  )));
+                      if (mounted) await _loadClasses();
+                    }
+
+                    return _feedback(
+                        'class',
+                        c['id'],
+                        EduFlowCard(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          onTap: cid == null ? null : open,
+                          child: Row(children: [
+                            CircleAvatar(
+                                radius: 20,
+                                backgroundColor: info.wing.softBg(isDark),
+                                child: EduFlowIcon(Icons.school_outlined,
+                                    size: 20, color: info.wing.color)),
+                            const SizedBox(width: 10),
+                            Expanded(
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .primary
-                                              .withValues(alpha: 0.12),
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                        ),
-                                        child: Text(
-                                          'Section ${c['section'] ?? 'A'}',
-                                          style: TextStyle(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primary,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: info.wing.softBg(isDark),
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                        ),
-                                        child: Text(
-                                          info.wing.shortLabel,
-                                          style: TextStyle(
-                                            color: info.wing.color,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 10.5,
-                                          ),
-                                        ),
-                                      ),
-                                      if (info.stream != null)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8, vertical: 3),
-                                          decoration: BoxDecoration(
-                                            color: TierPalette.softTint(
-                                                const Color(0xFF7C3AED),
-                                                isDark),
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                          ),
-                                          child: Text(
-                                            info.stream!,
-                                            style: TextStyle(
-                                              color: isDark
-                                                  ? const Color(0xFFC4B5FD)
-                                                  : const Color(0xFF6D28D9),
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 10.5,
-                                            ),
-                                          ),
-                                        ),
-                                      if (c['shift_name'] != null)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8, vertical: 3),
-                                          decoration: BoxDecoration(
-                                            color: TierPalette.softTint(
-                                                TierPalette.facultyAmber,
-                                                isDark),
-                                            border: Border.all(
-                                              color: TierPalette.facultyAmber
-                                                  .withValues(alpha: 0.35),
-                                            ),
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                          ),
-                                          child: Text(
-                                            '${c['shift_name']}',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.bold,
-                                              color: isDark
-                                                  ? const Color(0xFFFCD34D)
-                                                  : const Color(0xFFB45309),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                canManage
-                                    ? PopupMenuButton<String>(
-                                        tooltip: 'Class actions',
-                                        padding: EdgeInsets.zero,
-                                        onSelected: (v) => v == 'edit'
-                                            ? _saveClass(existing: c)
-                                            : _deleteClass(c),
-                                        itemBuilder: (_) => const [
-                                          PopupMenuItem(
-                                              value: 'edit',
-                                              child: Text('Edit')),
-                                          PopupMenuItem(
-                                              value: 'delete',
-                                              child: Text('Delete')),
-                                        ],
-                                      )
-                                    : Icon(Icons.meeting_room_outlined,
-                                        color:
-                                            TierPalette.textSecondary(isDark),
-                                        size: 20),
-                              ],
-                            ),
-                            Text(
-                              c['name'] ?? '',
-                              style: const TextStyle(
-                                  fontSize: 17, fontWeight: FontWeight.bold),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    'Max Capacity: ${c['capacity'] ?? 40}',
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        color:
-                                            TierPalette.textSecondary(isDark)),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                Icon(Icons.check_circle_outline,
-                                    color: info.wing.color, size: 16),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    );
+                                  Text(name,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14)),
+                                  if (meta.isNotEmpty)
+                                    Text(meta,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                                color:
+                                                    TierPalette.textSecondary(
+                                                        isDark))),
+                                ])),
+                            if (canManage && cid != null) ...[
+                              IconButton(
+                                  tooltip: 'Edit class',
+                                  icon: const EduFlowIcon(Icons.edit_outlined,
+                                      size: 20),
+                                  onPressed: () => _saveClass(existing: c)),
+                              IconButton(
+                                  tooltip: 'Delete class',
+                                  icon: EduFlowIcon(
+                                      Icons.delete_outline_rounded,
+                                      size: 20,
+                                      color:
+                                          Theme.of(context).colorScheme.error),
+                                  onPressed: () => _deleteClass(c)),
+                            ],
+                            if (cid != null)
+                              EduFlowIcon(Icons.chevron_right_rounded,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                  size: 20),
+                          ]),
+                        ));
                   },
                 ),
         ),

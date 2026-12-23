@@ -179,8 +179,11 @@ class AuthProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _isDarkMode = prefs.getBool('eduflow_dark_mode') ?? false;
     final savedAccent = prefs.getInt('eduflow_accent');
-    for (final c in AppConstants.accentChoices) {
-      if (c.toARGB32() == savedAccent) _accent = c;
+    if (savedAccent != null &&
+        savedAccent >= 0 &&
+        savedAccent <= 0xffffffff &&
+        AppConstants.isValidAccent(Color(savedAccent))) {
+      _accent = Color(savedAccent);
     }
     if (AppConstants.detectedCustomDomainFromHost != null) {
       _slug = '';
@@ -212,7 +215,8 @@ class AuthProvider extends ChangeNotifier {
           final campRes = await ApiService().get('/campuses');
           if (campRes is List) {
             _campuses = campRes.map((c) => CampusItem.fromJson(c)).toList();
-            _activeCampusId = _user?.campusId ?? (_campuses.isNotEmpty ? _campuses.first.id : null);
+            _activeCampusId = _user?.campusId ??
+                (_campuses.isNotEmpty ? _campuses.first.id : null);
           }
         }
       } catch (e) {
@@ -279,7 +283,8 @@ class AuthProvider extends ChangeNotifier {
             .toList();
       }
 
-      _activeCampusId = _user?.campusId ?? (_campuses.isNotEmpty ? _campuses.first.id : null);
+      _activeCampusId =
+          _user?.campusId ?? (_campuses.isNotEmpty ? _campuses.first.id : null);
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('eduflow_token', token);
@@ -316,7 +321,9 @@ class AuthProvider extends ChangeNotifier {
       '/auth/check-subdomain',
       queryParams: {'subdomain': subdomain.trim().toLowerCase()},
     );
-    return res is Map<String, dynamic> ? res : Map<String, dynamic>.from(res as Map);
+    return res is Map<String, dynamic>
+        ? res
+        : Map<String, dynamic>.from(res as Map);
   }
 
   Future<bool> registerSchool({
@@ -410,20 +417,39 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleDarkMode() async {
-    _isDarkMode = !_isDarkMode;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('eduflow_dark_mode', _isDarkMode);
-    notifyListeners();
+  // Serialize device preference writes so rapid taps do not persist an old
+  // value after a newer one. Apply to the live UI synchronously, before IO.
+  Future<void> _appearanceWrites = Future<void>.value();
+
+  Future<void> _persistAppearance(
+      Future<bool> Function(SharedPreferences) write) {
+    final next = _appearanceWrites.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      await write(prefs);
+    });
+    // A temporary storage failure should not block the next user choice.
+    _appearanceWrites = next.catchError((Object error) {
+      debugPrint('Could not save local appearance preference.');
+    });
+    return _appearanceWrites;
   }
 
-  /// Saves the chosen accent color on this device only.
-  Future<void> setAccent(Color color) async {
-    if (!AppConstants.accentChoices.any((c) => c.toARGB32() == color.toARGB32())) return;
-    _accent = color;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('eduflow_accent', color.toARGB32());
+  void toggleDarkMode() {
+    _isDarkMode = !_isDarkMode;
+    final selected = _isDarkMode;
     notifyListeners();
+    _persistAppearance((prefs) => prefs.setBool('eduflow_dark_mode', selected));
+  }
+
+  /// Saves any valid opaque custom or preset accent on this device only.
+  Future<void> setAccent(Color color) {
+    if (!AppConstants.isValidAccent(color)) return Future<void>.value();
+    final selected = color.toARGB32();
+    if (selected == _accent.toARGB32()) return _appearanceWrites;
+    _accent = color;
+    notifyListeners();
+    return _persistAppearance(
+        (prefs) => prefs.setInt('eduflow_accent', selected));
   }
 
   bool hasPermission(String perm) {

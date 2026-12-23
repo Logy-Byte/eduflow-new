@@ -36,7 +36,7 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('Search students...'), findsOneWidget);
+      expect(find.textContaining('Search students'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
@@ -58,23 +58,26 @@ void main() {
     });
   });
 
-  testWidgets('students stays open and offers retry when data is unavailable', (tester) async {
+  testWidgets('students stays open and offers retry when data is unavailable',
+      (tester) async {
     await _pumpOffline(tester, const StudentsScreen());
 
-    expect(find.text('Search students...'), findsOneWidget);
+    expect(find.textContaining('Search students'), findsOneWidget);
     expect(find.text('Student records unavailable.'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
   });
 
-  testWidgets('attendance stays open and offers retry when data is unavailable', (tester) async {
+  testWidgets('attendance stays open and offers retry when data is unavailable',
+      (tester) async {
     await _pumpOffline(tester, const AttendanceScreen());
 
-    expect(find.text('Class-Wise Attendance'), findsOneWidget);
+    expect(find.text('Class-wise attendance'), findsOneWidget);
     expect(find.text('No classes available.'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
   });
 
-  testWidgets('homework stays open and offers retry when data is unavailable', (tester) async {
+  testWidgets('homework stays open and offers retry when data is unavailable',
+      (tester) async {
     await _pumpOffline(tester, const AssignmentsScreen());
 
     expect(find.text('No assignments in this category.'), findsOneWidget);

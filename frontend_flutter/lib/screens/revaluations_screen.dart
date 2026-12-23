@@ -1,3 +1,4 @@
+import '../widgets/eduflow_module_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -52,7 +53,8 @@ class _RevaluationsScreenState extends State<RevaluationsScreen> {
 
   String _label(String tab) => tab.toLowerCase();
 
-  Future<void> _decide(Map<String, dynamic> row, {required bool approve}) async {
+  Future<void> _decide(Map<String, dynamic> row,
+      {required bool approve}) async {
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => _DecisionDialog(row: row, approve: approve),
@@ -79,21 +81,13 @@ class _RevaluationsScreenState extends State<RevaluationsScreen> {
     final auth = context.watch<AuthProvider>();
     final canDecide = auth.hasPermission('exams.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Revaluations',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Revaluations',
+      subtitle: 'Review and resolve exam mark requests',
+      icon: Icons.fact_check_outlined,
+      onReload: _load,
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -114,7 +108,7 @@ class _RevaluationsScreenState extends State<RevaluationsScreen> {
                   : _rows.isEmpty
                       ? Center(
                           child: Padding(
-                            padding: const EdgeInsets.all(24),
+                            padding: const EdgeInsets.all(12),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -156,22 +150,22 @@ class _RevaluationsScreenState extends State<RevaluationsScreen> {
                             final oldMarks = row['old_marks'];
                             final newMarks = row['new_marks'];
                             final max = row['max_marks'];
-                            return Card(
+                            return EduFlowModuleCard(
                               child: Padding(
                                 padding: const EdgeInsets.all(16),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        Expanded(
-                                          child: Text(
-                                            row['student_name']?.toString() ??
-                                                'Student',
-                                            style: const TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.bold),
-                                          ),
+                                        Text(
+                                          row['student_name']?.toString() ??
+                                              'Student',
+                                          style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold),
                                         ),
                                         Text(
                                           '${row['subject_name'] ?? 'Paper'}'
@@ -199,7 +193,8 @@ class _RevaluationsScreenState extends State<RevaluationsScreen> {
                                                 : Colors.black54)),
                                     if (row['review_note'] != null) ...[
                                       const SizedBox(height: 4),
-                                      Text('Decision note: ${row['review_note']}',
+                                      Text(
+                                          'Decision note: ${row['review_note']}',
                                           style: TextStyle(
                                               fontSize: 12,
                                               color: isDark
@@ -208,7 +203,9 @@ class _RevaluationsScreenState extends State<RevaluationsScreen> {
                                     ],
                                     if (_status == 'pending' && canDecide) ...[
                                       const SizedBox(height: 12),
-                                      Row(
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
                                         children: [
                                           FilledButton.icon(
                                             onPressed: () =>
@@ -219,7 +216,6 @@ class _RevaluationsScreenState extends State<RevaluationsScreen> {
                                             label:
                                                 const Text('Correct the mark'),
                                           ),
-                                          const SizedBox(width: 10),
                                           OutlinedButton.icon(
                                             onPressed: () =>
                                                 _decide(row, approve: false),
@@ -257,8 +253,8 @@ class _DecisionDialog extends StatefulWidget {
 
 class _DecisionDialogState extends State<_DecisionDialog> {
   final _key = GlobalKey<FormState>();
-  late final TextEditingController _marks = TextEditingController(
-      text: widget.row['old_marks']?.toString() ?? '');
+  late final TextEditingController _marks =
+      TextEditingController(text: widget.row['old_marks']?.toString() ?? '');
   final _note = TextEditingController();
 
   @override
@@ -272,6 +268,7 @@ class _DecisionDialogState extends State<_DecisionDialog> {
   Widget build(BuildContext context) {
     final max = widget.row['max_marks'];
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.approve ? 'Correct the mark' : 'Reject the request'),
       content: Form(
         key: _key,
@@ -290,7 +287,8 @@ class _DecisionDialogState extends State<_DecisionDialog> {
                 validator: (v) {
                   final n = num.tryParse((v ?? '').trim());
                   if (n == null || n < 0) return 'Enter the corrected marks';
-                  if (max is num && n > max) return 'More than the maximum of $max';
+                  if (max is num && n > max)
+                    return 'More than the maximum of $max';
                   return null;
                 },
               ),
@@ -300,9 +298,8 @@ class _DecisionDialogState extends State<_DecisionDialog> {
               controller: _note,
               maxLines: 3,
               decoration: InputDecoration(
-                labelText: widget.approve
-                    ? 'Note (optional)'
-                    : 'Why it is rejected',
+                labelText:
+                    widget.approve ? 'Note (optional)' : 'Why it is rejected',
                 hintText: widget.approve
                     ? 'e.g. Rechecked by the subject teacher'
                     : 'e.g. The paper was already rechecked',

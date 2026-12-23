@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -36,5 +37,49 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     expect(result, isNull);
+  });
+
+  testWidgets(
+      'editing class with search drops old subject and preserves API identifiers',
+      (tester) async {
+    Map<String, dynamic>? result;
+    await _open(tester, (c) async {
+      result = await showAssignmentForm(c, classes: [
+        {'id': 101, 'name': 'Grade One', 'section': 'A'},
+        {'id': 202, 'name': 'Grade Two', 'section': 'B'},
+      ], subjects: [
+        {'id': 11, 'class_id': 101, 'name': 'Maths'},
+        {'id': 22, 'class_id': 202, 'name': 'Science'},
+      ], initial: {
+        'title': 'Worksheet',
+        'description': 'Finish the exercise',
+        'max_marks': 50,
+        'class_id': 101,
+        'subject_id': 11,
+        'due_date': '2030-06-01',
+      });
+    });
+    expect(find.text('Maths'), findsOneWidget);
+    final search = find.byKey(const ValueKey('eduflow-select-search'));
+    await tester.tap(find.widgetWithText(EduFlowSearchSelect<int>, 'Class'));
+    await tester.pumpAndSettle();
+    await tester.enterText(search, 'grade two');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Grade Two - B'));
+    await tester.pumpAndSettle();
+    expect(find.text('Maths'), findsNothing);
+    await tester.tap(find.widgetWithText(EduFlowSearchSelect<int>, 'Subject'));
+    await tester.pumpAndSettle();
+    expect(find.text('Maths'), findsNothing);
+    await tester.enterText(search, 'science');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Science'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(result?['class_id'], 202);
+    expect(result?['subject_id'], 22);
+    expect(result?['title'], 'Worksheet');
+    expect(tester.takeException(), isNull);
   });
 }

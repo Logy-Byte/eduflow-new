@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -133,7 +134,8 @@ void main() {
     });
   });
 
-  testWidgets('subject: a chosen teacher is sent as teacher_id', (tester) async {
+  testWidgets('subject: a chosen teacher is sent as teacher_id',
+      (tester) async {
     Map<String, dynamic>? result;
     await _host(
         tester,
@@ -141,8 +143,10 @@ void main() {
               {'user_id': 7, 'full_name': 'Teacher A'},
               {'user_id': 9, 'full_name': 'Teacher B'},
             ]));
-    await tester.enterText(find.widgetWithText(TextFormField, 'Subject name'), 'S1');
-    await tester.tap(find.text('Teacher (optional)'));
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Subject name'), 'S1');
+    await tester.tap(
+        find.widgetWithText(EduFlowSearchSelect<int?>, 'Teacher (optional)'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Teacher B').last);
     await tester.pumpAndSettle();
@@ -151,27 +155,37 @@ void main() {
     expect(result?['teacher_id'], 9);
   });
 
-  testWidgets('subject edit: the current teacher is kept when the teacher list is empty', (tester) async {
+  testWidgets(
+      'subject edit: the current teacher is kept when the teacher list is empty',
+      (tester) async {
     Map<String, dynamic>? result;
     await _host(
         tester,
-        (c) async => result = await showSubjectForm(c,
-            initial: {'name': 'S2', 'credits': 2, 'teacher_id': 5, 'teacher_name': 'Teacher C'}));
+        (c) async => result = await showSubjectForm(c, initial: {
+              'name': 'S2',
+              'credits': 2,
+              'teacher_id': 5,
+              'teacher_name': 'Teacher C'
+            }));
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
     expect(result?['teacher_id'], 5);
   });
 
-  testWidgets('subject add: a grade with all sections returns every section id', (tester) async {
+  testWidgets('subject add: a grade with all sections returns every section id',
+      (tester) async {
     Map<String, dynamic>? result;
     final classes = [
       {'id': 1, 'name': 'Grade A', 'section': 'A'},
       {'id': 2, 'name': 'Grade A', 'section': 'B'},
       {'id': 3, 'name': 'Grade B', 'section': 'A'},
     ];
-    await _host(tester, (c) async => result = await showSubjectForm(c, classes: classes));
-    await tester.enterText(find.widgetWithText(TextFormField, 'Subject name'), 'S3');
-    await tester.tap(find.text('Grade / class (optional)'));
+    await _host(tester,
+        (c) async => result = await showSubjectForm(c, classes: classes));
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Subject name'), 'S3');
+    await tester.tap(find.widgetWithText(
+        EduFlowSearchSelect<String?>, 'Grade / class (optional)'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Grade A').last);
     await tester.pumpAndSettle();
