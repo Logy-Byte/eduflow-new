@@ -90,9 +90,9 @@ async def test_stock_goes_out_and_comes_back():
 async def test_low_stock_and_another_school_cannot_see_it():
     async with _client() as ac:
         h = await _school(ac)
-        made = await ac.post("/api/inventory/items", json={
+        made = (await ac.post("/api/inventory/items", json={
             "name": "Chalk box", "category": "General", "quantity": 2, "reorder_level": 3},
-            headers=h).json()
+            headers=h)).json()
         assert made["low_stock"] is True
 
         low = (await ac.get("/api/inventory/items?low_stock_only=true", headers=h)).json()

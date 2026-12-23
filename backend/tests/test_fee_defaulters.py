@@ -83,7 +83,8 @@ async def test_overdue_list_reminders_and_escalation():
         assert "over 30 days overdue" in esc["rows"][0]["reason"]
 
         audit = (await ac.get("/api/reports/audit-trail?action=reminders_sent", headers=h)).json()
-        assert audit and audit[0]["details"]["count"] == 1
+        # Newest first: an earlier run in this test sent nothing, so look for the run that did.
+        assert audit and any(row["details"]["count"] == 1 for row in audit)
 
         # Paying it off takes it off both lists.
         assert (await ac.post("/api/fees/payments", json={

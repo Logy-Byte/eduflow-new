@@ -70,13 +70,14 @@ async def fee_statement(
         )
     ).scalars().all()
 
-    # Payments recorded before this column existed are matched through their invoice.
+    # Payments against this year's invoices belong in this statement even when the money
+    # was taken in another calendar year, and payments recorded before the student column
+    # existed are matched the same way.
     if invoices:
         extra = (
             await db.execute(
                 select(FeePayment).where(
                     FeePayment.organization_id == user.organization_id,
-                    FeePayment.student_id.is_(None),
                     FeePayment.invoice_id.in_([i.id for i in invoices]),
                 )
             )

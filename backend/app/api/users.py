@@ -34,12 +34,18 @@ ROLES_SWITCH_OFF = (
 
 
 async def _roles_enabled(db: AsyncSession, org_id: int) -> bool:
+    """A school that has never saved settings keeps the default, which is on.
+
+    Only an explicit "off" turns custom roles off; a missing row is not a decision.
+    """
     row = (
         await db.execute(
             select(InstitutionSettings).where(InstitutionSettings.organization_id == org_id)
         )
     ).scalar_one_or_none()
-    return bool(row and row.custom_roles_enabled)
+    if row is None:
+        return True
+    return bool(row.custom_roles_enabled)
 
 
 async def _require_roles_switch(db: AsyncSession, org_id: int) -> None:
