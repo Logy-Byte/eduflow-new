@@ -42,6 +42,7 @@ import 'screens/saved_reports_screen.dart';
 import 'screens/programmes_screen.dart';
 import 'screens/bells_screen.dart';
 import 'screens/api_keys_screen.dart';
+import 'screens/campus_gate_screen.dart';
 import 'screens/mfa_screen.dart';
 import 'screens/push_screen.dart';
 
@@ -290,6 +291,8 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const MfaScreen();
       case 35:
         return const PushScreen();
+      case 36:
+        return const CampusGateScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }
