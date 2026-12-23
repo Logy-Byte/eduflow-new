@@ -276,6 +276,12 @@ class AppShell extends StatefulWidget {
       permission: 'settings.manage',
       section: 'Platform',
     ),
+    NavDestinationItem(
+      title: 'Two-factor sign-in',
+      icon: Icons.verified_user_rounded,
+      permission: 'settings.view',
+      section: 'Preferences',
+    ),
   ];
 
   @override

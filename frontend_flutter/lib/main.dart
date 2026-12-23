@@ -42,6 +42,7 @@ import 'screens/saved_reports_screen.dart';
 import 'screens/programmes_screen.dart';
 import 'screens/bells_screen.dart';
 import 'screens/api_keys_screen.dart';
+import 'screens/mfa_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -284,6 +285,8 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const BellsScreen();
       case 33:
         return const ApiKeysScreen();
+      case 34:
+        return const MfaScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }

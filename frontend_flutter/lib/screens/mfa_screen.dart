@@ -1,0 +1,461 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/api_service.dart';
+import '../core/friendly_error.dart';
+import '../widgets/eduflow_toast.dart';
+
+/// Two-factor sign-in for your own login: turn it on with an authenticator app,
+/// keep recovery codes, or turn it off with a live code.
+class MfaScreen extends StatefulWidget {
+  const MfaScreen({super.key});
+
+  @override
+  State<MfaScreen> createState() => _MfaScreenState();
+}
+
+class _MfaScreenState extends State<MfaScreen> {
+  bool _isLoading = true;
+  bool _enabled = false;
+  String? _enabledAt;
+  int _codesLeft = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _isLoading = true);
+    try {
+      final res = await ApiService().get('/mfa/status');
+      if (!mounted) return;
+      final map = res is Map<String, dynamic> ? res : <String, dynamic>{};
+      setState(() {
+        _enabled = map['enabled'] == true;
+        _enabledAt = map['enabled_at']?.toString();
+        _codesLeft = (map['recovery_codes_left'] as num?)?.toInt() ?? 0;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      _toast(friendlyError(e));
+    }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    EduFlowToast.show(context, message);
+  }
+
+  Future<void> _startSetup() async {
+    try {
+      final res = await ApiService().post('/mfa/setup', {});
+      if (!mounted) return;
+      final map = res is Map<String, dynamic> ? res : <String, dynamic>{};
+      final secret = map['secret']?.toString();
+      final url = map['otpauth_url']?.toString();
+      if (secret == null) {
+        _toast('The server did not return a secret.');
+        return;
+      }
+      final code = await showDialog<String>(
+        context: context,
+        builder: (ctx) => _SetupDialog(secret: secret, otpauthUrl: url),
+      );
+      if (code == null) return;
+      final done = await ApiService().post('/mfa/enable', {'code': code});
+      if (!mounted) return;
+      final codes = done is Map<String, dynamic> ? done['recovery_codes'] : null;
+      if (codes is List && codes.isNotEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => _RecoveryCodesDialog(
+              codes: codes.map((c) => c.toString()).toList()),
+        );
+      }
+      _toast('Two-factor sign-in is on');
+      await _load();
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
+  Future<void> _disable() async {
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => const _CodeDialog(
+        title: 'Turn off two-factor sign-in',
+        body:
+            'Enter a code from your authenticator app, or one of your recovery codes.',
+        action: 'Turn off',
+      ),
+    );
+    if (code == null) return;
+    try {
+      await ApiService().post('/mfa/disable', {'code': code});
+      _toast('Two-factor sign-in is off');
+      await _load();
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
+  Future<void> _regenerate() async {
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => const _CodeDialog(
+        title: 'New recovery codes',
+        body:
+            'Enter a live code from your authenticator app. The old recovery codes stop working.',
+        action: 'Create codes',
+      ),
+    );
+    if (code == null) return;
+    try {
+      final res = await ApiService().post('/mfa/recovery-codes', {'code': code});
+      if (!mounted) return;
+      final codes =
+          res is Map<String, dynamic> ? res['recovery_codes'] : null;
+      if (codes is List && codes.isNotEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => _RecoveryCodesDialog(
+              codes: codes.map((c) => c.toString()).toList()),
+        );
+      }
+      await _load();
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Two-factor sign-in',
+            style: TextStyle(fontWeight: FontWeight.bold)),
+        actions: [
+          IconButton(
+            tooltip: 'Reload',
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(24),
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                                _enabled
+                                    ? Icons.verified_user_rounded
+                                    : Icons.shield_outlined,
+                                color: _enabled
+                                    ? Colors.green.shade700
+                                    : (isDark
+                                        ? Colors.white54
+                                        : Colors.black45)),
+                            const SizedBox(width: 10),
+                            Text(
+                                _enabled
+                                    ? 'Two-factor sign-in is on'
+                                    : 'Two-factor sign-in is off',
+                                style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _enabled
+                              ? 'Your sign-in asks for a code from your authenticator app'
+                                '${_enabledAt == null ? '' : ' since ${_enabledAt!.split('T').first}'}. '
+                                'You have $_codesLeft recovery code(s) left.'
+                              : 'Your login is protected by your password only. A code from an authenticator app makes it much harder for someone else to sign in as you.',
+                          style: TextStyle(
+                              fontSize: 13,
+                              color: isDark
+                                  ? Colors.white70
+                                  : Colors.black87),
+                        ),
+                        const SizedBox(height: 16),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            if (!_enabled)
+                              FilledButton.icon(
+                                onPressed: _startSetup,
+                                icon: const Icon(Icons.qr_code_2_rounded),
+                                label: const Text('Set it up'),
+                              )
+                            else ...[
+                              OutlinedButton.icon(
+                                onPressed: _regenerate,
+                                icon: const Icon(Icons.password_rounded),
+                                label: const Text('New recovery codes'),
+                              ),
+                              TextButton.icon(
+                                onPressed: _disable,
+                                icon: const Icon(Icons.lock_open_rounded),
+                                label: const Text('Turn it off'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'How it works: you add this account to an authenticator app (Google Authenticator, Authy, 1Password), and the app shows a six-digit code that changes every 30 seconds. Keep the recovery codes somewhere safe: they are the way back in if you lose the phone.',
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.white54 : Colors.black45),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _SetupDialog extends StatefulWidget {
+  final String secret;
+  final String? otpauthUrl;
+
+  const _SetupDialog({required this.secret, this.otpauthUrl});
+
+  @override
+  State<_SetupDialog> createState() => _SetupDialogState();
+}
+
+class _SetupDialogState extends State<_SetupDialog> {
+  final _key = GlobalKey<FormState>();
+  final _code = TextEditingController();
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Set up two-factor sign-in'),
+      content: SizedBox(
+        width: 440,
+        child: Form(
+          key: _key,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'In your authenticator app choose "Add account", then "Enter a setup key", and paste this:',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SelectableText(widget.secret,
+                            style: const TextStyle(
+                                fontFamily: 'monospace', fontSize: 13)),
+                      ),
+                      IconButton(
+                        tooltip: 'Copy the key',
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        onPressed: () {
+                          Clipboard.setData(
+                              ClipboardData(text: widget.secret));
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.otpauthUrl != null) ...[
+                  const SizedBox(height: 10),
+                  SelectableText(
+                    'Or paste this link into the app: ${widget.otpauthUrl}',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _code,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Code from the app',
+                      hintText: '123456'),
+                  validator: (v) {
+                    final text = (v ?? '').trim();
+                    if (text.length < 6) return 'Enter the six-digit code';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Nothing changes until this code is confirmed, so a mistake here cannot lock you out.',
+                  style: TextStyle(fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_key.currentState!.validate()) return;
+            Navigator.pop(context, _code.text.trim());
+          },
+          child: const Text('Turn it on'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CodeDialog extends StatefulWidget {
+  final String title;
+  final String body;
+  final String action;
+
+  const _CodeDialog({
+    required this.title,
+    required this.body,
+    required this.action,
+  });
+
+  @override
+  State<_CodeDialog> createState() => _CodeDialogState();
+}
+
+class _CodeDialogState extends State<_CodeDialog> {
+  final _key = GlobalKey<FormState>();
+  final _code = TextEditingController();
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 400,
+        child: Form(
+          key: _key,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.body, style: const TextStyle(fontSize: 13)),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _code,
+                decoration: const InputDecoration(labelText: 'Code'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Enter a code' : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_key.currentState!.validate()) return;
+            Navigator.pop(context, _code.text.trim());
+          },
+          child: Text(widget.action),
+        ),
+      ],
+    );
+  }
+}
+
+class _RecoveryCodesDialog extends StatelessWidget {
+  final List<String> codes;
+  const _RecoveryCodesDialog({required this.codes});
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Save your recovery codes'),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Each code works once, if you lose your phone. They are shown only now.',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: SelectableText(codes.join('\n'),
+                  style: const TextStyle(
+                      fontFamily: 'monospace', fontSize: 13, height: 1.5)),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: codes.join('\n')));
+            Navigator.pop(context);
+          },
+          child: const Text('Copy and close'),
+        ),
+      ],
+    );
+  }
+}
