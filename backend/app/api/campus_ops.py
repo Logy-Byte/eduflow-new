@@ -18,6 +18,7 @@ from app.core.db import get_db
 from app.models import (
     DisciplineIncident,
     PTMSlot,
+    SchoolClass,
     StudentProfile,
     Survey,
     SurveyResponse,
@@ -86,6 +87,31 @@ async def _student(db: AsyncSession, org_id: int, student_id: int) -> StudentPro
     return row
 
 
+async def _people_names(db: AsyncSession, org_id: int, student_ids: set) -> dict:
+    """Student id to display name and class, in one query, so a list never shows bare ids."""
+    ids = {sid for sid in student_ids if sid}
+    if not ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(StudentProfile.id, User.full_name, SchoolClass.name, SchoolClass.section)
+            .join(User, User.id == StudentProfile.user_id)
+            .outerjoin(SchoolClass, SchoolClass.id == StudentProfile.class_id)
+            .where(
+                StudentProfile.organization_id == org_id,
+                StudentProfile.id.in_(ids),
+            )
+        )
+    ).all()
+    return {
+        sid: {
+            "full_name": full_name,
+            "class_name": f"{class_name} - {section}" if class_name else None,
+        }
+        for sid, full_name, class_name, section in rows
+    }
+
+
 @router.post("/incidents")
 async def create_incident(
     data: IncidentCreate,
@@ -141,10 +167,13 @@ async def list_incidents(
     rows = (
         await db.execute(query.order_by(DisciplineIncident.incident_date.desc()))
     ).scalars().all()
+    names = await _people_names(db, user.organization_id, {r.student_id for r in rows})
     return [
         {
             "id": r.id,
             "student_id": r.student_id,
+            "student_name": names.get(r.student_id, {}).get("full_name"),
+            "class_name": names.get(r.student_id, {}).get("class_name"),
             "incident_date": r.incident_date,
             "category": r.category,
             "severity": r.severity,
@@ -362,11 +391,26 @@ async def list_ptm_slots(
     rows = (
         await db.execute(query.order_by(PTMSlot.meeting_date, PTMSlot.start_time))
     ).scalars().all()
+    names = await _people_names(db, user.organization_id, {r.student_id for r in rows})
+    teachers = {
+        uid: name
+        for uid, name in (
+            await db.execute(
+                select(User.id, User.full_name).where(
+                    User.organization_id == user.organization_id,
+                    User.id.in_({r.teacher_user_id for r in rows} or {-1}),
+                )
+            )
+        ).all()
+    } if rows else {}
     return [
         {
             "id": r.id,
             "teacher_user_id": r.teacher_user_id,
+            "teacher_name": teachers.get(r.teacher_user_id),
             "student_id": r.student_id,
+            "student_name": names.get(r.student_id, {}).get("full_name"),
+            "class_name": names.get(r.student_id, {}).get("class_name"),
             "meeting_date": r.meeting_date,
             "start_time": r.start_time,
             "end_time": r.end_time,

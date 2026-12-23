@@ -62,6 +62,8 @@ async def test_an_incident_is_recorded_and_closed_with_an_action():
         assert closed.json()["status"] == "closed" and "warning" in closed.json()["action_taken"]
         listed = (await ac.get("/api/campus/incidents", headers=h)).json()
         assert [i["id"] for i in listed] == [iid]
+        # The list names the student, so a screen never shows a bare id.
+        assert listed[0]["student_name"] and listed[0]["class_name"]
         assert (await ac.put("/api/campus/incidents/999999", json={"status": "closed"}, headers=h)).status_code == 404
 
 
@@ -109,6 +111,9 @@ async def test_a_teacher_cannot_be_double_booked_for_a_meeting():
         confirmed = await ac.put(f"/api/campus/ptm/slots/{first.json()['id']}", json={
             "status": "confirmed"}, headers=h)
         assert confirmed.status_code == 200
+
+        slots = (await ac.get("/api/campus/ptm/slots", headers=h)).json()
+        assert slots and slots[0]["student_name"] and slots[0]["teacher_name"]
 
 
 @pytest.mark.asyncio
