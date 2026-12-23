@@ -1,5 +1,5 @@
 """Scheduling and repeating a campaign: queue it for a date, repeat it monthly."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -104,7 +104,7 @@ async def due_campaigns(
     """What is due to go out now: anything scheduled at or before now and still active."""
     if not has_any_permission(user, "communications.manage", "reports.view"):
         raise HTTPException(status_code=403, detail="You cannot see campaigns")
-    now = datetime.now()
+    now = datetime.now(timezone.utc)
     rows = (
         await db.execute(
             select(CommunicationCampaign).where(
@@ -130,7 +130,7 @@ async def dispatch_due(
     """
     if not has_any_permission(user, "communications.manage", "settings.manage"):
         raise HTTPException(status_code=403, detail="You cannot dispatch campaigns")
-    now = datetime.now()
+    now = datetime.now(timezone.utc)
     rows = (
         await db.execute(
             select(CommunicationCampaign).where(

@@ -81,8 +81,12 @@ async def test_a_configured_directory_takes_photos_with_limits(tmp_path, monkeyp
         # It reads back, and it is on disk under the school's folder.
         back = await ac.get(body["photo"], headers=h)
         assert back.status_code == 200 and back.content == PNG
-        stored = list(tmp_path.rglob("face.png"))
-        assert stored, "the file should be on disk"
+        # The key is <org>/<purpose>/<year>/<month>/<token>-<name>, so the original
+        # name is a suffix of the stored file, not the whole file name.
+        stored = [p for p in tmp_path.rglob("*") if p.is_file()]
+        assert len(stored) == 1, f"expected one stored file, found {stored}"
+        assert stored[0].name.endswith("-face.png"), stored[0].name
+        assert stored[0].read_bytes() == PNG
 
         # A type the purpose does not accept is refused.
         bad_type = await ac.post("/api/uploads", headers=h,

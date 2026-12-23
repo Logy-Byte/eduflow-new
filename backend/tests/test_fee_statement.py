@@ -64,9 +64,12 @@ async def test_the_statement_adds_up_and_ignores_voided_payments():
         assert body["totals"]["outstanding"] == 600
         assert body["totals"]["voided_payments"] == 100
         assert [i["invoice_number"] for i in body["invoices"]] == [inv["invoice_number"]]
-        receipts = {p["receipt_number"]: p for p in body["payments"]}
-        assert receipts[paid["receipt_number"]]["voided"] is False
-        assert receipts[void["receipt_number"]]["voided"] is True
+        # Keyed by payment id: the receipt number is what a parent is given, but the id is
+        # what both responses always carry, so the flag can be read without guessing.
+        receipts = {p["id"]: p for p in body["payments"]}
+        assert receipts[paid["id"]]["voided"] is False
+        assert receipts[void["id"]]["voided"] is True
+        assert receipts[paid["id"]]["receipt_number"]
 
         # A year with nothing on it is an empty statement, not an error.
         empty = (await ac.get(f"/api/fees/students/{sid}/statement?year=2020", headers=h)).json()

@@ -24,6 +24,21 @@ async def tables():
         await conn.run_sync(Base.metadata.drop_all)
 
 
+async def _make_due(campaign_id):
+    """Move a campaign's send_at into the past. The API refuses this by design, so a test
+    that needs something already due writes the clock directly."""
+    from app.core.db import AsyncSessionLocal
+    from app.models import CommunicationCampaign
+    from sqlalchemy import select
+
+    async with AsyncSessionLocal() as db:
+        row = (await db.execute(
+            select(CommunicationCampaign).where(CommunicationCampaign.id == campaign_id)
+        )).scalar_one()
+        row.send_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        await db.commit()
+
+
 def _client():
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8020")
 
@@ -66,10 +81,9 @@ async def test_a_campaign_is_queued_and_a_repeat_moves_to_the_next_date():
         assert (await ac.get("/api/communications/campaigns/due", headers=h)).json() == []
         assert (await ac.post("/api/communications/campaigns/dispatch-due", headers=h)).json()["dispatched"] == 0
 
-        # Bring the date forward so it is due, then dispatch.
-        due_now = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
-        await ac.put(f"/api/communications/campaigns/{cid}/schedule",
-                     json={"send_at": due_now, "repeat": "monthly"}, headers=h)
+        # Bring the date forward so it is due, then dispatch. The API refuses a past
+        # send_at by design, so the clock is moved in the database instead.
+        await _make_due(cid)
         due = (await ac.get("/api/communications/campaigns/due", headers=h)).json()
         assert [d["id"] for d in due] == [cid]
 
@@ -94,9 +108,10 @@ async def test_a_campaign_is_queued_and_a_repeat_moves_to_the_next_date():
 async def test_a_one_off_completes_and_clearing_the_schedule_unschedules_it():
     async with _client() as ac:
         h, cid = await _setup(ac)
-        due_now = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        soon = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
         await ac.put(f"/api/communications/campaigns/{cid}/schedule",
-                     json={"send_at": due_now, "repeat": "none"}, headers=h)
+                     json={"send_at": soon, "repeat": "none"}, headers=h)
+        await _make_due(cid)
         assert (await ac.post("/api/communications/campaigns/dispatch-due", headers=h)).json()["dispatched"] == 1
 
         listed = (await ac.get("/api/communications/campaigns", headers=h)).json()

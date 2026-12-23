@@ -205,7 +205,7 @@ class CommsService:
                 recipient_name=recipient_name,
                 recipient_target=to_email,
                 subject_or_template=chosen_template,
-                message_preview=json.dumps(ctx, default=str)[:400],
+                message_preview=json.dumps(ctx, default=str)[:2000],
                 status="failed",
                 error_detail=detail,
                 sent_by=sent_by,
@@ -227,7 +227,7 @@ class CommsService:
             idempotency_key=idempotency_key,
         )
         status_str = "sent" if ok else ("skipped" if not self._api_key() else "failed")
-        preview = json.dumps(ctx, default=str)[:400]
+        preview = json.dumps(ctx, default=str)[:2000]
         await self._log(
             db,
             org_id=org_id,

@@ -112,8 +112,11 @@ async def test_a_signed_payment_activates_the_plan_and_a_wrong_signature_does_no
             "razorpay_signature": "0" * 64, "plan_slug": plan["slug"]}, headers=h)
         assert wrong.status_code == 422, wrong.text
 
-        # A refused signature changes nothing.
-        assert (await ac.get("/api/billing/current", headers=h)).json()["plan"] is None
+        # A refused signature changes nothing: whatever plan the school was on, it is
+        # still on, and no payment made it active.
+        before = (await ac.get("/api/billing/current", headers=h)).json()
+        assert (before["plan"] or {}).get("slug") == "starter"
+        assert before["subscription_status"] != "active"
 
         ok = await ac.post("/api/billing/confirm", json={
             "razorpay_order_id": order_id, "razorpay_payment_id": payment_id,
