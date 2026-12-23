@@ -1,6 +1,7 @@
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
@@ -21,6 +22,7 @@ import '../widgets/setup_forms.dart';
 import '../widgets/eduflow_spring_switch.dart';
 import '../widgets/eduflow_search_select.dart';
 import 'missing_documents_screen.dart';
+import 'public_application_screen.dart';
 import 'notification_policy_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -646,6 +648,61 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (e) {
       _toast(friendlyError(e));
     }
+  }
+
+  /// The link a school puts on its website or sends to a parent. It opens the
+  /// public admission form, which works with no account.
+  Widget _publicApplicationCard(bool isDark) {
+    final slug = context.watch<AuthProvider>().slug;
+    final base = AppConstants.isTenantScopedDomain
+        ? 'https://${Uri.base.host}'
+        : 'https://${Uri.base.host}/apply/$slug';
+    final link = AppConstants.isTenantScopedDomain
+        ? '$base?apply=$slug'
+        : base;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Public admission form',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 6),
+            SelectableText(link, style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: link));
+                    EduFlowToast.show(context, 'Link copied');
+                  },
+                  icon: const EduFlowIcon(Icons.copy_rounded, size: 18),
+                  label: const Text('Copy link'),
+                ),
+                TextButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => PublicApplicationScreen(slug: slug)),
+                  ),
+                  icon: const EduFlowIcon(Icons.open_in_new_rounded, size: 18),
+                  label: const Text('Preview'),
+                ),
+              ],
+            ),
+            Text(
+              'A parent fills this in with no account. The application lands in admissions with a number to quote, and the family is contacted on the phone number they give.',
+              style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _documentChecklistCard(bool isDark) {
@@ -1297,7 +1354,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _notificationMatrixCard(isDark),
         ];
       case 'Admission documents':
-        return [_documentChecklistCard(isDark)];
+        return [_publicApplicationCard(isDark), _documentChecklistCard(isDark)];
       case 'Online payments':
         return [
           if (auth.hasPermission('settings.manage'))

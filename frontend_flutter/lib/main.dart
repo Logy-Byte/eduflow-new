@@ -46,6 +46,7 @@ import 'screens/campus_gate_screen.dart';
 import 'screens/campus_ops_screen.dart';
 import 'screens/compliance_screen.dart';
 import 'screens/board_import_screen.dart';
+import 'screens/public_application_screen.dart';
 import 'screens/report_cards_screen.dart';
 import 'screens/mfa_screen.dart';
 import 'screens/push_screen.dart';
@@ -130,6 +131,14 @@ class _AppStartupScreenState extends State<AppStartupScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
 
+    // A public admission link carries the school's slug, either as
+    // /apply/<slug> or as ?apply=<slug>. It must work signed out, so it is
+    // checked before any authenticated path.
+    final publicSlug = _publicApplicationSlug();
+    if (publicSlug != null && publicSlug.isNotEmpty) {
+      return PublicApplicationScreen(slug: publicSlug);
+    }
+
     final resetToken = Uri.base.queryParameters['reset_token'];
     if (resetToken != null && resetToken.isNotEmpty && !_resetHandled) {
       return ResetPasswordScreen(
@@ -171,6 +180,17 @@ class _AppStartupScreenState extends State<AppStartupScreen> {
       previewCredentials: widget.previewCredentials,
     );
   }
+}
+
+/// The school slug a public admission link names, if this page is one.
+String? _publicApplicationSlug() {
+  final query = Uri.base.queryParameters['apply'];
+  if (query != null && query.trim().isNotEmpty) return query.trim().toLowerCase();
+  final segments = Uri.base.pathSegments;
+  if (segments.length >= 2 && segments.first.toLowerCase() == 'apply') {
+    return segments[1].trim().toLowerCase();
+  }
+  return null;
 }
 
 class MainNavigationHub extends StatefulWidget {
