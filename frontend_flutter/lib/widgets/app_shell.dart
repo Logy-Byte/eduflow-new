@@ -270,6 +270,12 @@ class AppShell extends StatefulWidget {
       permission: 'settings.view',
       section: 'Operations',
     ),
+    NavDestinationItem(
+      title: 'API keys',
+      icon: Icons.key_rounded,
+      permission: 'settings.manage',
+      section: 'Platform',
+    ),
   ];
 
   @override
