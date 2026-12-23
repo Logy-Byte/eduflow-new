@@ -74,6 +74,7 @@ from app.models.models import (
     InstitutionSettings,
     PaymentOrder,
     DocumentRequirement,
+    UdiseProfile,
     StudentDocument,
     EventSchoolInvite,
     CommunicationCampaign,

@@ -1469,6 +1469,88 @@ class InstitutionSettings(Base):
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
 
+class UdiseProfile(Base):
+    """A school's UDISE+ profile and physical facilities, one row per institution.
+
+    Follows the UDISE+ Data Capture Format 2025-26. Only the fields EduFlow can
+    hold and export are here; the per-student and per-teacher DCF tables are not.
+    """
+    __tablename__ = "udise_profiles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, unique=True, index=True)
+
+    udise_code = Column(String(20), nullable=True)
+    state = Column(String(120), nullable=True)
+    district = Column(String(120), nullable=True)
+    block = Column(String(120), nullable=True)
+    location_type = Column(String(10), nullable=True)  # rural, urban
+    rural_block = Column(String(120), nullable=True)
+    village = Column(String(120), nullable=True)
+    gram_panchayat = Column(String(120), nullable=True)
+    urban_local_body = Column(String(120), nullable=True)
+    ward_name = Column(String(120), nullable=True)
+    address = Column(String(400), nullable=True)
+    pin_code = Column(String(10), nullable=True)
+    crc_name = Column(String(120), nullable=True)
+    assembly_constituency = Column(String(120), nullable=True)
+    parliamentary_constituency = Column(String(120), nullable=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+
+    std_code = Column(String(10), nullable=True)
+    landline = Column(String(20), nullable=True)
+    mobile = Column(String(20), nullable=True)
+    email = Column(String(150), nullable=True)
+    website = Column(String(200), nullable=True)
+
+    hos_type = Column(String(60), nullable=True)
+    hos_name = Column(String(120), nullable=True)
+    hos_mobile = Column(String(20), nullable=True)
+    hos_email = Column(String(150), nullable=True)
+
+    management_group = Column(String(40), nullable=True)
+    management_code = Column(Integer, nullable=True)
+    school_category = Column(Integer, nullable=True)  # DCF 1.16 code
+    is_pm_shri = Column(Boolean, nullable=True)
+    year_established = Column(Integer, nullable=True)
+    board = Column(String(40), nullable=True)
+    affiliation_number = Column(String(60), nullable=True)
+    medium_of_instruction = Column(String(60), nullable=True)
+    shift_school = Column(Boolean, nullable=True)
+    residential = Column(String(60), nullable=True)
+
+    # Section 2: physical facilities.
+    building_status = Column(String(40), nullable=True)
+    building_blocks = Column(Integer, nullable=True)
+    classrooms_total = Column(Integer, nullable=True)
+    classrooms_good = Column(Integer, nullable=True)
+    classrooms_minor_repair = Column(Integer, nullable=True)
+    classrooms_major_repair = Column(Integer, nullable=True)
+    classrooms_dilapidated = Column(Integer, nullable=True)
+    classrooms_under_construction = Column(Integer, nullable=True)
+    boundary_wall = Column(String(40), nullable=True)
+    electricity = Column(String(20), nullable=True)  # yes, no, not_functional
+    solar_panel = Column(String(20), nullable=True)
+    toilets_boys = Column(Integer, nullable=True)
+    toilets_boys_functional = Column(Integer, nullable=True)
+    toilets_girls = Column(Integer, nullable=True)
+    toilets_girls_functional = Column(Integer, nullable=True)
+    toilets_cwsn = Column(Integer, nullable=True)
+    drinking_water = Column(String(20), nullable=True)
+    library = Column(Boolean, nullable=True)
+    ict_lab = Column(Boolean, nullable=True)
+    computers_total = Column(Integer, nullable=True)
+    internet = Column(Boolean, nullable=True)
+    playground = Column(Boolean, nullable=True)
+    ramp = Column(Boolean, nullable=True)
+    furniture_for_all = Column(Boolean, nullable=True)
+    notes = Column(String(1000), nullable=True)
+
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+
 class DocumentRequirement(Base):
     """One line of an institution's admission document checklist."""
     __tablename__ = "document_requirements"
