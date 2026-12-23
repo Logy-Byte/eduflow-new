@@ -178,6 +178,12 @@ class AppShell extends StatefulWidget {
       permission: 'students.view',
       section: 'Operations',
     ),
+    NavDestinationItem(
+      title: 'Grade scales',
+      icon: Icons.workspace_premium_rounded,
+      permission: 'exams.view',
+      section: 'Academics',
+    ),
   ];
 
   @override
