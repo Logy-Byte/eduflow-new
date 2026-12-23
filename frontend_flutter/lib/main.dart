@@ -29,6 +29,7 @@ import 'screens/holidays_events_screen.dart';
 import 'screens/inter_school_events_screen.dart';
 import 'screens/transport_screen.dart';
 import 'screens/hostel_screen.dart';
+import 'screens/grade_scales_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -210,6 +211,8 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const TransportScreen();
       case 22:
         return const HostelScreen();
+      case 23:
+        return const GradeScalesScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }
