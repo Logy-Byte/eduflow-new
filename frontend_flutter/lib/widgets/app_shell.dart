@@ -214,6 +214,12 @@ class AppShell extends StatefulWidget {
       permission: 'students.view',
       section: 'Services',
     ),
+    NavDestinationItem(
+      title: 'Inventory',
+      icon: Icons.inventory_2_rounded,
+      permission: 'students.view',
+      section: 'Operations',
+    ),
   ];
 
   @override
