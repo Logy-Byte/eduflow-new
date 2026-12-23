@@ -277,6 +277,12 @@ class AppShell extends StatefulWidget {
       section: 'Operations',
     ),
     NavDestinationItem(
+      title: 'Concessions',
+      icon: Icons.volunteer_activism_outlined,
+      permission: 'fees.manage',
+      section: 'Finance',
+    ),
+    NavDestinationItem(
       title: 'Teacher substitution',
       icon: Icons.swap_horiz_rounded,
       permission: 'timetable.manage',

@@ -880,10 +880,34 @@ async def list_concessions(
         own = await own_student_ids(db, user)
         query = query.where(FeeConcession.student_id.in_(own or {-1}))
     rows = (await db.execute(query.order_by(FeeConcession.created_at.desc()))).scalars().all()
+    # Names, so the screen lists who got what instead of bare ids.
+    names = {}
+    if rows:
+        student_ids = {r.student_id for r in rows}
+        people = (
+            await db.execute(
+                select(StudentProfile.id, User.full_name, SchoolClass.name, SchoolClass.section)
+                .join(User, User.id == StudentProfile.user_id)
+                .outerjoin(SchoolClass, SchoolClass.id == StudentProfile.class_id)
+                .where(
+                    StudentProfile.organization_id == user.organization_id,
+                    StudentProfile.id.in_(student_ids),
+                )
+            )
+        ).all()
+        names = {
+            sid: {
+                "student_name": full_name,
+                "class_name": f"{class_name} - {section}" if class_name else None,
+            }
+            for sid, full_name, class_name, section in people
+        }
     return [
         {
             "id": r.id,
             "student_id": r.student_id,
+            "student_name": names.get(r.student_id, {}).get("student_name"),
+            "class_name": names.get(r.student_id, {}).get("class_name"),
             "invoice_id": r.invoice_id,
             "kind": r.kind,
             "value": r.value,
