@@ -1,3 +1,5 @@
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -101,6 +103,7 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete this record?'),
         content: Text(
             'Delete "${record['title']}"? Health records are part of the child\'s file; this cannot be undone and the deletion is recorded in the audit trail.'),
@@ -147,22 +150,13 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
     final auth = context.watch<AuthProvider>();
     final canManage = auth.hasPermission('students.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Health records',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          if (_student != null)
-            IconButton(
-              tooltip: 'Reload',
-              onPressed: _load,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Health records',
+      subtitle: 'Student health history and school clinic notes',
+      icon: Icons.health_and_safety_outlined,
+      onReload: _student == null ? null : _load,
       floatingActionButton: canManage && _student != null
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: _add,
               icon: const Icon(Icons.add),
               label: const Text('Add record'),
@@ -171,14 +165,19 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
       body: _loadingStudents
           ? const Center(child: CircularProgressIndicator())
           : Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       SizedBox(
-                        width: 380,
+                        width: MediaQuery.sizeOf(context).width < 600
+                            ? double.infinity
+                            : 380,
                         child: Autocomplete<Map<String, dynamic>>(
                           displayStringForOption: _label,
                           optionsBuilder: (value) {
@@ -270,7 +269,7 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
                                           ?.toString()
                                           .split('T')
                                           .first;
-                                      return Card(
+                                      return EduFlowModuleCard(
                                         child: Padding(
                                           padding: const EdgeInsets.all(16),
                                           child: Column(
@@ -312,8 +311,8 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
                                                     const SizedBox(width: 6),
                                                     Icon(Icons.lock_outline,
                                                         size: 14,
-                                                        color: Colors.orange
-                                                            .shade800),
+                                                        color: Colors
+                                                            .orange.shade800),
                                                     const SizedBox(width: 4),
                                                     Text('Confidential',
                                                         style: TextStyle(
@@ -348,7 +347,8 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
                                                       fontSize: 14,
                                                       fontWeight:
                                                           FontWeight.bold)),
-                                              if (record['details'] != null) ...[
+                                              if (record['details'] !=
+                                                  null) ...[
                                                 const SizedBox(height: 4),
                                                 Text(
                                                     record['details']
@@ -416,6 +416,7 @@ class _HealthRecordDialogState extends State<_HealthRecordDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Add a health record'),
       content: SizedBox(
         width: 420,
@@ -509,8 +510,7 @@ class _HealthRecordDialogState extends State<_HealthRecordDialog> {
                 CheckboxListTile(
                   value: _confidential,
                   contentPadding: EdgeInsets.zero,
-                  onChanged: (v) =>
-                      setState(() => _confidential = v ?? false),
+                  onChanged: (v) => setState(() => _confidential = v ?? false),
                   title: const Text('Confidential',
                       style: TextStyle(fontSize: 13)),
                   subtitle: const Text(

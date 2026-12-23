@@ -1,3 +1,4 @@
+import 'eduflow_form_sheet.dart';
 import 'package:flutter/material.dart';
 
 /// Read-only list of the subscription plans, as the server returns them.
@@ -8,15 +9,17 @@ Future<void> showPlansDialog(BuildContext context,
     final v = p['monthly_price'];
     if (v == null) return '';
     final cur = (p['currency'] ?? '').toString();
-    final n = v is num ? (v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2)) : v.toString();
+    final n = v is num
+        ? (v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2))
+        : v.toString();
     return '$cur $n / month'.trim();
   }
 
-  return showDialog<void>(
+  return showEduFlowDataPage<void>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => EduFlowDataPage(
       title: const Text('Subscription plans'),
-      content: SizedBox(
+      body: SizedBox(
         width: 460,
         child: plans.isEmpty
             ? const Text('No plans are listed.')
@@ -27,7 +30,8 @@ Future<void> showPlansDialog(BuildContext context,
                     for (final raw in plans)
                       Builder(builder: (_) {
                         final p = Map<String, dynamic>.from(raw as Map);
-                        final features = (p['features'] as List<dynamic>?) ?? const [];
+                        final features =
+                            (p['features'] as List<dynamic>?) ?? const [];
                         final current = _isCurrent(p, currentPlanName);
                         return Card(
                           margin: const EdgeInsets.only(bottom: 10),
@@ -40,25 +44,37 @@ Future<void> showPlansDialog(BuildContext context,
                                   children: [
                                     Expanded(
                                       child: Text('${p['name'] ?? ''}',
-                                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                                          style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold)),
                                     ),
                                     if (current)
                                       const Chip(
-                                          label: Text('Current plan', style: TextStyle(fontSize: 11)),
+                                          label: Text('Current plan',
+                                              style: TextStyle(fontSize: 11)),
                                           visualDensity: VisualDensity.compact),
                                   ],
                                 ),
                                 if (price(p).isNotEmpty)
-                                  Text(price(p), style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
-                                if ((p['description'] ?? '').toString().isNotEmpty) ...[
+                                  Text(price(p),
+                                      style: TextStyle(
+                                          color: Colors.grey.shade700,
+                                          fontSize: 13)),
+                                if ((p['description'] ?? '')
+                                    .toString()
+                                    .isNotEmpty) ...[
                                   const SizedBox(height: 6),
-                                  Text('${p['description']}', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+                                  Text('${p['description']}',
+                                      style: TextStyle(
+                                          color: Colors.grey.shade600,
+                                          fontSize: 12)),
                                 ],
                                 const SizedBox(height: 6),
                                 for (final f in features)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 2),
-                                    child: Text('• $f', style: const TextStyle(fontSize: 12)),
+                                    child: Text('• $f',
+                                        style: const TextStyle(fontSize: 12)),
                                   ),
                               ],
                             ),
@@ -69,7 +85,10 @@ Future<void> showPlansDialog(BuildContext context,
                 ),
               ),
       ),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('Close'))
+      ],
     ),
   );
 }

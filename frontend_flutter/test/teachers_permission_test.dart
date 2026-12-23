@@ -36,6 +36,7 @@ void main() {
     expect(find.text('Add faculty'), findsOneWidget);
     await tester.tap(find.text('Add faculty'));
     await tester.pumpAndSettle();
-    expect(find.text('First password'), findsOneWidget);
+    expect(find.textContaining('First password', findRichText: true),
+        findsOneWidget);
   });
 }

@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,7 +12,8 @@ final _teachers = [
   {'user_id': 9, 'full_name': 'T One'}
 ];
 
-Future<void> _open(WidgetTester tester, void Function(Map<String, dynamic>?) done) async {
+Future<void> _open(
+    WidgetTester tester, void Function(Map<String, dynamic>?) done) async {
   tester.view.physicalSize = const Size(400, 1000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -34,8 +36,10 @@ Future<void> _open(WidgetTester tester, void Function(Map<String, dynamic>?) don
 
 Future<void> _fill(WidgetTester tester,
     {String period = '2', String start = '09:00', String end = '09:45'}) async {
-  await tester.enterText(find.widgetWithText(TextFormField, 'Period number (1 to 8)'), period);
-  await tester.enterText(find.widgetWithText(TextFormField, 'Start time'), start);
+  await tester.enterText(
+      find.widgetWithText(TextFormField, 'Period number (1 to 8)'), period);
+  await tester.enterText(
+      find.widgetWithText(TextFormField, 'Start time'), start);
   await tester.enterText(find.widgetWithText(TextFormField, 'End time'), end);
 }
 
@@ -56,7 +60,8 @@ void main() {
     expect(result, isNull);
 
     // Clearing the period is refused too.
-    await tester.enterText(find.widgetWithText(TextFormField, 'Period number (1 to 8)'), '');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Period number (1 to 8)'), '');
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a number from 1 to 8'), findsOneWidget);
@@ -64,7 +69,8 @@ void main() {
     expect(result, isNull);
   });
 
-  testWidgets('bad period, time format and end before start are refused', (tester) async {
+  testWidgets('bad period, time format and end before start are refused',
+      (tester) async {
     await _open(tester, (_) {});
     await _fill(tester, period: '9', start: '9am', end: '09:00');
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
@@ -81,7 +87,8 @@ void main() {
   testWidgets('valid values are returned; faculty is optional', (tester) async {
     Map<String, dynamic>? result;
     await _open(tester, (r) => result = r);
-    await tester.tap(find.widgetWithText(DropdownButtonFormField<int>, 'Subject *'));
+    await tester
+        .tap(find.widgetWithText(EduFlowSearchSelect<int>, 'Subject *'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Maths').last);
     await tester.pumpAndSettle();

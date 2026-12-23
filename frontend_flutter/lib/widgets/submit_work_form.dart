@@ -1,43 +1,62 @@
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
+import 'eduflow_edit_guard.dart';
 
 /// A student's answer for one assignment. Returns {content} or null.
-Future<Map<String, dynamic>?> showSubmitWorkForm(
-  BuildContext context, {
-  required String title,
-}) {
+Future<Map<String, dynamic>?> showSubmitWorkForm(BuildContext context,
+        {required String title}) =>
+    showEduFlowPage<Map<String, dynamic>>(
+        context: context, builder: (_) => _SubmitWorkForm(title: title));
+
+class _SubmitWorkForm extends StatefulWidget {
+  final String title;
+  const _SubmitWorkForm({required this.title});
+  @override
+  State<_SubmitWorkForm> createState() => _SubmitWorkFormState();
+}
+
+class _SubmitWorkFormState extends State<_SubmitWorkForm> {
   final ctrl = TextEditingController();
   final key = GlobalKey<FormState>();
-  return showEduFlowModal<Map<String, dynamic>>(
-    context: context,
-    builder: (ctx) => EduFlowFormSheet(
-      title: 'Submit: $title',
-      subtitle: 'Type your completed assignment response or submission text',
-      icon: Icons.upload_file_rounded,
-      body: Form(
-        key: key,
-        child: TextFormField(
-          controller: ctrl,
-          maxLines: 6,
-          decoration: const InputDecoration(
-            labelText: 'Your answer *',
-            hintText: 'Type your answer or paste submission link/text here...',
-            prefixIcon: Icon(Icons.edit_note_rounded, size: 20),
-          ),
-          validator: (v) => (v ?? '').trim().isEmpty ? 'Write your answer first' : null,
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-        const SizedBox(width: 8),
-        FilledButton(
-          onPressed: () {
-            if (!key.currentState!.validate()) return;
-            Navigator.pop(ctx, {'content': ctrl.text.trim()});
-          },
-          child: const Text('Submit'),
-        ),
-      ],
-    ),
-  );
+  bool _dirty = false;
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => EduFlowDirtyGuard(
+      dirty: _dirty,
+      child: EduFlowFormSheet(
+        onClose: () => Navigator.of(context).maybePop(),
+        title: 'Submit: ${widget.title}',
+        icon: Icons.upload_file_rounded,
+        body: Form(
+            key: key,
+            onChanged: () => setState(() => _dirty = true),
+            child: TextFormField(
+                controller: ctrl,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                    labelText: 'Your answer *',
+                    hintText:
+                        'Type your answer or paste submission link/text here...',
+                    prefixIcon: EduFlowIcon(Icons.edit_note_rounded, size: 20)),
+                validator: (v) => (v ?? '').trim().isEmpty
+                    ? 'Write your answer first'
+                    : null)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () {
+                if (key.currentState!.validate())
+                  Navigator.pop(context, {'content': ctrl.text.trim()});
+              },
+              child: const Text('Submit')),
+        ],
+      ));
 }

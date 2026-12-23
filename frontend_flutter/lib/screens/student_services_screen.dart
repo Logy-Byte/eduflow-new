@@ -1,3 +1,7 @@
+import '../widgets/eduflow_paginator.dart';
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import '../widgets/app_shell.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -25,6 +29,8 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
   int _selectedModule = 0;
   bool _isLoading = true;
   bool _loadingTranscript = false;
+  int _transcriptRequest = 0;
+  int _dataRequest = 0;
 
   List<dynamic> _students = [];
   List<dynamic> _classes = [];
@@ -73,8 +79,10 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
   }
 
   Future<void> _loadData() async {
+    final request = ++_dataRequest;
     setState(() => _isLoading = true);
-    await HierarchyProvider.maybeOf(context, listen: false)?.ensureLocalLoaded();
+    await HierarchyProvider.maybeOf(context, listen: false)
+        ?.ensureLocalLoaded();
     final results = await Future.wait<dynamic>([
       ApiService().get('/students').catchError((_) => const []),
       ApiService().get('/classes').catchError((_) => const []),
@@ -87,32 +95,45 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
       ApiService().get('/reports/academics').catchError((_) => null),
       ApiService().get('/reports/payroll').catchError((_) => null),
     ]);
-    if (!mounted) return;
+    if (!mounted || request != _dataRequest) return;
     final examsList = results[2] is List ? results[2] as List : const [];
-    final initialExamId = _selectedExamId ??
-        (examsList.isNotEmpty
-            ? HierarchyAdapter.asInt(examsList.first['id'])
+    final availableExams = examsList.whereType<Map>();
+    final initialExamId = availableExams.any(
+            (exam) => HierarchyAdapter.asInt(exam['id']) == _selectedExamId)
+        ? _selectedExamId
+        : (availableExams.isNotEmpty
+            ? HierarchyAdapter.asInt(availableExams.first['id'])
             : null);
 
     setState(() {
       _students = results[0] is List ? results[0] as List : [];
       _classes = results[1] is List ? results[1] as List : [];
       _exams = examsList;
-      _attSummary =
-          results[3] is Map ? Map<String, dynamic>.from(results[3] as Map) : null;
-      _dashOverview =
-          results[4] is Map ? Map<String, dynamic>.from(results[4] as Map) : null;
+      _attSummary = results[3] is Map
+          ? Map<String, dynamic>.from(results[3] as Map)
+          : null;
+      _dashOverview = results[4] is Map
+          ? Map<String, dynamic>.from(results[4] as Map)
+          : null;
       _apiCertificates = results[5] is List ? results[5] as List : [];
-      _reportAtt =
-          results[6] is Map ? Map<String, dynamic>.from(results[6] as Map) : null;
-      _reportFees =
-          results[7] is Map ? Map<String, dynamic>.from(results[7] as Map) : null;
-      _reportAcademics =
-          results[8] is Map ? Map<String, dynamic>.from(results[8] as Map) : null;
-      _reportPayroll =
-          results[9] is Map ? Map<String, dynamic>.from(results[9] as Map) : null;
-      if (_students.isNotEmpty && _selectedStudentId == null) {
-        _selectedStudentId = HierarchyAdapter.asInt(_students.first['id']);
+      _reportAtt = results[6] is Map
+          ? Map<String, dynamic>.from(results[6] as Map)
+          : null;
+      _reportFees = results[7] is Map
+          ? Map<String, dynamic>.from(results[7] as Map)
+          : null;
+      _reportAcademics = results[8] is Map
+          ? Map<String, dynamic>.from(results[8] as Map)
+          : null;
+      _reportPayroll = results[9] is Map
+          ? Map<String, dynamic>.from(results[9] as Map)
+          : null;
+      final availableStudents = _students.whereType<Map>();
+      if (!availableStudents.any((student) =>
+          HierarchyAdapter.asInt(student['id']) == _selectedStudentId)) {
+        _selectedStudentId = availableStudents.isEmpty
+            ? null
+            : HierarchyAdapter.asInt(availableStudents.first['id']);
       }
       _selectedExamId = initialExamId;
       _isLoading = false;
@@ -120,20 +141,27 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
 
     if (initialExamId != null) {
       await _loadExamGrades(initialExamId);
+    } else if (mounted) {
+      _transcriptRequest++;
+      setState(() {
+        _examGrades = const [];
+        _loadingTranscript = false;
+      });
     }
   }
 
   Future<void> _loadExamGrades(int examId) async {
+    final request = ++_transcriptRequest;
     setState(() => _loadingTranscript = true);
     try {
       final res = await ApiService().get('/exams/$examId/grades');
-      if (!mounted) return;
+      if (!mounted || request != _transcriptRequest) return;
       setState(() {
         _examGrades = res is List ? res : const [];
         _loadingTranscript = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || request != _transcriptRequest) return;
       setState(() {
         _examGrades = const [];
         _loadingTranscript = false;
@@ -157,18 +185,22 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
     final auth = context.watch<AuthProvider>();
     final hierarchy = HierarchyProvider.maybeOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isDesktop = MediaQuery.of(context).size.width >= 1024;
+    final isDesktop = MediaQuery.of(context).size.width >= 1024 &&
+        MediaQuery.textScalerOf(context).scale(14) <= 18;
 
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       appBar: AppBar(
+        leading: EduFlowBackButton.maybe(context),
         title: const Text('Student Services & Credentials',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
         actions: [
           IconButton(
             tooltip: 'Refresh student services',
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const EduFlowIcon(Icons.refresh_rounded),
             onPressed: _loadData,
           ),
         ],
@@ -178,7 +210,7 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
         children: [
           if (_isLoading) const LinearProgressIndicator(minHeight: 2),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: EduFlowFilterTabs<int>(
               items: List.generate(_modules.length, (i) => i),
               selectedItem: _selectedModule,
@@ -188,15 +220,72 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
           ),
           Expanded(
             child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.fromLTRB(
-                  isDesktop ? 24 : 16, 8, isDesktop ? 24 : 16, 28),
-              child: _buildModule(auth, hierarchy, isDark, isDesktop),
+                  isDesktop ? 24 : 16,
+                  8,
+                  isDesktop ? 24 : 16,
+                  AppShell.floatingBarPadding(context, 28)),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!_isLoading) ...[
+                      EduFlowCard(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text('Student workflows',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 4),
+                            Text(_modules[_selectedModule],
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant)),
+                            const SizedBox(height: 12),
+                            Wrap(spacing: 12, runSpacing: 10, children: [
+                              _overviewMetric(
+                                  'Student records', _students.length),
+                              _overviewMetric(
+                                  'Classes loaded', _classes.length),
+                              _overviewMetric(
+                                  'Exam cycles loaded', _exams.length),
+                            ]),
+                          ])),
+                      const SizedBox(height: 12),
+                    ],
+                    KeyedSubtree(
+                      key: ValueKey('student-module-$_selectedModule'),
+                      child: _buildModule(auth, hierarchy, isDark, isDesktop),
+                    ),
+                  ]),
             ),
           ),
         ],
       ),
     );
+  }
+
+  Widget _overviewMetric(String label, int value) {
+    final scheme = Theme.of(context).colorScheme;
+    return ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 84),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('$value',
+              style: TierPalette.tabular(TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface))),
+          const SizedBox(height: 2),
+          Text(label,
+              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+        ]));
   }
 
   Widget _buildModule(
@@ -236,46 +325,49 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         EduFlowCard(
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: TierPalette.softTint(TierPalette.servicesRose, isDark),
-                  borderRadius: BorderRadius.circular(12),
+              Row(children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: TierPalette.subtleSurface(isDark),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: EduFlowIcon(Icons.person_add_alt_1_rounded,
+                      color: Theme.of(context).colorScheme.primary, size: 21),
                 ),
-                child: const Icon(Icons.person_add_alt_1_rounded,
-                    color: TierPalette.servicesRose, size: 21),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Online Admissions & KYC Desk',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: TierPalette.textPrimary(isDark),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Online Admissions & KYC Desk',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: TierPalette.textPrimary(isDark),
+                        ),
                       ),
-                    ),
-                    Text(
-                      'Enroll students, verify admission documents & mint Digital ID cards',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: TierPalette.textSecondary(isDark),
+                      Text(
+                        'Enroll students, verify admission documents & mint Digital ID cards',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: TierPalette.textSecondary(isDark),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
+              ]),
               if (canAdmit) ...[
-                const SizedBox(width: 8),
+                const SizedBox(height: 12),
                 FilledButton.icon(
                   onPressed: _openQuickAdmissionSheet,
-                  icon: const Icon(Icons.add_rounded, size: 17),
+                  icon: const EduFlowIcon(Icons.add_rounded, size: 17),
                   label: const Text('New Admission'),
                 ),
               ],
@@ -288,7 +380,7 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
             child: Text('No student records available yet.'),
           )
         else ...[
-          DropdownButtonFormField<int>(
+          EduFlowSearchSelect<int>(
             value: _students.any((st) =>
                     HierarchyAdapter.asInt(st['id']) == _selectedStudentId)
                 ? _selectedStudentId
@@ -300,7 +392,9 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                 .map((st) => DropdownMenuItem<int>(
                       value: HierarchyAdapter.asInt(st['id']),
                       child: Text(
-                          '${st['full_name']} (${st['class_name'] ?? 'Class'})'),
+                          '${st['full_name']} (${st['class_name'] ?? 'Class'})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
                     ))
                 .toList(),
             onChanged: (v) => setState(() => _selectedStudentId = v),
@@ -341,13 +435,18 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                       decoration: BoxDecoration(
                         color: TierPalette.subtleSurface(isDark),
                         borderRadius: BorderRadius.circular(12),
-                        border:
-                            Border.all(color: TierPalette.hairlineBorder(isDark)),
+                        border: Border.all(
+                            color: TierPalette.hairlineBorder(isDark)),
                       ),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
+                          Row(children: [
+                            const EduFlowIcon(Icons.description_outlined,
+                                size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(
+                                child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
@@ -366,48 +465,53 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                                         ? EduFlowStatusBadge.general(
                                             label: 'FLAGGED')
                                         : EduFlowStatusBadge.pending(
-                                            label: 'PENDING', showArrow: false)),
+                                            label: 'PENDING',
+                                            showArrow: false)),
                               ],
+                            )),
+                          ]),
+                          const SizedBox(height: 6),
+                          Wrap(spacing: 8, runSpacing: 8, children: [
+                            OutlinedButton(
+                              onPressed: () async {
+                                final next = status == 'verified'
+                                    ? 'pending'
+                                    : 'verified';
+                                if (hierarchy != null) {
+                                  await hierarchy.setStudentKycStatus(
+                                      key, doc, next);
+                                } else {
+                                  setState(() {
+                                    final cur = Map<String, String>.from(
+                                        _localKyc[key] ?? {});
+                                    cur[doc] = next;
+                                    _localKyc[key] = cur;
+                                  });
+                                }
+                              },
+                              child: Text(
+                                  status == 'verified' ? 'Unverify' : 'Verify'),
                             ),
-                          ),
-                          TextButton(
-                            onPressed: () async {
-                              final next = status == 'verified'
-                                  ? 'pending'
-                                  : 'verified';
-                              if (hierarchy != null) {
-                                await hierarchy.setStudentKycStatus(
-                                    key, doc, next);
-                              } else {
-                                setState(() {
-                                  final cur = Map<String, String>.from(
-                                      _localKyc[key] ?? {});
-                                  cur[doc] = next;
-                                  _localKyc[key] = cur;
-                                });
-                              }
-                            },
-                            child: Text(
-                                status == 'verified' ? 'Unverify' : 'Verify'),
-                          ),
-                          TextButton(
-                            onPressed: () async {
-                              final next =
-                                  status == 'flagged' ? 'pending' : 'flagged';
-                              if (hierarchy != null) {
-                                await hierarchy.setStudentKycStatus(
-                                    key, doc, next);
-                              } else {
-                                setState(() {
-                                  final cur = Map<String, String>.from(
-                                      _localKyc[key] ?? {});
-                                  cur[doc] = next;
-                                  _localKyc[key] = cur;
-                                });
-                              }
-                            },
-                            child: Text(status == 'flagged' ? 'Clear' : 'Flag'),
-                          ),
+                            OutlinedButton(
+                              onPressed: () async {
+                                final next =
+                                    status == 'flagged' ? 'pending' : 'flagged';
+                                if (hierarchy != null) {
+                                  await hierarchy.setStudentKycStatus(
+                                      key, doc, next);
+                                } else {
+                                  setState(() {
+                                    final cur = Map<String, String>.from(
+                                        _localKyc[key] ?? {});
+                                    cur[doc] = next;
+                                    _localKyc[key] = cur;
+                                  });
+                                }
+                              },
+                              child:
+                                  Text(status == 'flagged' ? 'Clear' : 'Flag'),
+                            ),
+                          ]),
                         ],
                       ),
                     );
@@ -438,7 +542,8 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
             emergencyContact: s['phone']?.toString(),
           )
         : const EduFlowCard(
-            child: Text('Enroll or select a student to preview their Digital ID Card.'),
+            child: Text(
+                'Enroll or select a student to preview their Digital ID Card.'),
           );
 
     if (isDesktop) {
@@ -503,46 +608,27 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                 HierarchyAdapter.asInt(g['student_id']) ==
                 HierarchyAdapter.asInt(s['id']))
             .toList();
-    final effectiveGrades =
-        filteredGrades.isNotEmpty ? filteredGrades : _examGrades;
+    // A selected student's transcript must never fall back to another
+    // student's grades when no results exist for the selected examination.
+    final effectiveGrades = s == null ? const <dynamic>[] : filteredGrades;
     final transcriptSummary =
         HierarchyAdapter.buildStudentTranscriptSummary(effectiveGrades);
 
     final analyticsPane = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        GridView(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 260,
-            mainAxisExtent: 120,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-          ),
-          children: [
-            BentoKpiTile(
-              icon: Icons.fact_check_rounded,
-              iconColor: const Color(0xFF10B981),
-              value: '${attRate.toStringAsFixed(1)}%',
-              label: 'Attendance Analytics',
-              badge: 'Live',
-            ),
-            BentoKpiTile(
-              icon: Icons.people_alt_rounded,
-              iconColor: AppConstants.primaryIndigo,
-              value: '${_students.length}',
-              label: 'Total Enrolled',
-              badge: '${_classes.length} Classes',
-            ),
-            BentoKpiTile(
-              icon: Icons.assignment_turned_in_rounded,
-              iconColor: const Color(0xFF0284C7),
-              value: '${_exams.length}',
-              label: 'Exam Cycles',
-              badge: 'Transcripts',
-            ),
-          ],
+        EduFlowCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          child: Column(children: [
+            _serviceRecord(Icons.fact_check_rounded,
+                '${attRate.toStringAsFixed(1)}%', 'Attendance Analytics'),
+            const Divider(height: 1),
+            _serviceRecord(Icons.people_alt_rounded,
+                '${_students.length} enrolled', '${_classes.length} Classes'),
+            const Divider(height: 1),
+            _serviceRecord(Icons.assignment_turned_in_rounded,
+                '${_exams.length} Exam Cycles', 'Transcripts'),
+          ]),
         ),
         const SizedBox(height: 16),
         EduFlowCard(
@@ -630,41 +716,14 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
               ),
               const SizedBox(height: 10),
               if (auth.campuses.isNotEmpty)
-                ...auth.campuses.map((c) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        children: [
-                          Icon(
-                            c.isMain
-                                ? Icons.star_rounded
-                                : Icons.apartment_rounded,
-                            size: 18,
-                            color: TierPalette.orgTeal,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '${c.name}${c.isMain ? ' (Main Branch)' : ''}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13,
-                                color: TierPalette.textPrimary(isDark),
-                              ),
-                            ),
-                          ),
-                          Text(
-                            '${_classes.length} classes · ${attRate.toStringAsFixed(0)}% att.',
-                            style: TierPalette.tabular(
-                              TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: TierPalette.textSecondary(isDark),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )),
+                _PagedServiceRecords(
+                  key: const ValueKey('student-service-branches'),
+                  records: auth.campuses,
+                  rowBuilder: (c) => _serviceRecord(
+                      c.isMain ? Icons.star_rounded : Icons.apartment_rounded,
+                      '${c.name}${c.isMain ? ' (Main Branch)' : ''}',
+                      '${_classes.length} classes · ${attRate.toStringAsFixed(0)}% att.'),
+                ),
               Divider(color: TierPalette.hairlineBorder(isDark)),
               if (_reportAtt != null ||
                   _reportFees != null ||
@@ -701,33 +760,10 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                   ),
                 ),
               ],
-              ...summaries.map((w) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${w.wing.label} (${w.wing.gradeBand})',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: TierPalette.textPrimary(isDark),
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${w.studentCount} students · ${w.classCount} sections',
-                          style: TierPalette.tabular(
-                            TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: w.wing.color,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )),
+              ...summaries.map((w) => _serviceRecord(
+                  Icons.school_rounded,
+                  '${w.wing.label} (${w.wing.gradeBand})',
+                  '${w.studentCount} students · ${w.classCount} sections')),
             ],
           ),
         ),
@@ -758,18 +794,18 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
           ),
           const SizedBox(height: 12),
           if (_exams.isNotEmpty)
-            DropdownButtonFormField<int>(
-              value: _exams.any((e) =>
-                      HierarchyAdapter.asInt(e['id']) == _selectedExamId)
+            EduFlowSearchSelect<int>(
+              value: _exams.any(
+                      (e) => HierarchyAdapter.asInt(e['id']) == _selectedExamId)
                   ? _selectedExamId
                   : null,
               isExpanded: true,
-              decoration:
-                  const InputDecoration(labelText: 'Examination Cycle'),
+              decoration: const InputDecoration(labelText: 'Examination Cycle'),
               items: _exams
                   .map((e) => DropdownMenuItem<int>(
                         value: HierarchyAdapter.asInt(e['id']),
-                        child: Text('${e['name']}'),
+                        child: Text('${e['name']}',
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
                       ))
                   .toList(),
               onChanged: (v) {
@@ -796,7 +832,7 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                   child: _transcriptBadge(
                     'Average Score',
                     '${transcriptSummary['average_marks']}',
-                    AppConstants.primaryIndigo,
+                    Theme.of(context).colorScheme.primary,
                     isDark,
                   ),
                 ),
@@ -812,42 +848,46 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
               ],
             ),
             const SizedBox(height: 10),
-            ...effectiveGrades.take(8).map((g) => Container(
-                  margin: const EdgeInsets.only(bottom: 6),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: TierPalette.subtleSurface(isDark),
-                    borderRadius: BorderRadius.circular(10),
-                    border:
-                        Border.all(color: TierPalette.hairlineBorder(isDark)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${g['subject_name'] ?? 'Subject'}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12.5,
-                            color: TierPalette.textPrimary(isDark),
-                          ),
+            _PagedServiceRecords(
+              key: ValueKey(
+                  'student-service-transcript-$_selectedStudentId-$_selectedExamId'),
+              records: effectiveGrades,
+              rowBuilder: (g) => Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: TierPalette.subtleSurface(isDark),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: TierPalette.hairlineBorder(isDark)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${g['subject_name'] ?? 'Subject'}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
+                          color: TierPalette.textPrimary(isDark),
                         ),
                       ),
-                      Text(
-                        '${g['marks_obtained'] ?? '-'} (${g['grade_letter'] ?? 'N/A'})',
-                        style: TierPalette.tabular(
-                          const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 12.5,
-                            color: AppConstants.primaryIndigo,
-                          ),
+                    ),
+                    Text(
+                      '${g['marks_obtained'] ?? '-'} (${g['grade_letter'] ?? 'N/A'})',
+                      style: TierPalette.tabular(
+                        TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                       ),
-                    ],
-                  ),
-                )),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ],
       ),
@@ -924,7 +964,7 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
     final admNo = s != null
         ? HierarchyAdapter.asStr(
             s['admission_number'] ?? s['roll_number'], 'ADM-${s['id']}')
-        : 'ADM-0001';
+        : 'Not selected';
     final serial = HierarchyAdapter.generateCredentialSerial(
       orgSlug: orgSlug,
       admissionOrRoll: admNo,
@@ -938,9 +978,9 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
     final previewCard = DigitalIdAndCertificateCard(
       mode: _certType,
       institutionName: orgName,
-      studentName: s != null ? '${s['full_name']}' : 'Sample Student',
+      studentName: s != null ? '${s['full_name']}' : 'No student selected',
       classLabel:
-          s != null ? '${s['class_name'] ?? 'Class'}' : 'Grade 10 - A',
+          s != null ? '${s['class_name'] ?? 'Class'}' : 'Select a student',
       admissionNumber: admNo,
       serialNumber: serial,
       bloodGroup: s?['blood_group']?.toString(),
@@ -977,7 +1017,7 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
         ),
         const SizedBox(height: 12),
         if (_students.isNotEmpty) ...[
-          DropdownButtonFormField<int>(
+          EduFlowSearchSelect<int>(
             value: _students.any((st) =>
                     HierarchyAdapter.asInt(st['id']) == _selectedStudentId)
                 ? _selectedStudentId
@@ -988,7 +1028,9 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                 .map((st) => DropdownMenuItem<int>(
                       value: HierarchyAdapter.asInt(st['id']),
                       child: Text(
-                          '${st['full_name']} (${st['class_name'] ?? 'Class'})'),
+                          '${st['full_name']} (${st['class_name'] ?? 'Class'})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
                     ))
                 .toList(),
             onChanged: (v) => setState(() => _selectedStudentId = v),
@@ -1000,63 +1042,73 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
           runSpacing: 8,
           children: [
             FilledButton.icon(
-              onPressed: () async {
-                final name = s != null ? '${s['full_name']}' : 'Sample Student';
-                final cls =
-                    s != null ? '${s['class_name'] ?? 'Class'}' : 'Grade 10 - A';
-                final apiCertType = _certType == 'tc'
-                    ? 'transfer_certificate'
-                    : (_certType == 'graduation'
-                        ? 'study'
-                        : (_certType == 'badge' ? 'achievement' : 'id_card'));
-                String issuedNumber = serial;
-                bool apiOk = false;
-                if (s != null && s['id'] != null) {
-                  try {
-                    final resp = await ApiService().post('/certificates/issue', {
-                      'student_id': s['id'],
-                      'certificate_type': apiCertType,
-                      'purpose': 'Issued from Student Services',
-                      'notify_recipient': true,
-                    });
-                    if (resp is Map && resp['certificate_number'] != null) {
-                      issuedNumber = '${resp['certificate_number']}';
-                    }
-                    apiOk = true;
-                  } catch (_) {}
-                }
-                if (!apiOk) {
-                  if (hierarchy != null) {
-                    await hierarchy.recordCredential(
-                      studentName: name,
-                      classLabel: cls,
-                      type: _certType,
-                      serial: issuedNumber,
-                    );
-                  } else {
-                    setState(() {
-                      _localIssued.insert(0, {
-                        'student_name': name,
-                        'class_label': cls,
-                        'type': _certType,
-                        'serial': issuedNumber,
-                      });
-                    });
-                  }
-                } else {
-                  await _loadData();
-                }
-                if (mounted) {
-                  EduFlowToast.showSuccess(
-                      context, 'Credential $issuedNumber issued.');
-                }
-              },
-              icon: const Icon(Icons.verified_rounded, size: 18),
+              onPressed: s == null || s['id'] == null
+                  ? null
+                  : () async {
+                      final name = '${s['full_name']}';
+                      final cls = '${s['class_name'] ?? 'Class'}';
+                      final apiCertType = _certType == 'tc'
+                          ? 'transfer_certificate'
+                          : (_certType == 'graduation'
+                              ? 'study'
+                              : (_certType == 'badge'
+                                  ? 'achievement'
+                                  : 'id_card'));
+                      String issuedNumber = serial;
+                      bool apiOk = false;
+                      if (s != null && s['id'] != null) {
+                        try {
+                          final resp =
+                              await ApiService().post('/certificates/issue', {
+                            'student_id': s['id'],
+                            'certificate_type': apiCertType,
+                            'purpose': 'Issued from Student Services',
+                            'notify_recipient': true,
+                          });
+                          if (resp is Map &&
+                              resp['certificate_number'] != null) {
+                            issuedNumber = '${resp['certificate_number']}';
+                          }
+                          apiOk = true;
+                        } catch (_) {}
+                      }
+                      if (!apiOk) {
+                        if (hierarchy != null) {
+                          await hierarchy.recordCredential(
+                            studentName: name,
+                            classLabel: cls,
+                            type: _certType,
+                            serial: issuedNumber,
+                          );
+                        } else {
+                          setState(() {
+                            _localIssued.insert(0, {
+                              'student_name': name,
+                              'class_label': cls,
+                              'type': _certType,
+                              'serial': issuedNumber,
+                            });
+                          });
+                        }
+                      } else {
+                        await _loadData();
+                      }
+                      if (mounted) {
+                        if (apiOk) {
+                          EduFlowToast.showSuccess(
+                              context, 'Credential $issuedNumber issued.');
+                        } else {
+                          EduFlowToast.show(context,
+                              'Saved locally only. Server issuance was not confirmed.');
+                        }
+                      }
+                    },
+              icon: const EduFlowIcon(Icons.verified_rounded, size: 18),
               label: const Text('Issue & Log Verifiable Credential'),
             ),
             OutlinedButton.icon(
               onPressed: _openVerifyCertificateDialog,
-              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+              icon: const EduFlowIcon(Icons.qr_code_scanner_rounded, size: 18),
               label: const Text('Verify Certificate'),
             ),
           ],
@@ -1072,96 +1124,114 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          ..._apiCertificates.take(8).map((c) {
-            final revoked = c['status'] == 'revoked';
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: EduFlowCard(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          if (_apiCertificates.isNotEmpty) ...[
+            Text('Server credentials',
+                style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 8),
+            _PagedServiceRecords(
+              key: const ValueKey('student-service-server-credentials'),
+              records: _apiCertificates,
+              rowBuilder: (c) {
+                final revoked = c['status'] == 'revoked';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: EduFlowCard(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            '${c['recipient_name'] ?? 'Student'} · ${(c['certificate_type'] ?? '').toString().toUpperCase()}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                              color: TierPalette.textPrimary(isDark),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${c['recipient_name'] ?? 'Student'} · ${(c['certificate_type'] ?? '').toString().toUpperCase()}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                                color: TierPalette.textPrimary(isDark),
+                              ),
                             ),
-                          ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${c['certificate_number']}',
+                              style: TierPalette.tabular(
+                                TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: revoked
+                                      ? const Color(0xFFEF4444)
+                                      : Theme.of(context).colorScheme.primary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        Text(
-                          '${c['certificate_number']}',
-                          style: TierPalette.tabular(
-                            TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: revoked
-                                  ? const Color(0xFFEF4444)
-                                  : AppConstants.primaryIndigo,
+                        const SizedBox(height: 4),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Code: ${c['verification_code']} · ${revoked ? 'REVOKED' : 'VALID'}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: TierPalette.textSecondary(isDark),
+                              ),
                             ),
-                          ),
+                            if (!revoked &&
+                                auth.hasPermission('certificates.manage'))
+                              TextButton(
+                                onPressed: () =>
+                                    _revokeCertificate(c['id'] as int),
+                                child: const Text('Revoke'),
+                              ),
+                          ],
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Code: ${c['verification_code']} · ${revoked ? 'REVOKED' : 'VALID'}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: TierPalette.textSecondary(isDark),
-                          ),
-                        ),
-                        if (!revoked && auth.hasPermission('certificates.manage'))
-                          TextButton(
-                            onPressed: () => _revokeCertificate(c['id'] as int),
-                            child: const Text('Revoke'),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-          ...issued.take(6).map((c) => Padding(
+                  ),
+                );
+              },
+            ),
+          ],
+          if (issued.isNotEmpty) ...[
+            Text('Local credential records',
+                style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 8),
+            _PagedServiceRecords(
+              key: const ValueKey('student-service-local-credentials'),
+              records: issued,
+              rowBuilder: (c) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: EduFlowCard(
                   padding: const EdgeInsets.all(12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          '${c['student_name']} · ${'${c['type']}'.toUpperCase()}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                            color: TierPalette.textPrimary(isDark),
-                          ),
+                      Text(
+                        '${c['student_name']} · ${'${c['type']}'.toUpperCase()}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                          color: TierPalette.textPrimary(isDark),
                         ),
                       ),
+                      const SizedBox(height: 4),
                       Text(
                         '${c['serial']}',
                         style: TierPalette.tabular(
-                          const TextStyle(
+                          TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
-                            color: AppConstants.primaryIndigo,
+                            color: Theme.of(context).colorScheme.primary,
                           ),
                         ),
                       ),
                     ],
                   ),
                 ),
-              )),
+              ),
+            ),
+          ],
         ],
       ],
     );
@@ -1242,7 +1312,8 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close')),
             FilledButton(
               onPressed: () async {
                 final code = codeCtrl.text.trim();
@@ -1270,202 +1341,145 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
   }
 
   // ---- Module 4: Sports & Athletics (Rosters, Match Schedules, Coaching/PE) ----
+  Widget _serviceSection<T>({
+    required String title,
+    required String emptyText,
+    required IconData icon,
+    required String action,
+    required VoidCallback onPressed,
+    required List<T> records,
+    required Widget Function(T) rowBuilder,
+  }) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
+          child: Text(title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              )),
+        ),
+        EduFlowCard(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (records.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(emptyText,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      )),
+                )
+              else
+                _PagedServiceRecords(
+                  key: ValueKey('student-service-$title'),
+                  records: records,
+                  rowBuilder: rowBuilder,
+                  separated: true,
+                ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: onPressed,
+                icon: EduFlowIcon(icon, size: 20),
+                label: Text(action),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+
+  Widget _serviceRecord(IconData icon, String title, String subtitle,
+      {String? status}) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 40,
+            height: 40,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary.withValues(alpha: .08),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Center(
+                  child: EduFlowIcon(icon,
+                      color: theme.colorScheme.primary, size: 20)),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  )),
+              const SizedBox(height: 4),
+              Text(subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  )),
+              if (status != null) ...[
+                const SizedBox(height: 6),
+                EduFlowStatusBadge.active(label: status, showArrow: false),
+              ],
+            ],
+          )),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSportsAthletics(HierarchyProvider? hierarchy, bool isDark) {
     final rosters = hierarchy?.sportsRosters ?? _localSports;
     final matches = hierarchy?.sportsMatches ?? _localMatches;
     final peSessions = hierarchy?.peSessions ?? _localPeSessions;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'Sports Teams, Match Fixtures & PE Coaching',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 15.5,
-                color: TierPalette.textPrimary(isDark),
-              ),
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                FilledButton.icon(
-                  onPressed: () => _openAddSportSheet(hierarchy),
-                  icon: const Icon(Icons.sports_soccer_rounded, size: 16),
-                  label: const Text('Add Player'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _openAddMatchSheet(hierarchy),
-                  icon: const Icon(Icons.emoji_events_outlined, size: 16),
-                  label: const Text('Add Match'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _openAddPeSheet(hierarchy),
-                  icon: const Icon(Icons.fitness_center_rounded, size: 16),
-                  label: const Text('Add PE Session'),
-                ),
-              ],
-            ),
-          ],
+        _serviceSection(
+          title: 'Team Rosters',
+          emptyText:
+              'No roster entries yet. Add athletes from enrolled students.',
+          icon: Icons.person_add_alt_1_rounded,
+          action: 'Add Player',
+          onPressed: () => _openAddSportSheet(hierarchy),
+          records: rosters,
+          rowBuilder: (r) => _serviceRecord(Icons.sports_soccer_rounded,
+              '${r['student_name']}', '${r['sport']} · ${r['role']}'),
         ),
-        const SizedBox(height: 12),
-        Text(
-          'Team Rosters',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 14,
-            color: TierPalette.textSecondary(isDark),
-          ),
+        _serviceSection(
+          title: 'Match & Tournament Schedules',
+          emptyText: 'No inter-school matches scheduled yet.',
+          icon: Icons.event_available_rounded,
+          action: 'Add Match',
+          onPressed: () => _openAddMatchSheet(hierarchy),
+          records: matches,
+          rowBuilder: (m) => _serviceRecord(Icons.stadium_rounded,
+              '${m['title']}', '${m['date_label']} · ${m['venue']}'),
         ),
-        const SizedBox(height: 6),
-        if (rosters.isEmpty)
-          const EduFlowCard(
-            child: Text(
-                'No sports roster entries yet. Add athletes from enrolled students.'),
-          )
-        else
-          ...rosters.map((r) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: EduFlowCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.emoji_events_rounded,
-                          color: TierPalette.facultyAmber),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${r['student_name']}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: TierPalette.textPrimary(isDark),
-                              ),
-                            ),
-                            Text(
-                              '${r['sport']} · ${r['role']}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: TierPalette.textSecondary(isDark),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              )),
-        const SizedBox(height: 14),
-        Text(
-          'Match & Tournament Schedules',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 14,
-            color: TierPalette.textSecondary(isDark),
-          ),
+        _serviceSection(
+          title: 'Coaching & Physical Education (PE)',
+          emptyText: 'No PE or coaching sessions scheduled yet.',
+          icon: Icons.fitness_center_rounded,
+          action: 'Add PE Session',
+          onPressed: () => _openAddPeSheet(hierarchy),
+          records: peSessions,
+          rowBuilder: (pe) => _serviceRecord(Icons.directions_run_rounded,
+              '${pe['activity']}', '${pe['schedule']} · Coach: ${pe['coach']}'),
         ),
-        const SizedBox(height: 6),
-        if (matches.isEmpty)
-          const EduFlowCard(
-            child: Text('No inter-school matches scheduled yet. Tap Add Match to create a fixture.'),
-          )
-        else
-          ...matches.map((m) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: EduFlowCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.stadium_rounded,
-                          color: AppConstants.primaryIndigo),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${m['title']}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: TierPalette.textPrimary(isDark),
-                              ),
-                            ),
-                            Text(
-                              '${m['date_label']} · ${m['venue']}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: TierPalette.textSecondary(isDark),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              )),
-        const SizedBox(height: 14),
-        Text(
-          'Coaching & Physical Education (PE)',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 14,
-            color: TierPalette.textSecondary(isDark),
-          ),
-        ),
-        const SizedBox(height: 6),
-        if (peSessions.isEmpty)
-          const EduFlowCard(
-            child: Text('No PE & coaching drills logged yet. Tap Add PE Session to schedule conditioning.'),
-          )
-        else
-          ...peSessions.map((pe) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: EduFlowCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.directions_run_rounded,
-                          color: TierPalette.orgTeal),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${pe['activity']}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: TierPalette.textPrimary(isDark),
-                              ),
-                            ),
-                            Text(
-                              '${pe['schedule']} · Coach: ${pe['coach']}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: TierPalette.textSecondary(isDark),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              )),
       ],
     );
   }
@@ -1487,11 +1501,11 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                 controller: titleCtrl,
                 decoration:
                     const InputDecoration(labelText: 'Tournament / Match')),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             TextField(
                 controller: dateCtrl,
                 decoration: const InputDecoration(labelText: 'Date & Kickoff')),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             TextField(
                 controller: venueCtrl,
                 decoration: const InputDecoration(labelText: 'Venue')),
@@ -1544,12 +1558,13 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
           children: [
             TextField(
                 controller: actCtrl,
-                decoration: const InputDecoration(labelText: 'Drill / Activity')),
-            const SizedBox(height: 12),
+                decoration:
+                    const InputDecoration(labelText: 'Drill / Activity')),
+            const SizedBox(height: 14),
             TextField(
                 controller: schedCtrl,
                 decoration: const InputDecoration(labelText: 'Schedule')),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             TextField(
                 controller: coachCtrl,
                 decoration: const InputDecoration(labelText: 'Coach')),
@@ -1622,16 +1637,17 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                 ],
                 onChanged: (v) => setModal(() => sport = v ?? sport),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               if (_students.isNotEmpty)
-                DropdownButtonFormField<int>(
+                EduFlowSearchSelect<int>(
                   value: studentId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Student'),
                   items: _students
                       .map((s) => DropdownMenuItem<int>(
                             value: HierarchyAdapter.asInt(s['id']),
-                            child: Text('${s['full_name']}'),
+                            child: Text('${s['full_name']}',
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
                           ))
                       .toList(),
                   onChanged: (v) {
@@ -1644,7 +1660,7 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                     });
                   },
                 ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               TextField(
                   controller: roleCtrl,
                   decoration: const InputDecoration(labelText: 'Squad Role')),
@@ -1690,141 +1706,29 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
     final events = hierarchy?.clubEvents ?? _localClubEvents;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'Cultural, Music, Science Clubs & Honor Roll',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 15.5,
-                color: TierPalette.textPrimary(isDark),
-              ),
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                FilledButton.icon(
-                  onPressed: () => _openAddClubSheet(hierarchy),
-                  icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                  label: const Text('Enroll'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _openClubEventSheet(hierarchy),
-                  icon: const Icon(Icons.event_available_rounded, size: 16),
-                  label: const Text('Register Event'),
-                ),
-              ],
-            ),
-          ],
+        _serviceSection(
+          title: 'Club Memberships & Student Honors',
+          emptyText: 'No club enrollments yet.',
+          icon: Icons.person_add_alt_1_rounded,
+          action: 'Enroll',
+          onPressed: () => _openAddClubSheet(hierarchy),
+          records: clubs,
+          rowBuilder: (c) => _serviceRecord(Icons.workspace_premium_rounded,
+              '${c['student_name']} · ${c['club']}', '${c['achievement']}'),
         ),
-        const SizedBox(height: 12),
-        Text(
-          'Club Memberships & Student Honors',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 14,
-            color: TierPalette.textSecondary(isDark),
-          ),
+        _serviceSection(
+          title: 'Upcoming Club Events & Competitions',
+          emptyText: 'No club events registered yet.',
+          icon: Icons.event_available_rounded,
+          action: 'Register Event',
+          onPressed: () => _openClubEventSheet(hierarchy),
+          records: events,
+          rowBuilder: (ev) => _serviceRecord(Icons.event_available_rounded,
+              '${ev['title']}', '${ev['club']} · ${ev['date_label']}',
+              status: 'REGISTERED'),
         ),
-        const SizedBox(height: 6),
-        if (clubs.isEmpty)
-          const EduFlowCard(
-            child: Text(
-                'No club enrollments yet. Enroll students in Robotics, Cultural, or Science clubs.'),
-          )
-        else
-          ...clubs.map((c) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: EduFlowCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.workspace_premium_rounded,
-                          color: TierPalette.servicesRose),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${c['student_name']} · ${c['club']}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: TierPalette.textPrimary(isDark),
-                              ),
-                            ),
-                            Text(
-                              '${c['achievement']}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: TierPalette.textSecondary(isDark),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              )),
-        const SizedBox(height: 14),
-        Text(
-          'Upcoming Club Events & Competitions',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 14,
-            color: TierPalette.textSecondary(isDark),
-          ),
-        ),
-        const SizedBox(height: 6),
-        if (events.isEmpty)
-          const EduFlowCard(
-            child: Text('No club events registered yet. Tap Register Event to add one.'),
-          )
-        else
-          ...events.map((ev) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: EduFlowCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${ev['title']}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: TierPalette.textPrimary(isDark),
-                              ),
-                            ),
-                            Text(
-                              '${ev['club']} · ${ev['date_label']}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: TierPalette.textSecondary(isDark),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      EduFlowStatusBadge.active(
-                          label: 'REGISTERED', showArrow: false),
-                    ],
-                  ),
-                ),
-              )),
       ],
     );
   }
@@ -1867,7 +1771,7 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                 ],
                 onChanged: (v) => setModal(() => club = v ?? club),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               TextField(
                   controller: dateCtrl,
                   decoration:
@@ -1915,8 +1819,9 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
     int? studentId = _students.isNotEmpty
         ? HierarchyAdapter.asInt(_students.first['id'])
         : null;
-    String student =
-        _students.isNotEmpty ? '${_students.first['full_name']}' : 'Club Member';
+    String student = _students.isNotEmpty
+        ? '${_students.first['full_name']}'
+        : 'Club Member';
     final achCtrl = TextEditingController(text: 'Honor Roll · Active Member');
 
     await showEduFlowModal<void>(
@@ -1948,16 +1853,17 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                 ],
                 onChanged: (v) => setModal(() => club = v ?? club),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               if (_students.isNotEmpty)
-                DropdownButtonFormField<int>(
+                EduFlowSearchSelect<int>(
                   value: studentId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Student'),
                   items: _students
                       .map((s) => DropdownMenuItem<int>(
                             value: HierarchyAdapter.asInt(s['id']),
-                            child: Text('${s['full_name']}'),
+                            child: Text('${s['full_name']}',
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
                           ))
                       .toList(),
                   onChanged: (v) {
@@ -1970,7 +1876,7 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                     });
                   },
                 ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               TextField(
                   controller: achCtrl,
                   decoration:
@@ -2008,6 +1914,65 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Render a bounded section of an already loaded list. The shared paginator
+/// provides next/previous, row count and a direct page jump. Widget factories
+/// are invoked only for visible page data, never for the whole collection.
+class _PagedServiceRecords<T> extends StatefulWidget {
+  const _PagedServiceRecords({
+    super.key,
+    required this.records,
+    required this.rowBuilder,
+    this.separated = false,
+  });
+
+  final List<T> records;
+  final Widget Function(T) rowBuilder;
+  final bool separated;
+
+  @override
+  State<_PagedServiceRecords<T>> createState() =>
+      _PagedServiceRecordsState<T>();
+}
+
+class _PagedServiceRecordsState<T> extends State<_PagedServiceRecords<T>> {
+  int _page = 0, _size = 10;
+  int get _lastPage =>
+      widget.records.isEmpty ? 0 : (widget.records.length - 1) ~/ _size;
+
+  @override
+  void didUpdateWidget(covariant _PagedServiceRecords<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _page = _page.clamp(0, _lastPage);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final page = _page.clamp(0, _lastPage);
+    final start = page * _size;
+    final end = (start + _size).clamp(0, widget.records.length);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (int i = start; i < end; i++) ...[
+          if (widget.separated && i > start) const Divider(height: 1),
+          widget.rowBuilder(widget.records[i]),
+        ],
+        if (widget.records.length > 10 || _size != 10)
+          EduFlowPaginator(
+            totalItems: widget.records.length,
+            page: page,
+            pageSize: _size,
+            onPageChanged: (v) => setState(() => _page = v),
+            onPageSizeChanged: (v) => setState(() {
+              _size = v;
+              _page = 0;
+            }),
+          ),
+      ],
     );
   }
 }

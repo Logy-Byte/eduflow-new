@@ -46,6 +46,10 @@ class HierarchyProvider extends ChangeNotifier {
   List<Map<String, dynamic>> _clubEvents = [];
 
   bool _localLoaded = false;
+  Future<void>? _remoteRefresh;
+  bool _disposed = false;
+  int _remoteGeneration = 0;
+  Object? _remoteScope;
 
   /// Safe lookup so isolated widget tests that only mount AuthProvider never crash.
   static HierarchyProvider? maybeOf(
@@ -173,7 +177,7 @@ class HierarchyProvider extends ChangeNotifier {
           ),
         );
       }
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     } catch (_) {
       // Safe fallback in test harnesses without SharedPreferences
     }
@@ -225,20 +229,48 @@ class HierarchyProvider extends ChangeNotifier {
     }
   }
 
-  /// Refreshes hierarchy datasets in parallel without throwing on partial 403/401.
-  Future<void> refreshAll({bool force = false}) async {
-    await ensureLocalLoaded();
-    if (_isLoading) return;
+  /// Invalidate only API-backed datasets when the signed-in workspace changes.
+  /// MainNavigationHub is remounted for that scope; old in-flight requests must
+  /// not repopulate the new workspace. Local workflow records are unchanged.
+  void syncRemoteScope(Object scope) {
+    if (_remoteScope == scope) return;
+    _remoteScope = scope;
+    _remoteGeneration++;
+    _remoteRefresh = null;
+    _isLoading = false;
+    _lastSyncedAt = null;
+    _activeWingFilter = null;
+    _classes = [];
+    _teachers = [];
+    _subjects = [];
+    _timetableSlots = [];
+    _workload = [];
+    _students = [];
+    _exams = [];
+    _shifts = [];
+  }
+
+  /// Refresh hierarchy once for concurrent callers. Retained snapshots remain
+  /// visible while data is fetched; consumers await the same operation.
+  Future<void> refreshAll({bool force = false}) {
+    if (_remoteRefresh != null) return _remoteRefresh!;
     if (!force &&
         _lastSyncedAt != null &&
         DateTime.now().difference(_lastSyncedAt!).inSeconds < 15 &&
-        _classes.isNotEmpty) {
-      return;
-    }
+        _classes.isNotEmpty) return Future.value();
+    final generation = _remoteGeneration;
+    final result = _refreshRemote(generation);
+    _remoteRefresh = result.whenComplete(() {
+      if (generation == _remoteGeneration) _remoteRefresh = null;
+    });
+    return _remoteRefresh!;
+  }
 
+  Future<void> _refreshRemote(int generation) async {
+    await ensureLocalLoaded();
+    if (_disposed || generation != _remoteGeneration) return;
     _isLoading = true;
     notifyListeners();
-
     final results = await Future.wait<List<dynamic>>([
       _safeGetList('/classes'),
       _safeGetList('/teachers'),
@@ -249,7 +281,7 @@ class HierarchyProvider extends ChangeNotifier {
       _safeGetList('/exams'),
       _safeGetList('/shifts'),
     ]);
-
+    if (_disposed || generation != _remoteGeneration) return;
     _classes = results[0];
     _teachers = results[1];
     _subjects = results[2];
@@ -261,6 +293,13 @@ class HierarchyProvider extends ChangeNotifier {
     _lastSyncedAt = DateTime.now();
     _isLoading = false;
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _remoteGeneration++;
+    super.dispose();
   }
 
   // ---- Tier 7 Operational Mutations ----

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import 'core/constants.dart';
 import 'state/auth_provider.dart';
 import 'state/hierarchy_provider.dart';
 import 'widgets/app_shell.dart';
+import 'widgets/theme_mode_reveal.dart';
 import 'screens/welcome_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/reset_password_screen.dart';
@@ -63,33 +65,56 @@ void main() async {
 }
 
 class EduFlowApp extends StatelessWidget {
-  const EduFlowApp({super.key});
+  const EduFlowApp({
+    super.key,
+    this.showWelcome = false,
+    this.previewCredentials,
+  });
+  final bool showWelcome;
+  final ({String email, String password})? previewCredentials;
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
 
-    return MaterialApp(
-      title: 'EduFlow — School & University OS',
-      debugShowCheckedModeBanner: false,
-      theme: AppConstants.themeFor(auth.accent, Brightness.light),
-      darkTheme: AppConstants.themeFor(auth.accent, Brightness.dark),
-      themeMode: auth.isDarkMode ? ThemeMode.dark : ThemeMode.light,
-      home: const AppStartupScreen(),
+    final dark = auth.isDarkMode;
+    return ThemeModeReveal(
+      dark: dark,
+      builder: (context, revealing) => MaterialApp(
+        title: 'EduFlow — School & University OS',
+        debugShowCheckedModeBanner: false,
+        theme: AppConstants.themeFor(auth.accent, Brightness.light),
+        darkTheme: AppConstants.themeFor(auth.accent, Brightness.dark),
+        themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+        // The radial reveal is the only transition during a theme toggle.
+        // Other appearance changes retain MaterialApp's normal interpolation.
+        themeAnimationDuration: revealing
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        home: AppStartupScreen(
+          showWelcome: showWelcome,
+          previewCredentials: previewCredentials,
+        ),
+      ),
     );
   }
 }
 
 class AppStartupScreen extends StatefulWidget {
-  const AppStartupScreen({super.key});
-
+  const AppStartupScreen({
+    super.key,
+    this.showWelcome = false,
+    this.previewCredentials,
+  });
+  final bool showWelcome;
+  final ({String email, String password})? previewCredentials;
 
   @override
   State<AppStartupScreen> createState() => _AppStartupScreenState();
 }
 
 class _AppStartupScreenState extends State<AppStartupScreen> {
-  bool _showDashboard = false;
+  bool _welcomeComplete = false;
   bool _wasAuthenticated = false;
   bool _resetHandled = false;
 
@@ -107,24 +132,35 @@ class _AppStartupScreenState extends State<AppStartupScreen> {
 
     if (auth.isAuthenticated) {
       _wasAuthenticated = true;
-      _showDashboard = true;
-      return const MainNavigationHub();
+      _welcomeComplete = true;
+      final scope = (auth.user?.id, auth.org?.id, auth.activeCampusId);
+      // A new workspace must never display the previous campus's cached API
+      // data during its first frame or inherit a stale in-flight refresh.
+      HierarchyProvider.maybeOf(context, listen: false)?.syncRemoteScope(scope);
+      return MainNavigationHub(key: ValueKey(scope));
     }
 
     if (_wasAuthenticated) {
+      HierarchyProvider.maybeOf(
+        context,
+        listen: false,
+      )?.syncRemoteScope('signed-out');
       _wasAuthenticated = false;
-      _showDashboard = false;
-      return const LoginScreen(startAtForm: true);
+      _welcomeComplete = true;
     }
 
-    if (AppConstants.isTenantScopedDomain) {
-      return const LoginScreen(startAtForm: true);
+    // No unauthenticated path may mount the workspace. A valid, verified
+    // session is the only way to reach the dashboard.
+    if (widget.showWelcome &&
+        !_welcomeComplete &&
+        !AppConstants.isTenantScopedDomain) {
+      return WelcomeScreen(
+        onContinue: () => setState(() => _welcomeComplete = true),
+      );
     }
-
-    if (_showDashboard) return const MainNavigationHub();
-
-    return WelcomeScreen(
-      onContinue: () => setState(() => _showDashboard = true),
+    return LoginScreen(
+      startAtForm: true,
+      previewCredentials: widget.previewCredentials,
     );
   }
 }
@@ -138,7 +174,7 @@ class MainNavigationHub extends StatefulWidget {
 
 class _MainNavigationHubState extends State<MainNavigationHub> {
   late final List<int> _navigationStack;
-  late final List<Widget> _screenStack;
+  late final Map<int, Widget> _screenCache;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _isDrawerOpen = false;
 
@@ -146,7 +182,7 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
   void initState() {
     super.initState();
     _navigationStack = [0];
-    _screenStack = [_screenFor(0)];
+    _screenCache = {0: _screenFor(0)};
   }
 
   void _onNavigate(int index) {
@@ -155,15 +191,20 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
 
     setState(() {
       _navigationStack.add(index);
-      _screenStack.add(_screenFor(index));
+      // Preserve back history as tiny route IDs, not a new mounted screen
+      // tree for every tab tap. Each visited destination has one instance.
+      // Repeated visits retain drafts and scroll; hidden tickers are muted.
+      _screenCache.putIfAbsent(index, () => _screenFor(index));
     });
   }
 
   void _onBack() {
     if (_navigationStack.length <= 1) return;
     setState(() {
-      _navigationStack.removeLast();
-      _screenStack.removeLast();
+      final removed = _navigationStack.removeLast();
+      if (removed != 0 && !_navigationStack.contains(removed)) {
+        _screenCache.remove(removed);
+      }
     });
   }
 
@@ -262,9 +303,28 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         onDestinationSelected: _onNavigate,
         scaffoldKey: _scaffoldKey,
         onDrawerChanged: _onDrawerChanged,
-        child: IndexedStack(
-          index: _screenStack.length - 1,
-          children: _screenStack,
+        // A full-screen opacity transition creates an extra compositor layer
+        // and competes with the dock on slower GPUs. Render the destination
+        // immediately; the dock and small controls provide local motion.
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final entry in _screenCache.entries)
+              Offstage(
+                key: ValueKey('workspace-route-${entry.key}'),
+                offstage: entry.key != _navigationStack.last,
+                child: TickerMode(
+                  enabled: entry.key == _navigationStack.last,
+                  child: ExcludeFocus(
+                    excluding: entry.key != _navigationStack.last,
+                    child: HeroMode(
+                      enabled: entry.key == _navigationStack.last,
+                      child: RepaintBoundary(child: entry.value),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

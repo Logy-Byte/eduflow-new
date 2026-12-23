@@ -1,3 +1,4 @@
+import 'eduflow_module_scaffold.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api_service.dart';
@@ -16,8 +17,18 @@ class TransportFeeRun extends StatefulWidget {
 
 class _TransportFeeRunState extends State<TransportFeeRun> {
   static const _months = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
   ];
 
   late int _year;
@@ -36,8 +47,7 @@ class _TransportFeeRunState extends State<TransportFeeRun> {
     _load();
   }
 
-  String get _monthKey =>
-      '$_year-${_month.toString().padLeft(2, '0')}';
+  String get _monthKey => '$_year-${_month.toString().padLeft(2, '0')}';
 
   String get _monthLabel => '${_months[_month - 1]} $_year';
 
@@ -88,6 +98,7 @@ class _TransportFeeRunState extends State<TransportFeeRun> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text('Bill transport for $_monthLabel?'),
         content: Text(
             'This creates $count invoice(s) totalling ₹$total. A student already billed for $_monthLabel is skipped, so running it again cannot charge anyone twice.'),
@@ -139,8 +150,8 @@ class _TransportFeeRunState extends State<TransportFeeRun> {
               icon: const Icon(Icons.chevron_left_rounded),
             ),
             Text(_monthLabel,
-                style: const TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.bold)),
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             IconButton(
               tooltip: 'Next month',
               onPressed: () => _step(1),
@@ -161,7 +172,7 @@ class _TransportFeeRunState extends State<TransportFeeRun> {
           Expanded(
             child: Center(
               child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -245,7 +256,7 @@ class _TransportFeeRunState extends State<TransportFeeRun> {
                 final billed = row['already_billed'] == true;
                 final amount = (row['amount'] as num?) ?? 0;
                 final stop = row['stop_name']?.toString();
-                return Card(
+                return EduFlowModuleCard(
                   margin: EdgeInsets.zero,
                   child: ListTile(
                     dense: true,

@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
-/// 3D-styled School Building Illustration rendered via CustomPainter.
+/// Original architectural school model, rendered offline with Blender.
+/// Transparent cutout works on both light and dark surfaces without a backdrop.
 class SchoolBuildingIllustration extends StatelessWidget {
   final double size;
   const SchoolBuildingIllustration({super.key, this.size = 140});
@@ -10,152 +11,15 @@ class SchoolBuildingIllustration extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: size,
-      height: size * 0.9,
-      child: CustomPaint(
-        painter: _SchoolBuildingPainter(),
+      height: size * 0.62,
+      child: Image.asset(
+        'assets/illustrations/school-building.webp',
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        excludeFromSemantics: true,
       ),
     );
   }
-}
-
-class _SchoolBuildingPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-
-    // Soft ground shadow
-    final shadowPaint = Paint()
-      ..color = const Color(0x221E1B4B)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(w * 0.5, h * 0.88), width: w * 0.88, height: h * 0.16),
-      shadowPaint,
-    );
-
-    // Green bushes / trees at base
-    final bushPaint1 = Paint()..color = const Color(0xFF48BB78);
-    final bushPaint2 = Paint()..color = const Color(0xFF38A169);
-    canvas.drawCircle(Offset(w * 0.14, h * 0.82), w * 0.08, bushPaint2);
-    canvas.drawCircle(Offset(w * 0.22, h * 0.84), w * 0.07, bushPaint1);
-    canvas.drawCircle(Offset(w * 0.78, h * 0.84), w * 0.07, bushPaint1);
-    canvas.drawCircle(Offset(w * 0.86, h * 0.82), w * 0.08, bushPaint2);
-
-    // Main school building wall base (Left & Right Wings)
-    final wallBasePaint = Paint()..color = const Color(0xFFF3E8FF); // light lilac/brick
-    final wallShadowPaint = Paint()..color = const Color(0xFFD8B4FE);
-    final wallRoofPaint = Paint()..color = const Color(0xFF6B46C1);
-    final roofAccentPaint = Paint()..color = const Color(0xFF805AD5);
-
-    // Left Wing
-    final leftWingRect = Rect.fromLTWH(w * 0.16, h * 0.46, w * 0.24, h * 0.38);
-    canvas.drawRRect(RRect.fromRectAndRadius(leftWingRect, const Radius.circular(4)), wallBasePaint);
-
-    // Right Wing
-    final rightWingRect = Rect.fromLTWH(w * 0.60, h * 0.46, w * 0.24, h * 0.38);
-    canvas.drawRRect(RRect.fromRectAndRadius(rightWingRect, const Radius.circular(4)), wallBasePaint);
-
-    // Center Main Hall & Tower
-    final centerTowerRect = Rect.fromLTWH(w * 0.34, h * 0.36, w * 0.32, h * 0.48);
-    canvas.drawRRect(RRect.fromRectAndRadius(centerTowerRect, const Radius.circular(4)), Paint()..color = const Color(0xFFE9D5FF));
-
-    // Side Roofs (Pitched)
-    final leftRoof = Path()
-      ..moveTo(w * 0.13, h * 0.46)
-      ..lineTo(w * 0.28, h * 0.34)
-      ..lineTo(w * 0.41, h * 0.46)
-      ..close();
-    canvas.drawPath(leftRoof, wallRoofPaint);
-
-    final rightRoof = Path()
-      ..moveTo(w * 0.59, h * 0.46)
-      ..lineTo(w * 0.72, h * 0.34)
-      ..lineTo(w * 0.87, h * 0.46)
-      ..close();
-    canvas.drawPath(rightRoof, wallRoofPaint);
-
-    // Central Tower Roof / Cupola
-    final towerRoof = Path()
-      ..moveTo(w * 0.31, h * 0.36)
-      ..lineTo(w * 0.50, h * 0.18)
-      ..lineTo(w * 0.69, h * 0.36)
-      ..close();
-    canvas.drawPath(towerRoof, Paint()..color = const Color(0xFF553C9A));
-
-    // Little Flag on Tower
-    final polePaint = Paint()
-      ..color = const Color(0xFFCBD5E1)
-      ..strokeWidth = 2;
-    canvas.drawLine(Offset(w * 0.5, h * 0.18), Offset(w * 0.5, h * 0.08), polePaint);
-    final flagPath = Path()
-      ..moveTo(w * 0.5, h * 0.08)
-      ..lineTo(w * 0.62, h * 0.12)
-      ..lineTo(w * 0.5, h * 0.16)
-      ..close();
-    canvas.drawPath(flagPath, Paint()..color = const Color(0xFFEF4444));
-
-    // Clock Face in Center Pediment
-    final clockBg = Paint()..color = Colors.white;
-    canvas.drawCircle(Offset(w * 0.5, h * 0.28), w * 0.045, clockBg);
-    final clockBorder = Paint()
-      ..color = const Color(0xFF4C1D95)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-    canvas.drawCircle(Offset(w * 0.5, h * 0.28), w * 0.045, clockBorder);
-    final clockHands = Paint()
-      ..color = const Color(0xFF1E1B4B)
-      ..strokeWidth = 1.5
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(w * 0.5, h * 0.28), Offset(w * 0.5, h * 0.25), clockHands);
-    canvas.drawLine(Offset(w * 0.5, h * 0.28), Offset(w * 0.525, h * 0.28), clockHands);
-
-    // Windows on Left Wing (2 rows of 2)
-    final winPaint = Paint()..color = const Color(0xFF93C5FD);
-    final winFrame = Paint()
-      ..color = const Color(0xFF3B82F6)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-
-    void drawWindow(double x, double y, double ww, double hh) {
-      final r = RRect.fromRectAndRadius(Rect.fromLTWH(x, y, ww, hh), const Radius.circular(2));
-      canvas.drawRRect(r, winPaint);
-      canvas.drawRRect(r, winFrame);
-    }
-
-    // Left Wing Windows
-    drawWindow(w * 0.19, h * 0.52, w * 0.065, h * 0.08);
-    drawWindow(w * 0.29, h * 0.52, w * 0.065, h * 0.08);
-    drawWindow(w * 0.19, h * 0.66, w * 0.065, h * 0.08);
-    drawWindow(w * 0.29, h * 0.66, w * 0.065, h * 0.08);
-
-    // Right Wing Windows
-    drawWindow(w * 0.64, h * 0.52, w * 0.065, h * 0.08);
-    drawWindow(w * 0.74, h * 0.52, w * 0.065, h * 0.08);
-    drawWindow(w * 0.64, h * 0.66, w * 0.065, h * 0.08);
-    drawWindow(w * 0.74, h * 0.66, w * 0.065, h * 0.08);
-
-    // Center Hall Pillars & Entrance
-    final pillarPaint = Paint()..color = Colors.white;
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.38, h * 0.44, w * 0.035, h * 0.34), const Radius.circular(2)), pillarPaint);
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.585, h * 0.44, w * 0.035, h * 0.34), const Radius.circular(2)), pillarPaint);
-
-    // Grand Entrance Arch & Door
-    final doorArch = Path()
-      ..moveTo(w * 0.44, h * 0.78)
-      ..lineTo(w * 0.44, h * 0.62)
-      ..quadraticBezierTo(w * 0.5, h * 0.56, w * 0.56, h * 0.62)
-      ..lineTo(w * 0.56, h * 0.78)
-      ..close();
-    canvas.drawPath(doorArch, Paint()..color = const Color(0xFF312E81));
-
-    // Steps
-    final stepPaint = Paint()..color = const Color(0xFFE2E8F0);
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.40, h * 0.78, w * 0.20, h * 0.03), const Radius.circular(1)), stepPaint);
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.37, h * 0.81, w * 0.26, h * 0.03), const Radius.circular(1)), stepPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// 3D-styled Wallet / Fee Briefcase Illustration.
@@ -264,7 +128,7 @@ class _NotebookPainter extends CustomPainter {
     );
 
     // Book cover (blue gradient)
-    final coverPaint = Paint()..color = const Color(0xFF6366F1);
+    final coverPaint = Paint()..color = const Color(0xFF3976D2);
     final pagesPaint = Paint()..color = Colors.white;
 
     // Slanted notebook shape
@@ -342,7 +206,7 @@ class CircularAttendanceGauge extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F172A),
+                  color: Color(0xFF111820),
                 ),
               ),
             ],

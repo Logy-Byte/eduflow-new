@@ -1,5 +1,9 @@
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import 'package:eduflow_app/widgets/eduflow_date_picker.dart';
 import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
+import 'eduflow_edit_guard.dart';
 
 String _date(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -12,7 +16,7 @@ Future<Map<String, dynamic>?> showIssueBookForm(
   required List<dynamic> people,
   DateTime? today,
 }) {
-  return showEduFlowModal<Map<String, dynamic>>(
+  return showEduFlowPage<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _IssueForm(
         bookTitle: bookTitle, people: people, today: today ?? DateTime.now()),
@@ -37,114 +41,120 @@ class _IssueFormState extends State<_IssueForm> {
 
   @override
   Widget build(BuildContext context) {
-    return EduFlowFormSheet(
-      title: 'Issue "${widget.bookTitle}"',
-      subtitle: 'Assign book loan to student or teacher with due date',
-      icon: Icons.book_online_outlined,
-      body: Form(
-        key: _key,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            DropdownButtonFormField<int>(
-              value: _userId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Borrower',
-                prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
-              ),
-              items: widget.people
-                  .map((p) => DropdownMenuItem<int>(
-                      value: p['user_id'] as int,
-                      child: Text('${p['full_name']}')))
-                  .toList(),
-              onChanged: (v) => setState(() => _userId = v),
-              validator: (v) => v == null ? 'Choose a borrower' : null,
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? const Color(0xFF1E293B)
-                    : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF334155)
-                      : const Color(0xFFE2E8F0),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.calendar_month_outlined,
-                    size: 20,
-                    color: Theme.of(context).colorScheme.primary,
+    return EduFlowDirtyGuard(
+        dirty: _userId != null ||
+            _date(_due) != _date(widget.today.add(const Duration(days: 14))),
+        child: EduFlowFormSheet(
+          title: 'Issue "${widget.bookTitle}"',
+          subtitle: 'Assign book loan to student or teacher with due date',
+          icon: Icons.book_online_outlined,
+          body: Form(
+            key: _key,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                EduFlowSearchSelect<int>(
+                  value: _userId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Borrower',
+                    prefixIcon:
+                        EduFlowIcon(Icons.person_outline_rounded, size: 20),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Return Due Date',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurface
-                                .withOpacity(0.6),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _date(_due),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+                  items: widget.people
+                      .map((p) => DropdownMenuItem<int>(
+                          value: p['user_id'] as int,
+                          child: Text('${p['full_name']}')))
+                      .toList(),
+                  onChanged: (v) => setState(() => _userId = v),
+                  validator: (v) => v == null ? 'Choose a borrower' : null,
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF1B242E)
+                        : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF34404B)
+                          : const Color(0xFFE2E8F0),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Change due date',
-                    icon: const Icon(Icons.edit_calendar_outlined),
-                    onPressed: () async {
-                      final d = await showDatePicker(
-                        context: context,
-                        initialDate: _due,
-                        firstDate: widget.today,
-                        lastDate: widget.today.add(const Duration(days: 365)),
-                      );
-                      if (d != null) setState(() => _due = d);
-                    },
+                  child: Row(
+                    children: [
+                      EduFlowIcon(
+                        Icons.calendar_month_outlined,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Return Due Date',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurface
+                                    .withOpacity(0.6),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _date(_due),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Change due date',
+                        icon: const EduFlowIcon(Icons.edit_calendar_outlined),
+                        onPressed: () async {
+                          final d = await showEduFlowDatePicker(
+                            context: context,
+                            initialDate: _due,
+                            firstDate: widget.today,
+                            lastDate:
+                                widget.today.add(const Duration(days: 365)),
+                          );
+                          if (d != null && mounted) setState(() => _due = d);
+                        },
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: () {
+                if (!_key.currentState!.validate()) return;
+                Navigator.pop(
+                    context, {'user_id': _userId, 'due_date': _date(_due)});
+              },
+              child: const Text('Issue'),
             ),
           ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        const SizedBox(width: 8),
-        FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            Navigator.pop(
-                context, {'user_id': _userId, 'due_date': _date(_due)});
-          },
-          child: const Text('Issue'),
-        ),
-      ],
-    );
+        ));
   }
 }
 
@@ -160,7 +170,7 @@ bool isOverdue(dynamic dueDate, DateTime today) {
 /// Staff must enter the fine for an overdue return; 0 is a deliberate entry.
 /// Returns the amount, or null if cancelled.
 Future<double?> showFineDialog(BuildContext context, {required String title}) {
-  return showEduFlowModal<double>(
+  return showEduFlowPage<double>(
     context: context,
     builder: (ctx) => _FineDialog(title: title),
   );
@@ -186,47 +196,54 @@ class _FineDialogState extends State<_FineDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return EduFlowFormSheet(
-      title: widget.title,
-      subtitle: 'This book is overdue. Enter collected fine, or 0 for none.',
-      icon: Icons.payments_outlined,
-      body: Form(
-        key: _key,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextFormField(
-              controller: _amount,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Fine amount',
-                hintText: 'e.g. 10 or 0',
-                prefixIcon: Icon(Icons.currency_rupee_rounded, size: 20),
-              ),
-              validator: (v) {
-                final n = double.tryParse((v ?? '').trim());
-                return (n == null || n < 0) ? 'Enter 0 or more' : null;
+    return EduFlowDirtyGuard(
+        dirty: _amount.text.isNotEmpty,
+        child: EduFlowFormSheet(
+          title: widget.title,
+          subtitle:
+              'This book is overdue. Enter collected fine, or 0 for none.',
+          icon: Icons.payments_outlined,
+          body: Form(
+            key: _key,
+            onChanged: () => setState(() {}),
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFormField(
+                  controller: _amount,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Fine amount',
+                    hintText: 'e.g. 10 or 0',
+                    prefixIcon:
+                        EduFlowIcon(Icons.currency_rupee_rounded, size: 20),
+                  ),
+                  validator: (v) {
+                    final n = double.tryParse((v ?? '').trim());
+                    return (n == null || n < 0) ? 'Enter 0 or more' : null;
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: () {
+                if (!_key.currentState!.validate()) return;
+                Navigator.pop(context, double.parse(_amount.text.trim()));
               },
+              child: const Text('Return book'),
             ),
           ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        const SizedBox(width: 8),
-        FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            Navigator.pop(context, double.parse(_amount.text.trim()));
-          },
-          child: const Text('Return book'),
-        ),
-      ],
-    );
+        ));
   }
 }
 
@@ -236,11 +253,11 @@ Future<Map<String, dynamic>?> showReturnBookDialog(
   BuildContext context, {
   required List<dynamic> issues,
 }) {
-  return showDialog<Map<String, dynamic>>(
+  return showEduFlowDataPage<Map<String, dynamic>>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => EduFlowDataPage(
       title: const Text('Books out'),
-      content: SizedBox(
+      body: SizedBox(
         width: 460,
         child: issues.isEmpty
             ? const Text('No books are out right now.')
@@ -253,8 +270,8 @@ Future<Map<String, dynamic>?> showReturnBookDialog(
                       subtitle: Text(
                           '${i['user_name'] ?? 'Borrower'} • due ${i['due_date'] ?? '-'}'),
                       trailing: TextButton(
-                        onPressed: () =>
-                            Navigator.pop(ctx, Map<String, dynamic>.from(i as Map)),
+                        onPressed: () => Navigator.pop(
+                            ctx, Map<String, dynamic>.from(i as Map)),
                         child: const Text('Return'),
                       ),
                     ),

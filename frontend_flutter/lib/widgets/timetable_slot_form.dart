@@ -1,8 +1,12 @@
+import 'eduflow_spring_switch.dart';
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import '../core/api_service.dart';
 import '../core/hierarchy_adapter.dart';
 import '../core/tier_theme.dart';
 import 'eduflow_form_sheet.dart';
+import 'eduflow_edit_guard.dart';
 
 final _time = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
 
@@ -19,17 +23,25 @@ Future<Map<String, dynamic>?> showTimetableSlotForm(
   int dayOfWeek = 0,
   int? classId,
   int? shiftId,
+  int initialPeriod = 1,
+  bool initialLeisure = false,
+  bool fullPage = false,
 }) {
-  return showEduFlowModal<Map<String, dynamic>>(
-    context: context,
-    builder: (ctx) => _SlotForm(
-      subjects: subjects,
-      teachers: teachers,
-      dayOfWeek: dayOfWeek,
-      classId: classId,
-      shiftId: shiftId,
-    ),
-  );
+  Widget builder(BuildContext ctx) => _SlotForm(
+        subjects: subjects,
+        teachers: teachers,
+        dayOfWeek: dayOfWeek,
+        classId: classId,
+        shiftId: shiftId,
+        initialPeriod: initialPeriod,
+        initialLeisure: initialLeisure,
+        fullPage: fullPage,
+      );
+  return fullPage
+      ? showEduFlowPage<Map<String, dynamic>>(
+          context: context, builder: builder)
+      : showEduFlowModal<Map<String, dynamic>>(
+          context: context, builder: builder);
 }
 
 class _SlotForm extends StatefulWidget {
@@ -38,6 +50,8 @@ class _SlotForm extends StatefulWidget {
   final int dayOfWeek;
   final int? classId;
   final int? shiftId;
+  final int initialPeriod;
+  final bool initialLeisure, fullPage;
 
   const _SlotForm({
     required this.subjects,
@@ -45,6 +59,9 @@ class _SlotForm extends StatefulWidget {
     required this.dayOfWeek,
     this.classId,
     this.shiftId,
+    required this.initialPeriod,
+    required this.initialLeisure,
+    required this.fullPage,
   });
 
   @override
@@ -53,7 +70,7 @@ class _SlotForm extends StatefulWidget {
 
 class _SlotFormState extends State<_SlotForm> {
   final _key = GlobalKey<FormState>();
-  final _period = TextEditingController(text: '1');
+  late final TextEditingController _period;
   final _start = TextEditingController(text: '09:00');
   final _end = TextEditingController(text: '09:45');
 
@@ -61,11 +78,14 @@ class _SlotFormState extends State<_SlotForm> {
   int? _teacherId;
   bool _isLeisure = false;
   bool _checkingAvail = false;
+  int _availabilityRequest = 0;
   Map<int, Map<String, dynamic>> _availabilityByUserId = {};
 
   @override
   void initState() {
     super.initState();
+    _period = TextEditingController(text: widget.initialPeriod.toString());
+    _isLeisure = widget.initialLeisure;
     _refreshAvailability();
   }
 
@@ -78,6 +98,7 @@ class _SlotFormState extends State<_SlotForm> {
   }
 
   Future<void> _refreshAvailability() async {
+    final request = ++_availabilityRequest;
     final periodNum = int.tryParse(_period.text.trim());
     final startStr = _start.text.trim();
     final endStr = _end.text.trim();
@@ -95,7 +116,7 @@ class _SlotFormState extends State<_SlotForm> {
           if (widget.shiftId != null) 'shift_id': widget.shiftId,
         },
       );
-      if (!mounted) return;
+      if (!mounted || request != _availabilityRequest) return;
       final map = <int, Map<String, dynamic>>{};
       if (res is List) {
         for (final item in res) {
@@ -117,7 +138,8 @@ class _SlotFormState extends State<_SlotForm> {
         _checkingAvail = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _checkingAvail = false);
+      if (mounted && request == _availabilityRequest)
+        setState(() => _checkingAvail = false);
     }
   }
 
@@ -135,8 +157,14 @@ class _SlotFormState extends State<_SlotForm> {
                 })
             .toList();
 
-    return EduFlowFormSheet(
-      title: 'Add session',
+    final dirty = _period.text != widget.initialPeriod.toString() ||
+        _start.text != '09:00' ||
+        _end.text != '09:45' ||
+        _isLeisure != widget.initialLeisure ||
+        _subjectId != null ||
+        _teacherId != null;
+    final content = EduFlowFormSheet(
+      title: _isLeisure ? 'Add break / leisure' : 'Add session',
       subtitle:
           'Schedule subject or leisure period with automatic shift & clash lock',
       icon: Icons.schedule_rounded,
@@ -145,7 +173,7 @@ class _SlotFormState extends State<_SlotForm> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SwitchListTile.adaptive(
+            EduFlowSpringSwitchTile(
               contentPadding: EdgeInsets.zero,
               value: _isLeisure,
               title: const Text(
@@ -171,7 +199,8 @@ class _SlotFormState extends State<_SlotForm> {
               decoration: const InputDecoration(
                 labelText: 'Period number (1 to 8)',
                 hintText: 'e.g. 1',
-                prefixIcon: Icon(Icons.format_list_numbered_rounded, size: 20),
+                prefixIcon:
+                    EduFlowIcon(Icons.format_list_numbered_rounded, size: 20),
               ),
               onChanged: (_) => _refreshAvailability(),
               validator: (v) {
@@ -190,7 +219,8 @@ class _SlotFormState extends State<_SlotForm> {
                     decoration: const InputDecoration(
                       labelText: 'Start time',
                       hintText: '09:00',
-                      prefixIcon: Icon(Icons.access_time_rounded, size: 20),
+                      prefixIcon:
+                          EduFlowIcon(Icons.access_time_rounded, size: 20),
                     ),
                     onChanged: (_) => _refreshAvailability(),
                     validator: (v) => _time.hasMatch((v ?? '').trim())
@@ -205,12 +235,14 @@ class _SlotFormState extends State<_SlotForm> {
                     decoration: const InputDecoration(
                       labelText: 'End time',
                       hintText: '09:45',
-                      prefixIcon: Icon(Icons.timer_off_outlined, size: 20),
+                      prefixIcon:
+                          EduFlowIcon(Icons.timer_off_outlined, size: 20),
                     ),
                     onChanged: (_) => _refreshAvailability(),
                     validator: (v) {
                       final e = (v ?? '').trim();
-                      if (!_time.hasMatch(e)) return 'Use 24 hour time like 09:00';
+                      if (!_time.hasMatch(e))
+                        return 'Use 24 hour time like 09:00';
                       final s = _start.text.trim();
                       if (_time.hasMatch(s) && e.compareTo(s) <= 0) {
                         return 'End must be after the start';
@@ -223,12 +255,12 @@ class _SlotFormState extends State<_SlotForm> {
             ),
             if (!_isLeisure) ...[
               const SizedBox(height: 14),
-              DropdownButtonFormField<int>(
+              EduFlowSearchSelect<int>(
                 value: _subjectId,
                 isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Subject *',
-                  prefixIcon: Icon(Icons.menu_book_outlined, size: 20),
+                  prefixIcon: EduFlowIcon(Icons.menu_book_outlined, size: 20),
                 ),
                 items: widget.subjects.map((s) {
                   final sid = HierarchyAdapter.asInt(s['id']);
@@ -263,14 +295,15 @@ class _SlotFormState extends State<_SlotForm> {
                     !_isLeisure && v == null ? 'Choose a subject' : null,
               ),
               const SizedBox(height: 14),
-              DropdownButtonFormField<int>(
+              EduFlowSearchSelect<int>(
                 value: _teacherId,
                 isExpanded: true,
                 decoration: InputDecoration(
                   labelText: _checkingAvail
                       ? 'Faculty (checking availability...)'
                       : 'Faculty / Lecturer (shift & clash checked)',
-                  prefixIcon: const Icon(Icons.person_outline_rounded, size: 20),
+                  prefixIcon:
+                      const EduFlowIcon(Icons.person_outline_rounded, size: 20),
                 ),
                 items: availList.map((t) {
                   final uid = HierarchyAdapter.asInt(t['user_id']);
@@ -284,9 +317,7 @@ class _SlotFormState extends State<_SlotForm> {
                       children: [
                         Expanded(
                           child: Text(
-                            avail || reason == null
-                                ? name
-                                : '$name — $reason',
+                            avail || reason == null ? name : '$name — $reason',
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: avail ? null : Colors.grey,
@@ -296,7 +327,7 @@ class _SlotFormState extends State<_SlotForm> {
                           ),
                         ),
                         if (!avail)
-                          const Icon(Icons.block_rounded,
+                          const EduFlowIcon(Icons.block_rounded,
                               size: 16, color: Colors.redAccent),
                       ],
                     ),
@@ -310,7 +341,7 @@ class _SlotFormState extends State<_SlotForm> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.of(context).maybePop(),
           child: const Text('Cancel'),
         ),
         const SizedBox(width: 8),
@@ -330,5 +361,8 @@ class _SlotFormState extends State<_SlotForm> {
         ),
       ],
     );
+    return widget.fullPage
+        ? EduFlowDirtyGuard(dirty: dirty, child: content)
+        : content;
   }
 }

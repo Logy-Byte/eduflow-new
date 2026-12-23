@@ -1,3 +1,9 @@
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/app_shell.dart';
+import '../widgets/eduflow_paginator.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
@@ -23,10 +29,16 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
 
   String _channel = 'email'; // email, sms, call, whatsapp
   String _category = 'general';
-  String _audience = 'parents'; // manual, all, students, parents, teachers, support_staff
-  String _callMode = 'one_way_tts'; // one_way_tts, one_way_audio, interactive_ai
+  String _audience =
+      'parents'; // manual, all, students, parents, teachers, support_staff
+  String _callMode =
+      'one_way_tts'; // one_way_tts, one_way_audio, interactive_ai
   String _logFilterChannel = 'all';
+  String _logQuery = '';
   int? _classId;
+  int _logPage = 0, _logPageSize = 10;
+  int _campaignPage = 0, _campaignPageSize = 10;
+  int _dndPage = 0, _dndPageSize = 10;
 
   Map<String, dynamic> _categoriesMap = {};
   List<dynamic> _presets = [];
@@ -35,6 +47,8 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
   List<dynamic> _campaigns = [];
   List<dynamic> _optOuts = [];
 
+  final _dndCtrl = TextEditingController();
+  final _logSearchCtrl = TextEditingController();
   final _recipientsCtrl = TextEditingController();
   final _subjectCtrl = TextEditingController();
   final _messageCtrl = TextEditingController();
@@ -63,6 +77,8 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
 
   @override
   void dispose() {
+    _dndCtrl.dispose();
+    _logSearchCtrl.dispose();
     _recipientsCtrl.dispose();
     _subjectCtrl.dispose();
     _messageCtrl.dispose();
@@ -200,49 +216,111 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       appBar: AppBar(
+        leading: EduFlowBackButton.maybe(context),
         title: const Text(
-          'Communications Hub (Email, SMS & Calls)',
+          'Communications',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [
           IconButton(
             tooltip: 'Refresh logs',
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const EduFlowIcon(Icons.refresh_rounded),
             onPressed: _loadData,
           ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_loading) const LinearProgressIndicator(minHeight: 2),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-            child: EduFlowFilterTabs<int>(
-              items: const [0, 1, 2],
-              selectedItem: _tab,
-              labelBuilder: (i) {
-                if (i == 0) return 'Multi-Channel Dispatch';
-                if (i == 1) return 'Delivery Logs (${_logs.length})';
-                return 'Campaigns & DND (${_campaigns.length})';
-              },
-              onSelected: (i) => setState(() => _tab = i),
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: SingleChildScrollView(
+          key: PageStorageKey('communications-tab-$_tab'),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.fromLTRB(
+              16, 12, 16, AppShell.floatingBarPadding(context, 24)),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_loading) const LinearProgressIndicator(minHeight: 2),
+                  Row(children: [
+                    Expanded(
+                      child: Text('Communications hub',
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700)),
+                    ),
+                    EduFlowIcon(Icons.forum_outlined,
+                        color: Theme.of(context).colorScheme.primary),
+                  ]),
+                  const SizedBox(height: 14),
+                  EduFlowFilterTabs<int>(
+                    items: const [0, 1, 2],
+                    selectedItem: _tab,
+                    labelBuilder: (i) {
+                      if (i == 0) return 'Dispatch';
+                      if (i == 1) return 'Delivery Logs';
+                      return 'Campaigns';
+                    },
+                    onSelected: (i) {
+                      FocusScope.of(context).unfocus();
+                      setState(() => _tab = i);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  if (_tab == 0)
+                    _buildComposeCard(canSend, isDark)
+                  else if (_tab == 1)
+                    _buildLogsList(isDark)
+                  else
+                    _buildCampaignsAndDnd(canSend, isDark),
+                ],
+              ),
             ),
           ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: _tab == 0
-                  ? _buildComposeCard(canSend, isDark)
-                  : (_tab == 1
-                      ? _buildLogsList(isDark)
-                      : _buildCampaignsAndDnd(canSend, isDark)),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
+
+  Widget _section(String title, IconData icon, List<Widget> children) {
+    return EduFlowCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          EduFlowIcon(icon,
+              size: 20, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 10),
+          Expanded(
+              child: Text(title,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700))),
+        ]),
+        const SizedBox(height: 14),
+        ...children,
+      ]),
+    );
+  }
+
+  List<dynamic> _pageRows(List<dynamic> rows, int page, int size) {
+    final clamped = page.clamp(0, rows.isEmpty ? 0 : (rows.length - 1) ~/ size);
+    return rows.skip(clamped * size).take(size).toList();
+  }
+
+  Widget _pagination(int total, int page, int size, ValueChanged<int> onPage,
+          ValueChanged<int> onSize) =>
+      Align(
+          alignment: Alignment.centerRight,
+          child: EduFlowPaginator(
+            totalItems: total,
+            page: page,
+            pageSize: size,
+            onPageChanged: onPage,
+            onPageSizeChanged: onSize,
+          ));
 
   Widget _buildComposeCard(bool canSend, bool isDark) {
     final categoryEntries = _categoriesMap.isNotEmpty
@@ -252,266 +330,345 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
             .toList()
         : _fallbackCategories.entries.toList();
 
-    return EduFlowCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Send Categorized Email, SMS, Voice Call or WhatsApp',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 15.5,
-              color: TierPalette.textPrimary(isDark),
+    final channelCard = _section(
+        'Send Categorized Email, SMS, Voice Call or WhatsApp',
+        Icons.send_rounded, [
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final channel in const ['email', 'sms', 'call', 'whatsapp'])
+          ChoiceChip(
+            label: Text(const {
+              'email': 'Email',
+              'sms': 'SMS',
+              'call': 'Voice call',
+              'whatsapp': 'WhatsApp'
+            }[channel]!),
+            avatar: EduFlowIcon(
+                const {
+                  'email': Icons.email_outlined,
+                  'sms': Icons.message_outlined,
+                  'call': Icons.phone_outlined,
+                  'whatsapp': Icons.chat_bubble_outline_rounded
+                }[channel]!,
+                size: 18),
+            selected: _channel == channel,
+            onSelected: (_) => setState(() => _channel = channel),
+          ),
+      ]),
+      const SizedBox(height: 14),
+      if (_presets.isNotEmpty) ...[
+        Text(
+          'Quick Reason Templates (Holiday, Performance, Absentee, PTM)',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: TierPalette.textSecondary(isDark),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: _presets.whereType<Map>().map((p) {
+            return ActionChip(
+              label: Text('${p['label'] ?? p['key']}',
+                  style: const TextStyle(fontSize: 12)),
+              onPressed: () {
+                setState(() {
+                  if (p['category'] != null) {
+                    _category = p['category'].toString();
+                  }
+                  _subjectCtrl.text = (p['subject'] ?? '').toString();
+                  _messageCtrl.text = (p['text'] ?? '').toString();
+                });
+              },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 14),
+      ],
+      DropdownButtonFormField<String>(
+        value: categoryEntries.any((e) => e.key == _category)
+            ? _category
+            : categoryEntries.first.key,
+        isExpanded: true,
+        decoration: const InputDecoration(
+            labelText: 'Communication Category',
+            prefixIcon: EduFlowIcon(Icons.category_outlined, size: 20)),
+        items: categoryEntries
+            .map((e) => DropdownMenuItem(
+                value: e.key,
+                child: Text(e.value,
+                    maxLines: 2, overflow: TextOverflow.ellipsis)))
+            .toList(),
+        onChanged: (v) => setState(() => _category = v ?? 'general'),
+      ),
+    ]);
+    final recipientsCard =
+        _section('Recipients', Icons.people_outline_rounded, [
+      DropdownButtonFormField<String>(
+        value: _audience,
+        isExpanded: true,
+        decoration: const InputDecoration(
+            labelText: 'Target Audience',
+            prefixIcon: EduFlowIcon(Icons.people_outline_rounded, size: 20)),
+        items: const [
+          DropdownMenuItem(value: 'parents', child: Text('All Parents')),
+          DropdownMenuItem(value: 'students', child: Text('All Students')),
+          DropdownMenuItem(value: 'teachers', child: Text('Teaching Staff')),
+          DropdownMenuItem(
+              value: 'support_staff', child: Text('Support Staff')),
+          DropdownMenuItem(value: 'all', child: Text('Entire Institution')),
+          DropdownMenuItem(
+              value: 'manual', child: Text('Manual Recipients Only')),
+        ],
+        onChanged: (v) => setState(() => _audience = v ?? 'parents'),
+      ),
+      if (_classes.isNotEmpty) ...[
+        const SizedBox(height: 14),
+        EduFlowSearchSelect<int?>(
+          value: _classId,
+          isExpanded: true,
+          decoration: const InputDecoration(
+              labelText: 'Optional Class Filter',
+              prefixIcon: EduFlowIcon(Icons.school_outlined, size: 20)),
+          items: [
+            const DropdownMenuItem<int?>(
+                value: null, child: Text('All Classes')),
+            ..._classes.map((c) => DropdownMenuItem<int?>(
+                  value: HierarchyAdapter.asInt(c['id']),
+                  child: Text('${c['name']} - ${c['section']}'),
+                )),
+          ],
+          onChanged: (v) => setState(() => _classId = v),
+        ),
+      ],
+      const SizedBox(height: 14),
+      TextField(
+        controller: _recipientsCtrl,
+        keyboardType: _channel == 'email'
+            ? TextInputType.emailAddress
+            : TextInputType.text,
+        textInputAction: TextInputAction.next,
+        decoration: InputDecoration(
+          labelText: _channel == 'email'
+              ? 'Additional emails'
+              : 'Additional phone numbers',
+          helperText: 'Separate multiple recipients with commas',
+          helperMaxLines: 2,
+          prefixIcon: EduFlowIcon(
+              _channel == 'email' ? Icons.email_outlined : Icons.phone_outlined,
+              size: 20),
+        ),
+      ),
+    ]);
+    final messageCard = _section('Message', Icons.edit_note_rounded, [
+      if (_channel == 'email') ...[
+        TextField(
+          controller: _subjectCtrl,
+          decoration: const InputDecoration(
+              labelText: 'Email Subject / Title',
+              prefixIcon: EduFlowIcon(Icons.edit_outlined, size: 20)),
+        ),
+      ],
+      const SizedBox(height: 14),
+      TextField(
+        controller: _messageCtrl,
+        maxLines: 3,
+        decoration: const InputDecoration(
+            labelText: 'Message Content', alignLabelWithHint: true),
+      ),
+      if (_channel == 'call') ...[
+        const SizedBox(height: 14),
+        DropdownButtonFormField<String>(
+          value: _callMode,
+          itemHeight: null,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Voice Call Mode',
+            prefixIcon: EduFlowIcon(Icons.phone_in_talk_outlined, size: 20),
+          ),
+          items: const [
+            DropdownMenuItem(
+              value: 'one_way_tts',
+              child: Text('Play Message Only (One-Way TTS · No Input)'),
             ),
-          ),
-          const SizedBox(height: 12),
-          EduFlowFilterTabs<String>(
-            items: const ['email', 'sms', 'call', 'whatsapp'],
-            selectedItem: _channel,
-            labelBuilder: (c) {
-              switch (c) {
-                case 'sms':
-                  return 'SMS';
-                case 'call':
-                  return 'Voice Call';
-                case 'whatsapp':
-                  return 'WhatsApp';
-                case 'email':
-                default:
-                  return 'Categorized Email';
-              }
-            },
-            onSelected: (c) => setState(() => _channel = c),
-          ),
+            DropdownMenuItem(
+              value: 'one_way_audio',
+              child: Text('Play Audio Recording Only (One-Way · No Input)'),
+            ),
+            DropdownMenuItem(
+              value: 'interactive_ai',
+              child: Text('Two-Way Interactive AI Voice Call'),
+            ),
+          ],
+          onChanged: (v) => setState(() => _callMode = v ?? 'one_way_tts'),
+        ),
+        if (_callMode == 'one_way_audio') ...[
           const SizedBox(height: 14),
-          if (_presets.isNotEmpty) ...[
-            Text(
-              'Quick Reason Templates (Holiday, Performance, Absentee, PTM)',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: TierPalette.textSecondary(isDark),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: _presets.whereType<Map>().map((p) {
-                return ActionChip(
-                  label: Text('${p['label'] ?? p['key']}',
-                      style: const TextStyle(fontSize: 12)),
-                  onPressed: () {
-                    setState(() {
-                      if (p['category'] != null) {
-                        _category = p['category'].toString();
-                      }
-                      _subjectCtrl.text = (p['subject'] ?? '').toString();
-                      _messageCtrl.text = (p['text'] ?? '').toString();
-                    });
-                  },
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 14),
-          ],
-          DropdownButtonFormField<String>(
-            value: categoryEntries.any((e) => e.key == _category)
-                ? _category
-                : categoryEntries.first.key,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Communication Category'),
-            items: categoryEntries
-                .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
-                .toList(),
-            onChanged: (v) => setState(() => _category = v ?? 'general'),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            value: _audience,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Target Audience'),
-            items: const [
-              DropdownMenuItem(value: 'parents', child: Text('All Parents')),
-              DropdownMenuItem(value: 'students', child: Text('All Students')),
-              DropdownMenuItem(value: 'teachers', child: Text('Teaching Staff')),
-              DropdownMenuItem(
-                  value: 'support_staff', child: Text('Support Staff')),
-              DropdownMenuItem(value: 'all', child: Text('Entire Institution')),
-              DropdownMenuItem(
-                  value: 'manual', child: Text('Manual Recipients Only')),
-            ],
-            onChanged: (v) => setState(() => _audience = v ?? 'parents'),
-          ),
-          if (_classes.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int?>(
-              value: _classId,
-              isExpanded: true,
-              decoration:
-                  const InputDecoration(labelText: 'Optional Class Filter'),
-              items: [
-                const DropdownMenuItem<int?>(
-                    value: null, child: Text('All Classes')),
-                ..._classes.map((c) => DropdownMenuItem<int?>(
-                      value: HierarchyAdapter.asInt(c['id']),
-                      child: Text('${c['name']} - ${c['section']}'),
-                    )),
-              ],
-              onChanged: (v) => setState(() => _classId = v),
-            ),
-          ],
-          const SizedBox(height: 12),
           TextField(
-            controller: _recipientsCtrl,
-            decoration: InputDecoration(
-              labelText: _channel == 'email'
-                  ? 'Additional Emails (comma-separated)'
-                  : 'Additional Phone Numbers (comma-separated)',
+            controller: _audioUrlCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Audio URL (.mp3 / .wav)',
+              hintText: 'https://cdn.example.com/holiday-announcement.mp3',
+              prefixIcon: EduFlowIcon(Icons.audiotrack_rounded, size: 20),
             ),
-          ),
-          if (_channel == 'email') ...[
-            const SizedBox(height: 12),
-            TextField(
-              controller: _subjectCtrl,
-              decoration: const InputDecoration(labelText: 'Email Subject / Title'),
-            ),
-          ],
-          const SizedBox(height: 12),
-          TextField(
-            controller: _messageCtrl,
-            maxLines: 3,
-            decoration: const InputDecoration(labelText: 'Message Content'),
-          ),
-          if (_channel == 'call') ...[
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: _callMode,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Voice Call Mode',
-                prefixIcon: Icon(Icons.phone_in_talk_outlined, size: 20),
-              ),
-              items: const [
-                DropdownMenuItem(
-                  value: 'one_way_tts',
-                  child: Text('Play Message Only (One-Way TTS · No Input)'),
-                ),
-                DropdownMenuItem(
-                  value: 'one_way_audio',
-                  child: Text('Play Audio Recording Only (One-Way · No Input)'),
-                ),
-                DropdownMenuItem(
-                  value: 'interactive_ai',
-                  child: Text('Two-Way Interactive AI Voice Call'),
-                ),
-              ],
-              onChanged: (v) => setState(() => _callMode = v ?? 'one_way_tts'),
-            ),
-            if (_callMode == 'one_way_audio') ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: _audioUrlCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Audio Recording URL (.mp3 / .wav)',
-                  hintText: 'https://cdn.example.com/holiday-announcement.mp3',
-                  prefixIcon: Icon(Icons.audiotrack_rounded, size: 20),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: _consentCtrl,
-              decoration:
-                  const InputDecoration(labelText: 'Voice Call Consent Basis'),
-            ),
-          ],
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: (!canSend || _sending) ? null : _dispatch,
-            icon: const Icon(Icons.send_rounded, size: 17),
-            label: Text(_sending
-                ? 'Dispatching...'
-                : 'Send via ${_channel.toUpperCase()}'),
           ),
         ],
+        const SizedBox(height: 14),
+        TextField(
+          controller: _consentCtrl,
+          decoration:
+              const InputDecoration(labelText: 'Voice Call Consent Basis'),
+        ),
+      ],
+      const SizedBox(height: 16),
+      FilledButton.icon(
+        onPressed: (!canSend || _sending) ? null : _dispatch,
+        icon: const EduFlowIcon(Icons.send_rounded, size: 17),
+        label: Text(
+            _sending ? 'Dispatching...' : 'Send via ${_channel.toUpperCase()}'),
       ),
-    );
+    ]);
+    return LayoutBuilder(builder: (context, bounds) {
+      final delivery = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [channelCard, const SizedBox(height: 14), recipientsCard]);
+      if (bounds.maxWidth >= 740) {
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: delivery),
+          const SizedBox(width: 14),
+          Expanded(child: messageCard),
+        ]);
+      }
+      return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [delivery, const SizedBox(height: 14), messageCard]);
+    });
   }
 
   Widget _buildLogsList(bool isDark) {
-    final filtered = _logFilterChannel == 'all'
+    final channelRows = _logFilterChannel == 'all'
         ? _logs
         : _logs
             .where((r) =>
                 (r['channel'] ?? '').toString().toLowerCase() ==
                 _logFilterChannel)
             .toList();
+    final q = _logQuery.trim().toLowerCase();
+    final filtered = channelRows
+        .where((r) =>
+            q.isEmpty ||
+            [
+              r['category'],
+              r['recipient_target'],
+              r['message_preview'],
+              r['status']
+            ].any((v) => v?.toString().toLowerCase().contains(q) == true))
+        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        EduFlowFilterTabs<String>(
+        RoundedExpandableSearch(
+            key: const ValueKey('communications-log-search'),
+            initiallyExpanded: true,
+            controller: _logSearchCtrl,
+            hintText: 'Search message logs',
+            tooltip: 'Search message logs',
+            onChanged: (q) => setState(() {
+                  _logQuery = q;
+                  _logPage = 0;
+                })),
+        const SizedBox(height: 8),
+        EduFlowFilterMenu<String>(
           items: const ['all', 'call', 'sms', 'whatsapp', 'email'],
           selectedItem: _logFilterChannel,
           labelBuilder: (c) => c == 'all' ? 'All Channels' : c.toUpperCase(),
-          onSelected: (c) => setState(() => _logFilterChannel = c),
+          onSelected: (c) => setState(() {
+            _logFilterChannel = c;
+            _logPage = 0;
+          }),
         ),
         const SizedBox(height: 12),
         if (filtered.isEmpty)
-          const EduFlowCard(
-            child: Text('No Email, SMS, Voice Call, or WhatsApp dispatches logged yet.'),
+          EduFlowCard(
+            child: Text(q.isEmpty
+                ? 'No Email, SMS, Voice Call, or WhatsApp dispatches logged yet.'
+                : 'No matching dispatches.'),
           )
         else
-          ...filtered.map((row) {
-        final ok = row['status'] == 'sent' || row['status'] == 'queued';
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: EduFlowCard(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          ..._pageRows(filtered, _logPage, _logPageSize).map((row) {
+            final ok = row['status'] == 'sent' || row['status'] == 'queued';
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: EduFlowCard(
+                onTap: () => showReadOnlyRecord(context,
+                    heading: 'Dispatch details',
+                    title:
+                        '${row['channel'] ?? 'Dispatch'} · ${row['category'] ?? ''}',
+                    icon: Icons.message_outlined,
+                    fields: {
+                      'Recipient': row['recipient_target'],
+                      'Status': row['status'],
+                      'Message preview': row['message_preview']
+                    }),
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        '${(row['channel'] ?? '').toString().toUpperCase()} · ${row['category']} → ${row['recipient_target']}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13.5,
-                          color: TierPalette.textPrimary(isDark),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${(row['channel'] ?? '').toString().toUpperCase()} · ${row['category']} → ${row['recipient_target']}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: TierPalette.textPrimary(isDark),
+                            ),
+                          ),
                         ),
-                      ),
+                        ok
+                            ? EduFlowStatusBadge.active(
+                                label: '${row['status']}'.toUpperCase(),
+                                showArrow: false)
+                            : EduFlowStatusBadge.pending(
+                                label: '${row['status']}'.toUpperCase(),
+                                showArrow: false),
+                      ],
                     ),
-                    ok
-                        ? EduFlowStatusBadge.active(
-                            label: '${row['status']}'.toUpperCase(),
-                            showArrow: false)
-                        : EduFlowStatusBadge.pending(
-                            label: '${row['status']}'.toUpperCase(),
-                            showArrow: false),
+                    if ((row['message_preview'] ?? '')
+                        .toString()
+                        .isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '${row['message_preview']}',
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: TierPalette.textSecondary(isDark)),
+                      ),
+                    ],
                   ],
                 ),
-                if ((row['message_preview'] ?? '').toString().isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    '${row['message_preview']}',
-                    style: TextStyle(
-                        fontSize: 12, color: TierPalette.textSecondary(isDark)),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      }),
+              ),
+            );
+          }),
+        if (filtered.length > 10)
+          _pagination(
+              filtered.length,
+              _logPage,
+              _logPageSize,
+              (page) => setState(() => _logPage = page),
+              (size) => setState(() {
+                    _logPageSize = size;
+                    _logPage = 0;
+                  })),
       ],
     );
   }
 
   Widget _buildCampaignsAndDnd(bool canSend, bool isDark) {
-    final dndCtrl = TextEditingController();
+    final dndCtrl = _dndCtrl;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -519,13 +676,14 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text('Automated Calling & Broadcast Campaigns',
                       style:
                           TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                  if (canSend)
+                  if (canSend) ...[
+                    const SizedBox(height: 14),
                     FilledButton.icon(
                       onPressed: () async {
                         await ApiService().post('/communications/campaigns', {
@@ -543,20 +701,24 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
                             'message_text': _messageCtrl.text.trim(),
                         });
                         if (mounted) {
-                          EduFlowToast.showSuccess(context, 'Campaign created.');
+                          EduFlowToast.showSuccess(
+                              context, 'Campaign created.');
                           _loadData();
                         }
                       },
-                      icon: const Icon(Icons.add_rounded, size: 16),
+                      icon: const EduFlowIcon(Icons.add_rounded, size: 16),
                       label: const Text('Save Current as Campaign'),
                     ),
+                  ],
                 ],
               ),
               const SizedBox(height: 10),
               if (_campaigns.isEmpty)
                 const Text('No campaigns saved yet.')
               else
-                ..._campaigns.whereType<Map>().map((c) {
+                ..._pageRows(_campaigns, _campaignPage, _campaignPageSize)
+                    .whereType<Map>()
+                    .map((c) {
                   final st = '${c['status'] ?? 'active'}';
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -608,6 +770,16 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
                     ),
                   );
                 }),
+              if (_campaigns.length > 10)
+                _pagination(
+                    _campaigns.length,
+                    _campaignPage,
+                    _campaignPageSize,
+                    (page) => setState(() => _campaignPage = page),
+                    (size) => setState(() {
+                          _campaignPageSize = size;
+                          _campaignPage = 0;
+                        })),
             ],
           ),
         ),
@@ -620,18 +792,17 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
               const SizedBox(height: 8),
               if (canSend)
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: dndCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Phone or Email to Opt-Out',
-                          hintText: '+919876543210',
-                        ),
+                    TextField(
+                      controller: dndCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Phone or Email to Opt-Out',
+                        hintText: '+919876543210',
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(height: 14),
                     FilledButton(
                       onPressed: () async {
                         if (dndCtrl.text.trim().isEmpty) return;
@@ -650,23 +821,35 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
               if (_optOuts.isEmpty)
                 const Text('No opted-out contacts.')
               else
-                ..._optOuts.whereType<Map>().map((o) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('${o['target']} (${o['channel']})'),
-                      subtitle: Text('${o['reason'] ?? ''}'),
-                      trailing: canSend
-                          ? IconButton(
-                              icon: const Icon(Icons.delete_outline,
-                                  color: Colors.red),
-                              onPressed: () async {
-                                await ApiService()
-                                    .delete('/communications/opt-out/${o['id']}');
-                                _loadData();
-                              },
-                            )
-                          : null,
-                    )),
+                ..._pageRows(_optOuts, _dndPage, _dndPageSize)
+                    .whereType<Map>()
+                    .map((o) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${o['target']} (${o['channel']})'),
+                          subtitle: Text('${o['reason'] ?? ''}'),
+                          trailing: canSend
+                              ? IconButton(
+                                  icon: const EduFlowIcon(Icons.delete_outline,
+                                      color: Colors.red),
+                                  onPressed: () async {
+                                    await ApiService().delete(
+                                        '/communications/opt-out/${o['id']}');
+                                    _loadData();
+                                  },
+                                )
+                              : null,
+                        )),
+              if (_optOuts.length > 10)
+                _pagination(
+                    _optOuts.length,
+                    _dndPage,
+                    _dndPageSize,
+                    (page) => setState(() => _dndPage = page),
+                    (size) => setState(() {
+                          _dndPageSize = size;
+                          _dndPage = 0;
+                        })),
             ],
           ),
         ),

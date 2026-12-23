@@ -15,6 +15,8 @@ dependencies:
   intl: ^0.19.0
   provider: ^6.1.2
   fl_chart: ^0.68.0
+  vector_graphics: 1.1.19
+  vector_graphics_codec: 1.1.13
   url_launcher: ^6.3.3
   file_picker: ^8.0.6
 
@@ -22,6 +24,42 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^3.0.0
+  vector_graphics_compiler: 1.1.19
+  petitparser: 7.1.0
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/illustrations/student/
+    - assets/illustrations/school-building.webp
+    - assets/illustrations/campus/afternoon-dark.svg.vec
+    - assets/illustrations/campus/afternoon.svg.vec
+    - assets/illustrations/campus/evening-dark.svg.vec
+    - assets/illustrations/campus/evening.svg.vec
+    - assets/illustrations/campus/morning-dark.svg.vec
+    - assets/illustrations/campus/morning.svg.vec
+    - assets/illustrations/campus/night-dark.svg.vec
+    - assets/illustrations/campus/night.svg.vec
+    - assets/fonts/OFL.txt
+    - assets/icons/hugeicons/
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito-400.ttf
+          weight: 400
+        - asset: assets/fonts/Nunito-500.ttf
+          weight: 500
+        - asset: assets/fonts/Nunito-600.ttf
+          weight: 600
+        - asset: assets/fonts/Nunito-700.ttf
+          weight: 700
+        - asset: assets/fonts/Nunito-800.ttf
+          weight: 800
+        - asset: assets/fonts/Nunito-900.ttf
+          weight: 900
+        - asset: assets/fonts/Nunito-Italic-400.ttf
+          weight: 400
+          style: italic
+        - asset: assets/fonts/Nunito-Italic-700.ttf
+          weight: 700
+          style: italic

@@ -49,8 +49,8 @@ enum TierLevel {
     title: 'Timetables',
     shortLabel: '5. Schedules',
     subtitle: 'Wings, Sections A-D, Streams & Period Engine',
-    accent: Color(0xFF5B45E0),
-    tint: Color(0xFFEDE9FE),
+    accent: Color(0xFF1756C3),
+    tint: Color(0xFFE8F0FC),
     icon: Icons.calendar_month_rounded,
     destinationIndex: 4,
   ),
@@ -69,8 +69,8 @@ enum TierLevel {
     title: 'Staff Ops',
     shortLabel: '7. Staff Ops',
     subtitle: 'Attendance, Payroll, Syllabus, Substitutions & Duties',
-    accent: Color(0xFF6366F1),
-    tint: Color(0xFFE0E7FF),
+    accent: Color(0xFF3976D2),
+    tint: Color(0xFFDFEAF9),
     icon: Icons.engineering_rounded,
     destinationIndex: 13,
   ),
@@ -127,9 +127,9 @@ enum AcademicWing {
     principalTitle: 'Principal — Secondary School',
     scopeSummary:
         'Manages Grades 6–10 (Middle/High Sections) • Exam Schedules, Secondary Staff & Operations',
-    color: Color(0xFF5B45E0),
-    lightTint: Color(0xFFF0EEFE),
-    darkTint: Color(0xFF312E81),
+    color: Color(0xFF1756C3),
+    lightTint: Color(0xFFE8F0FC),
+    darkTint: Color(0xFF193B73),
     icon: Icons.menu_book_rounded,
   ),
   higherEd(
@@ -139,9 +139,9 @@ enum AcademicWing {
     principalTitle: 'Principal — College / Higher Ed',
     scopeSummary:
         'Manages Classes 11–12 / College Courses • Dept Heads, College Faculty & Academic Audits',
-    color: Color(0xFF7C3AED),
-    lightTint: Color(0xFFF5F3FF),
-    darkTint: Color(0xFF4C1D95),
+    color: Color(0xFF2867B2),
+    lightTint: Color(0xFFEEF4FC),
+    darkTint: Color(0xFF234B7C),
     icon: Icons.school_rounded,
   ),
   general(
@@ -152,7 +152,7 @@ enum AcademicWing {
     scopeSummary: 'Unified view across every active grade and batch',
     color: Color(0xFF64748B),
     lightTint: Color(0xFFF1F5F9),
-    darkTint: Color(0xFF1E293B),
+    darkTint: Color(0xFF1B242E),
     icon: Icons.layers_rounded,
   );
 
@@ -207,11 +207,11 @@ class InstitutionModelDescriptor {
 }
 
 class TierPalette {
-  static const Color platformSlate = Color(0xFF1E293B);
+  static const Color platformSlate = Color(0xFF1B242E);
   static const Color platformCyan = Color(0xFF0EA5E9);
   static const Color orgTeal = Color(0xFF0D9488);
   static const Color facultyAmber = Color(0xFFF59E0B);
-  static const Color staffIndigo = Color(0xFF6366F1);
+  static const Color staffIndigo = Color(0xFF3976D2);
   static const Color servicesRose = Color(0xFFE11D48);
 
   static const List<InstitutionModelDescriptor> institutionModels = [
@@ -231,7 +231,7 @@ class TierPalette {
       description:
           'Degree programs, semester batches, department heads & credit audits',
       icon: Icons.account_balance_rounded,
-      accent: Color(0xFF5B45E0),
+      accent: Color(0xFF1756C3),
     ),
     InstitutionModelDescriptor(
       key: 'coaching_center',
@@ -255,16 +255,16 @@ class TierPalette {
       isDark ? AppConstants.darkSurface : Colors.white;
 
   static Color subtleSurface(bool isDark) =>
-      isDark ? const Color(0xFF162032) : const Color(0xFFF8FAFC);
+      isDark ? const Color(0xFF212B36) : const Color(0xFFF8FAFC);
 
   static Color pillSurface(bool isDark) =>
-      isDark ? const Color(0xFF263349) : const Color(0xFFF1F5F9);
+      isDark ? const Color(0xFF2B3540) : const Color(0xFFF1F5F9);
 
   static Color hairlineBorder(bool isDark) =>
       isDark ? AppConstants.darkBorder : const Color(0xFFE2E8F0);
 
   static Color textPrimary(bool isDark) =>
-      isDark ? Colors.white : const Color(0xFF0F172A);
+      isDark ? Colors.white : const Color(0xFF111820);
 
   static Color textSecondary(bool isDark) =>
       isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
@@ -315,12 +315,12 @@ class TierPalette {
 /// Shared subject color & attendance status/rate color helpers.
 class EduFlowColorHelper {
   static const List<Color> subjectPalette = [
-    Color(0xFF6C52FF), // Indigo
+    Color(0xFF2563D8), // Indigo
     Color(0xFF10B981), // Emerald
     Color(0xFF0284C7), // Sky
     Color(0xFFF59E0B), // Amber
     Color(0xFFEC4899), // Rose
-    Color(0xFF8B5CF6), // Violet
+    Color(0xFF3676BD), // Violet
     Color(0xFF0D9488), // Teal
     Color(0xFFEA580C), // Orange
     Color(0xFF2563EB), // Blue

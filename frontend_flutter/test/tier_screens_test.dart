@@ -253,8 +253,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(subTab);
       await tester.pumpAndSettle();
-      expect(
-          find.text('Automated Conflict-Free Substitute Matcher'), findsOneWidget);
+      expect(find.text('Automated Conflict-Free Substitute Matcher'),
+          findsOneWidget);
       expect(tester.takeException(), isNull);
     }, () => MockClient((_) async => http.Response('[]', 200)));
 
@@ -321,7 +321,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('OFFICIAL STUDENT IDENTITY CARD'), findsOneWidget);
-      expect(find.text('Document Verification & KYC Checklist'), findsOneWidget);
+      expect(
+          find.text('Document Verification & KYC Checklist'), findsOneWidget);
 
       await tester.tap(find.text('Reports & Analytics'));
       await tester.pumpAndSettle();
@@ -395,11 +396,51 @@ void main() {
     });
   });
 
-  testWidgets('TeachersScreen displays Cross-Wing Lecturer badges',
+  testWidgets('TeachersScreen compact cross-wing row opens full assignments',
       (tester) async {
-    await tester.binding.setSurfaceSize(const Size(1280, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const teacher = {
+      'id': 1,
+      'user_id': 10,
+      'full_name': 'Dr. Kavita Iyer',
+      'email': 'kavita@greenwood.edu',
+      'department_name': 'Mathematics',
+      'designation': 'Senior Lecturer',
+      'employee_code': 'EMP-010',
+      'qualification': 'Ph.D',
+    };
+    const classes = [
+      {'id': 1, 'name': 'Grade 5', 'section': 'A', 'capacity': 30},
+      {'id': 2, 'name': 'Grade 8', 'section': 'B', 'capacity': 35},
+    ];
+    const timetable = [
+      {
+        'id': 1,
+        'class_id': 1,
+        'class_name': 'Grade 5',
+        'subject_id': 1,
+        'subject_name': 'Math',
+        'teacher_id': 10,
+        'day_of_week': 0,
+        'period_number': 1,
+        'start_time': '09:00',
+        'end_time': '09:45',
+      },
+      {
+        'id': 2,
+        'class_id': 2,
+        'class_name': 'Grade 8',
+        'subject_id': 2,
+        'subject_name': 'Math',
+        'teacher_id': 10,
+        'day_of_week': 1,
+        'period_number': 2,
+        'start_time': '10:00',
+        'end_time': '10:45',
+      },
+    ];
     await http.runWithClient(() async {
       await tester.pumpWidget(
         ChangeNotifierProvider<AuthProvider>(
@@ -408,72 +449,49 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-
-      expect(find.text('CROSS-WING FACULTY'), findsOneWidget);
-      expect(find.text('Mathematics'), findsOneWidget);
+      expect(find.text('CROSS-WING'), findsOneWidget);
+      expect(find.text('Dr. Kavita Iyer'), findsOneWidget);
+      expect(
+          find.textContaining('Senior Lecturer · Mathematics'), findsOneWidget);
+      // The compact directory no longer duplicates qualification or class chips.
+      expect(find.text('Ph.D'), findsNothing);
+      expect(find.text('Grade 5 · A'), findsNothing);
+      await tester.tap(find.text('Dr. Kavita Iyer'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('faculty-avatar')), findsOneWidget);
+      await tester.ensureVisible(find.text('Classes & Subjects'));
+      await tester.tap(find.text('Classes & Subjects'));
+      await tester.pumpAndSettle();
+      expect(find.text('Grade 5 · A'), findsOneWidget);
+      expect(find.text('Grade 8 · B'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     }, () {
       return MockClient((req) async {
-        if (req.url.path.endsWith('/teachers')) {
-          return http.Response(
-            jsonEncode([
-              {
-                'id': 1,
-                'user_id': 10,
-                'full_name': 'Dr. Kavita Iyer',
-                'email': 'kavita@greenwood.edu',
-                'department_name': 'Mathematics',
-                'designation': 'Senior Lecturer',
-                'employee_code': 'EMP-010',
-                'qualification': 'Ph.D',
-              }
-            ]),
-            200,
-          );
+        final path = req.url.path;
+        final Object response;
+        if (path.endsWith('/teachers/1/overview')) {
+          response = {
+            'teacher': teacher,
+            'assigned_classes': classes,
+            'assigned_subjects': const [],
+            'timetable': timetable,
+          };
+        } else if (path.endsWith('/teachers')) {
+          response = [teacher];
+        } else if (path.endsWith('/classes')) {
+          response = classes;
+        } else if (path.endsWith('/timetable')) {
+          response = timetable;
+        } else {
+          response = const [];
         }
-        if (req.url.path.endsWith('/classes')) {
-          return http.Response(
-            jsonEncode([
-              {'id': 1, 'name': 'Grade 5', 'section': 'A', 'capacity': 30},
-              {'id': 2, 'name': 'Grade 8', 'section': 'B', 'capacity': 35},
-            ]),
-            200,
-          );
-        }
-        if (req.url.path.endsWith('/timetable')) {
-          return http.Response(
-            jsonEncode([
-              {
-                'id': 1,
-                'class_id': 1,
-                'subject_id': 1,
-                'subject_name': 'Math',
-                'teacher_id': 10,
-                'day_of_week': 0,
-                'period_number': 1,
-                'start_time': '09:00',
-                'end_time': '09:45',
-              },
-              {
-                'id': 2,
-                'class_id': 2,
-                'subject_id': 2,
-                'subject_name': 'Math',
-                'teacher_id': 10,
-                'day_of_week': 1,
-                'period_number': 2,
-                'start_time': '10:00',
-                'end_time': '10:45',
-              },
-            ]),
-            200,
-          );
-        }
-        return http.Response('[]', 200);
+        return http.Response(jsonEncode(response), 200);
       });
     });
   });
 
-  testWidgets('ExamsScreen renders student Report Card action and modal',
+  testWidgets(
+      'ExamsScreen opens read-only student Report Card detail and full page',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(1024, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -487,6 +505,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.byTooltip('Edit exam'), findsNothing);
+      expect(find.byTooltip('Delete exam'), findsNothing);
+      await tester.tap(find.text('Midterm 2026'));
+      await tester.pumpAndSettle();
+      expect(find.text('Examination details'), findsOneWidget);
+      expect(find.text('Schedule & marks'), findsNothing);
+      expect(find.text('Publish results'), findsNothing);
       expect(find.text('Report card'), findsOneWidget);
       await tester.tap(find.text('Report card'));
       await tester.pumpAndSettle();
@@ -559,8 +584,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(
-          find.text('Send Categorized Email, SMS, Voice Call or WhatsApp'),
+      expect(find.text('Send Categorized Email, SMS, Voice Call or WhatsApp'),
           findsOneWidget);
       await tester.tap(find.text('Send via EMAIL'));
       await tester.pump(const Duration(seconds: 4));
@@ -608,7 +632,7 @@ void main() {
   });
 
   testWidgets(
-      'AttendanceScreen displays Student Leave Approval Workflow and triggers approve',
+      'AttendanceScreen displays student leave requests and triggers approve',
       (tester) async {
     tester.view.physicalSize = const Size(1024, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -631,7 +655,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Student Leave Approval Workflow'), findsOneWidget);
+      expect(find.text('Student leave requests'), findsOneWidget);
       expect(find.textContaining('Aarav Sharma'), findsOneWidget);
 
       final approveBtn = find.text('Approve');
@@ -664,8 +688,11 @@ void main() {
           );
         }
         if (req.url.path.endsWith('/leaves/requests/77/action')) {
+          expect(req.method, 'POST');
+          expect(jsonDecode(req.body)['action'], 'approve');
           approvedCalled = true;
-          return http.Response(jsonEncode({'id': 77, 'status': 'approved'}), 200);
+          return http.Response(
+              jsonEncode({'id': 77, 'status': 'approved'}), 200);
         }
         return http.Response('[]', 200);
       });

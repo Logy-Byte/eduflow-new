@@ -1,4 +1,7 @@
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
+import '../widgets/student_form_controls.dart';
+import '../widgets/eduflow_form_sheet.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
@@ -10,14 +13,17 @@ import '../widgets/eduflow_toast.dart';
 
 class LoginScreen extends StatefulWidget {
   final bool startAtForm;
+  final ({String email, String password})? previewCredentials;
 
-  const LoginScreen({super.key, this.startAtForm = false});
+  const LoginScreen(
+      {super.key, this.startAtForm = false, this.previewCredentials});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
+class _LoginScreenState extends State<LoginScreen>
+    with SingleTickerProviderStateMixin {
   late TabController _tabController;
   bool _showForm = false;
 
@@ -82,9 +88,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   void _submitLogin() async {
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
-    final slug = AppConstants.isTenantScopedDomain
-        ? ''
-        : _slugController.text.trim();
+    final slug =
+        AppConstants.isTenantScopedDomain ? '' : _slugController.text.trim();
 
     if (email.isEmpty || password.isEmpty) {
       EduFlowToast.showError(
@@ -95,7 +100,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     }
 
     final auth = context.read<AuthProvider>();
-    final success = await auth.login(email, password, slug.isNotEmpty ? slug : null);
+    final success =
+        await auth.login(email, password, slug.isNotEmpty ? slug : null);
     if (success && mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop(true);
     } else if (!success && mounted) {
@@ -113,12 +119,13 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     String? errMsg;
     final auth = context.read<AuthProvider>();
 
-    await showDialog<void>(
+    await showEduFlowModal<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: const Text('Find Your Institution'),
-          content: SizedBox(
+        builder: (ctx, setModal) => EduFlowFormSheet(
+          title: 'Find Your Institution',
+          icon: Icons.search_rounded,
+          body: SizedBox(
             width: 380,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -154,29 +161,33 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                           } catch (_) {
                             setModal(() {
                               searching = false;
-                              errMsg = 'Could not look up institutions right now.';
+                              errMsg =
+                                  'Could not look up institutions right now.';
                             });
                           }
                         },
-                  icon: const Icon(Icons.search_rounded, size: 18),
+                  icon: const EduFlowIcon(Icons.search_rounded, size: 18),
                   label: Text(searching ? 'Searching...' : 'Find School'),
                 ),
                 if (errMsg != null) ...[
                   const SizedBox(height: 10),
-                  Text(errMsg!, style: const TextStyle(color: Colors.red, fontSize: 12.5)),
+                  Text(errMsg!,
+                      style:
+                          const TextStyle(color: Colors.red, fontSize: 12.5)),
                 ],
                 if (matches.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   ...matches.map((m) => ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.school_outlined),
+                        leading: const EduFlowIcon(Icons.school_outlined),
                         title: Text('${m['name'] ?? ''}'),
                         subtitle: Text(
                           '${m['custom_domain'] ?? '${m['slug']}.${AppConstants.baseDomain}'}',
                           style: const TextStyle(fontSize: 12),
                         ),
-                        trailing: const Text('Select', style: TextStyle(fontWeight: FontWeight.w600)),
+                        trailing: const Text('Select',
+                            style: TextStyle(fontWeight: FontWeight.w600)),
                         onTap: () {
                           setState(() {
                             _slugController.text = '${m['slug'] ?? ''}';
@@ -241,7 +252,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     final desiredSubdomain = _regSubdomainController.text.trim().toLowerCase();
     final customDomain = _regCustomDomainController.text.trim().toLowerCase();
 
-    if (schoolName.isEmpty || adminName.isEmpty || email.isEmpty || password.isEmpty) {
+    if (schoolName.isEmpty ||
+        adminName.isEmpty ||
+        email.isEmpty ||
+        password.isEmpty) {
       EduFlowToast.showError(
         context,
         'Please fill in all required registration fields.',
@@ -258,7 +272,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     }
 
     if (desiredSubdomain.isNotEmpty &&
-        (!RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$').hasMatch(desiredSubdomain) ||
+        (!RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$')
+                .hasMatch(desiredSubdomain) ||
             desiredSubdomain.contains('--'))) {
       EduFlowToast.showError(
         context,
@@ -276,7 +291,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       desiredSubdomain: desiredSubdomain.isNotEmpty ? desiredSubdomain : null,
       customDomain: customDomain.isNotEmpty ? customDomain : null,
       institutionType: _selectedInstitutionType,
-      boardAffiliation: _regBoardController.text.trim().isEmpty ? null : _regBoardController.text.trim(),
+      boardAffiliation: _regBoardController.text.trim().isEmpty
+          ? null
+          : _regBoardController.text.trim(),
     );
 
     if (success && mounted && Navigator.of(context).canPop()) {
@@ -300,7 +317,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      backgroundColor:
+          isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       body: Center(
         child: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
@@ -335,7 +353,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           style: TextStyle(
             fontSize: 28,
             fontWeight: FontWeight.w800,
-            color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+            color: isDark ? Colors.white : const Color(0xFF152238),
             letterSpacing: -0.5,
           ),
         ),
@@ -356,7 +374,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+            color: isDark ? Colors.white : const Color(0xFF152238),
           ),
         ),
         const SizedBox(height: 6),
@@ -400,13 +418,14 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   Widget _buildFormCard(AuthProvider auth, bool isDark) {
     final isTenantScoped = AppConstants.isTenantScopedDomain;
     final ctx = auth.tenantContext;
-    final resolvedSchoolName =
-        (ctx != null && ctx['scoped'] == true && (ctx['name'] ?? '').toString().isNotEmpty)
-            ? ctx['name'].toString()
-            : null;
+    final resolvedSchoolName = (ctx != null &&
+            ctx['scoped'] == true &&
+            (ctx['name'] ?? '').toString().isNotEmpty)
+        ? ctx['name'].toString()
+        : null;
 
     return EduFlowCard(
-      padding: const EdgeInsets.all(26),
+      padding: const EdgeInsets.all(20),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -415,7 +434,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             children: [
               if (!isTenantScoped || Navigator.of(context).canPop())
                 IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+                  icon: const EduFlowIcon(Icons.chevron_left_rounded, size: 24),
                   onPressed: () {
                     if (Navigator.of(context).canPop()) {
                       Navigator.of(context).pop(false);
@@ -429,7 +448,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                   isTenantScoped
                       ? (resolvedSchoolName ?? 'Sign In')
                       : 'Sign In / Register',
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.w700),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -442,7 +462,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             // Tab Selector: Sign In vs Register
             Container(
               decoration: BoxDecoration(
-                color: isDark ? Colors.black26 : const Color(0xFFF1F3F9),
+                color: isDark ? Colors.black26 : const Color(0xFFEEF0F3),
                 borderRadius: BorderRadius.circular(12),
               ),
               padding: const EdgeInsets.all(4),
@@ -461,12 +481,17 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 ),
                 indicatorSize: TabBarIndicatorSize.tab,
                 dividerColor: Colors.transparent,
-                labelColor: const Color(0xFF5038ED),
-                unselectedLabelColor: Colors.grey.shade600,
-                labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                labelColor: Theme.of(context).colorScheme.primary,
+                unselectedLabelColor:
+                    Theme.of(context).colorScheme.onSurfaceVariant,
+                labelStyle:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 tabs: const [
                   Tab(text: 'Sign In'),
-                  Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Register School'))),
+                  Tab(
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Register School'))),
                 ],
               ),
             ),
@@ -494,16 +519,44 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     final isTenantScoped = AppConstants.isTenantScopedDomain;
     final detectedHost = auth.detectedTenantHost ?? AppConstants.currentWebHost;
     final ctx = auth.tenantContext;
-    final isUnverifiedCustom = ctx != null && ctx['unverified_custom_domain'] == true;
-    final resolvedSchoolName =
-        (ctx != null && ctx['scoped'] == true && (ctx['name'] ?? '').toString().isNotEmpty)
-            ? ctx['name'].toString()
-            : null;
+    final isUnverifiedCustom =
+        ctx != null && ctx['unverified_custom_domain'] == true;
+    final resolvedSchoolName = (ctx != null &&
+            ctx['scoped'] == true &&
+            (ctx['name'] ?? '').toString().isNotEmpty)
+        ? ctx['name'].toString()
+        : null;
 
     return AutofillGroup(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.previewCredentials != null) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                      'Private QA preview only. Do not enter real account credentials.'),
+                  TextButton(
+                    key: const ValueKey('fill-preview-credentials'),
+                    onPressed: () {
+                      final credentials = widget.previewCredentials!;
+                      _emailController.text = credentials.email;
+                      _passwordController.text = credentials.password;
+                    },
+                    child: const Text('Fill sample credentials'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (auth.sessionNotice != null) ...[
             Container(
               key: const Key('session-notice'),
@@ -514,7 +567,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               ),
               child: Text(
                 auth.sessionNotice!,
-                style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onErrorContainer),
               ),
             ),
             const SizedBox(height: 12),
@@ -536,10 +590,14 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               ),
               child: Row(
                 children: [
-                  Icon(
-                    isUnverifiedCustom ? Icons.warning_amber_rounded : Icons.verified_outlined,
+                  EduFlowIcon(
+                    isUnverifiedCustom
+                        ? Icons.warning_amber_rounded
+                        : Icons.verified_outlined,
                     size: 18,
-                    color: isUnverifiedCustom ? Colors.amber.shade800 : AppConstants.primaryIndigo,
+                    color: isUnverifiedCustom
+                        ? Colors.amber.shade800
+                        : AppConstants.primaryIndigo,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -550,13 +608,15 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                           resolvedSchoolName != null
                               ? 'Institution Portal: $resolvedSchoolName'
                               : 'Institution Portal',
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                          style: const TextStyle(
+                              fontSize: 12.5, fontWeight: FontWeight.w700),
                         ),
                         Text(
                           isUnverifiedCustom
                               ? '$detectedHost (DNS verification pending)'
                               : detectedHost,
-                          style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                          style: TextStyle(
+                              fontSize: 11.5, color: Colors.grey.shade700),
                         ),
                       ],
                     ),
@@ -571,18 +631,21 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               decoration: InputDecoration(
                 labelText: 'Institution Subdomain (Optional)',
                 hintText: 'e.g. greenwood',
-                prefixIcon: const Icon(Icons.domain_outlined, size: 20),
+                prefixIcon: const EduFlowIcon(Icons.domain_outlined, size: 20),
                 suffixText: '.${AppConstants.baseDomain}',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               ),
             ),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
                 onPressed: _openFindSchoolDialog,
-                icon: const Icon(Icons.search_rounded, size: 15),
-                label: const Text('Find my school', style: TextStyle(fontSize: 12)),
+                icon: const EduFlowIcon(Icons.search_rounded, size: 15),
+                label: const Text('Find my school',
+                    style: TextStyle(fontSize: 12)),
               ),
             ),
             const SizedBox(height: 4),
@@ -594,9 +657,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             decoration: InputDecoration(
               labelText: 'Email Address',
               hintText: 'you@institution.edu',
-              prefixIcon: const Icon(Icons.email_outlined, size: 20),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              prefixIcon: const EduFlowIcon(Icons.email_outlined, size: 20),
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             ),
           ),
           const SizedBox(height: 14),
@@ -606,16 +671,16 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             autofillHints: const [AutofillHints.password],
             decoration: InputDecoration(
               labelText: 'Password',
-              prefixIcon: const Icon(Icons.lock_outline, size: 20),
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                  size: 20,
-                ),
-                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-              ),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              prefixIcon: const EduFlowIcon(Icons.lock_outline, size: 20),
+              suffixIcon: StudentPasswordEye(
+                  hidden: _obscurePassword,
+                  enabled: true,
+                  toggle: () =>
+                      setState(() => _obscurePassword = !_obscurePassword)),
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             ),
             onSubmitted: (_) => _submitLogin(),
           ),
@@ -637,18 +702,19 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     );
   }
 
-
   /// Sends a reset link. The server answers the same whether or not the address
   /// has an account, so the dialog says "if that address has an account".
   Future<void> _openForgotPasswordDialog() async {
-    final controller = TextEditingController(text: _emailController.text.trim());
+    final controller =
+        TextEditingController(text: _emailController.text.trim());
     var sending = false;
-    await showDialog<void>(
+    await showEduFlowModal<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: const Text('Reset your password'),
-          content: Column(
+        builder: (dialogContext, setDialogState) => EduFlowFormSheet(
+          title: 'Reset your password',
+          icon: Icons.lock_outline,
+          body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -659,7 +725,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
                   labelText: 'Email on the account',
-                  prefixIcon: Icon(Icons.mail_outline, size: 20),
+                  prefixIcon: EduFlowIcon(Icons.mail_outline, size: 20),
                 ),
               ),
             ],
@@ -679,7 +745,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                       }
                       setDialogState(() => sending = true);
                       try {
-                        await ApiService().post('/auth/forgot-password', {'email': email});
+                        await ApiService()
+                            .post('/auth/forgot-password', {'email': email});
                       } catch (_) {
                         // Same answer either way: do not reveal whether it worked.
                       }
@@ -708,9 +775,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           decoration: InputDecoration(
             labelText: 'Institution Name *',
             hintText: 'e.g. Greenwood International Academy',
-            prefixIcon: const Icon(Icons.school_outlined, size: 20),
+            prefixIcon: const EduFlowIcon(Icons.school_outlined, size: 20),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           ),
         ),
         const SizedBox(height: 12),
@@ -719,9 +787,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           isExpanded: true,
           decoration: InputDecoration(
             labelText: 'Institution Category',
-            prefixIcon: const Icon(Icons.category_outlined, size: 20),
+            prefixIcon: const EduFlowIcon(Icons.category_outlined, size: 20),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           ),
           items: _institutionTypes.map((type) {
             return DropdownMenuItem<String>(
@@ -742,9 +811,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           controller: _regBoardController,
           decoration: InputDecoration(
             labelText: 'Board / Affiliation (optional)',
-            prefixIcon: const Icon(Icons.verified_outlined, size: 20),
+            prefixIcon: const EduFlowIcon(Icons.verified_outlined, size: 20),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           ),
         ),
         const SizedBox(height: 12),
@@ -753,9 +823,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           decoration: InputDecoration(
             labelText: 'Administrator Name *',
             hintText: 'e.g. Dr. Vikramaditya Rao',
-            prefixIcon: const Icon(Icons.person_outline, size: 20),
+            prefixIcon: const EduFlowIcon(Icons.person_outline, size: 20),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           ),
         ),
         const SizedBox(height: 12),
@@ -765,9 +836,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           decoration: InputDecoration(
             labelText: 'Administrator Work Email *',
             hintText: 'admin@school.edu',
-            prefixIcon: const Icon(Icons.email_outlined, size: 20),
+            prefixIcon: const EduFlowIcon(Icons.email_outlined, size: 20),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           ),
         ),
         const SizedBox(height: 12),
@@ -777,16 +849,15 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           decoration: InputDecoration(
             labelText: 'Password *',
             hintText: 'Min 6 characters',
-            prefixIcon: const Icon(Icons.lock_outline, size: 20),
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscureRegPassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                size: 20,
-              ),
-              onPressed: () => setState(() => _obscureRegPassword = !_obscureRegPassword),
-            ),
+            prefixIcon: const EduFlowIcon(Icons.lock_outline, size: 20),
+            suffixIcon: StudentPasswordEye(
+                hidden: _obscureRegPassword,
+                enabled: true,
+                toggle: () =>
+                    setState(() => _obscureRegPassword = !_obscureRegPassword)),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           ),
         ),
         const SizedBox(height: 12),
@@ -803,7 +874,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           decoration: InputDecoration(
             labelText: 'Custom Subdomain (Optional)',
             hintText: 'e.g. greenwood',
-            prefixIcon: const Icon(Icons.link, size: 20),
+            prefixIcon: const EduFlowIcon(Icons.link, size: 20),
             suffixText: '.${AppConstants.baseDomain}',
             suffixIcon: _checkingSubdomain
                 ? const Padding(
@@ -819,14 +890,15 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                     child: const Text('Check', style: TextStyle(fontSize: 12)),
                   ),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           ),
         ),
         if (_subdomainStatusText != null) ...[
           const SizedBox(height: 6),
           Row(
             children: [
-              Icon(
+              EduFlowIcon(
                 _subdomainAvailable == true
                     ? Icons.check_circle_outline
                     : _subdomainAvailable == false
@@ -865,8 +937,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            onPressed: () => setState(() => _showCustomDnsField = !_showCustomDnsField),
-            icon: Icon(
+            onPressed: () =>
+                setState(() => _showCustomDnsField = !_showCustomDnsField),
+            icon: EduFlowIcon(
               _showCustomDnsField ? Icons.expand_less : Icons.dns_outlined,
               size: 16,
             ),
@@ -886,11 +959,14 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             decoration: InputDecoration(
               labelText: 'Custom Domain (Optional)',
               hintText: 'e.g. portal.myschool.edu',
-              helperText: 'You can verify CNAME & TXT DNS records in Settings after registration.',
+              helperText:
+                  'You can verify CNAME & TXT DNS records in Settings after registration.',
               helperMaxLines: 2,
-              prefixIcon: const Icon(Icons.dns_outlined, size: 20),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              prefixIcon: const EduFlowIcon(Icons.dns_outlined, size: 20),
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             ),
           ),
         ],

@@ -1,3 +1,6 @@
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -82,14 +85,13 @@ class _SavedReportsScreenState extends State<SavedReportsScreen> {
     if (_running) return;
     setState(() => _running = true);
     try {
-      final csv = await ApiService().getText('/saved-reports/${report['id']}/run');
+      final csv = await ApiService().getText(
+        '/saved-reports/${report['id']}/run',
+      );
       final name = '${report['name'] ?? 'report'}'
           .replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '-')
           .toLowerCase();
-      final stamp = DateTime.now()
-          .toIso8601String()
-          .split('T')
-          .first;
+      final stamp = DateTime.now().toIso8601String().split('T').first;
       final saved = await saveTextFile('$name-$stamp.csv', csv);
       if (!mounted) return;
       _toast('Saved $saved');
@@ -104,9 +106,11 @@ class _SavedReportsScreenState extends State<SavedReportsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete this saved report?'),
         content: Text(
-            'Delete "${report['name']}"? The data is untouched; only this saved set of filters goes away.'),
+          'Delete "${report['name']}"? The data is untouched; only this saved set of filters goes away.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -141,24 +145,17 @@ class _SavedReportsScreenState extends State<SavedReportsScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final canManage = auth.hasPermission('reports.view') ||
+    final canManage =
+        auth.hasPermission('reports.view') ||
         auth.hasPermission('settings.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Saved reports',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Saved reports',
+      subtitle: 'Reusable report filters and CSV exports',
+      icon: Icons.table_view_rounded,
+      onReload: _load,
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: () => _save(),
               icon: const Icon(Icons.add),
               label: const Text('Save a view'),
@@ -167,64 +164,75 @@ class _SavedReportsScreenState extends State<SavedReportsScreen> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _reports.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'No saved reports yet. Save the filters you use every month — a class, a term, unpaid invoices — and run them with one click.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 13,
-                          color:
-                              isDark ? Colors.white60 : Colors.black54),
-                    ),
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'No saved reports yet. Save the filters you use every month — a class, a term, unpaid invoices — and run them with one click.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.white60 : Colors.black54,
                   ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(24),
-                  itemCount: _reports.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (context, i) {
-                    final report = _reports[i] as Map<String, dynamic>;
-                    return Card(
-                      child: ListTile(
+                ),
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.all(12),
+              itemCount: _reports.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, i) {
+                final report = _reports[i] as Map<String, dynamic>;
+                return EduFlowModuleCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
                         leading: Container(
                           padding: const EdgeInsets.all(9),
                           decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .primary
+                            color: Theme.of(context).colorScheme.primary
                                 .withValues(alpha: 0.10),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Icon(Icons.table_view_rounded,
-                              size: 20,
-                              color: Theme.of(context).colorScheme.primary),
+                          child: Icon(
+                            Icons.table_view_rounded,
+                            size: 20,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
                         ),
-                        title: Row(
+                        title: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Text(report['name']?.toString() ?? 'Report',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold)),
+                            Text(
+                              report['name']?.toString() ?? 'Report',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                             if (report['is_shared'] == true) ...[
-                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2),
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .primary
+                                  color: Theme.of(context).colorScheme.primary
                                       .withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: Text('Shared',
-                                    style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary)),
+                                child: Text(
+                                  'Shared',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                  ),
+                                ),
                               ),
                             ],
                           ],
@@ -232,17 +240,8 @@ class _SavedReportsScreenState extends State<SavedReportsScreen> {
                         subtitle: Text(
                           '${report['report_type'] ?? ''} · ${_filtersText(report['filters'])}',
                         ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextButton.icon(
-                              onPressed: _running ? null : () => _run(report),
-                              icon: const Icon(Icons.download_rounded,
-                                  size: 18),
-                              label: const Text('CSV'),
-                            ),
-                            if (canManage)
-                              PopupMenuButton<String>(
+                        trailing: canManage
+                            ? PopupMenuButton<String>(
                                 tooltip: 'Report actions',
                                 padding: EdgeInsets.zero,
                                 onSelected: (v) {
@@ -251,17 +250,33 @@ class _SavedReportsScreenState extends State<SavedReportsScreen> {
                                 },
                                 itemBuilder: (_) => const [
                                   PopupMenuItem(
-                                      value: 'edit', child: Text('Edit')),
+                                    value: 'edit',
+                                    child: Text('Edit'),
+                                  ),
                                   PopupMenuItem(
-                                      value: 'delete', child: Text('Delete')),
+                                    value: 'delete',
+                                    child: Text('Delete'),
+                                  ),
                                 ],
-                              ),
-                          ],
+                              )
+                            : null,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: _running ? null : () => _run(report),
+                            icon: const Icon(Icons.download_rounded, size: 18),
+                            label: const Text('CSV'),
+                          ),
                         ),
                       ),
-                    );
-                  },
-                ),
+                    ],
+                  ),
+                );
+              },
+            ),
     );
   }
 }
@@ -284,11 +299,14 @@ class _SavedReportDialog extends StatefulWidget {
 class _SavedReportDialogState extends State<_SavedReportDialog> {
   final _key = GlobalKey<FormState>();
   late final _name = TextEditingController(
-      text: widget.existing?['name']?.toString() ?? '');
+    text: widget.existing?['name']?.toString() ?? '',
+  );
   late final _status = TextEditingController(
-      text: widget.existing?['filters']?['status']?.toString() ?? '');
+    text: widget.existing?['filters']?['status']?.toString() ?? '',
+  );
   late final _method = TextEditingController(
-      text: widget.existing?['filters']?['method']?.toString() ?? '');
+    text: widget.existing?['filters']?['method']?.toString() ?? '',
+  );
   late String _type = widget.existing?['report_type']?.toString() ?? 'students';
   late int? _classId = widget.existing?['filters']?['class_id'] as int?;
   late bool _voided = widget.existing?['filters']?['voided'] == true;
@@ -325,6 +343,7 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
     final needsStatus = _type == 'invoices' || _type == 'students';
     final needsMethod = _type == 'payments';
     return AlertDialog(
+      scrollable: true,
       title: Text(editing ? 'Edit saved report' : 'Save a report view'),
       content: SizedBox(
         width: 440,
@@ -338,8 +357,9 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
                 TextFormField(
                   controller: _name,
                   decoration: const InputDecoration(
-                      labelText: 'Name',
-                      hintText: 'e.g. Class 8 unpaid invoices'),
+                    labelText: 'Name',
+                    hintText: 'e.g. Class 8 unpaid invoices',
+                  ),
                   validator: (v) =>
                       (v == null || v.trim().isEmpty) ? 'Give it a name' : null,
                 ),
@@ -349,9 +369,12 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Report'),
                   items: widget.types
-                      .map((t) => DropdownMenuItem(
+                      .map(
+                        (t) => DropdownMenuItem(
                           value: t,
-                          child: Text(t[0].toUpperCase() + t.substring(1))))
+                          child: Text(t[0].toUpperCase() + t.substring(1)),
+                        ),
+                      )
                       .toList(),
                   onChanged: (v) => setState(() => _type = v ?? 'students'),
                 ),
@@ -359,11 +382,14 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
                 DropdownButtonFormField<int?>(
                   value: _classId,
                   isExpanded: true,
-                  decoration:
-                      const InputDecoration(labelText: 'Class (optional)'),
+                  decoration: const InputDecoration(
+                    labelText: 'Class (optional)',
+                  ),
                   items: [
                     const DropdownMenuItem<int?>(
-                        value: null, child: Text('All classes')),
+                      value: null,
+                      child: Text('All classes'),
+                    ),
                     ...widget.classes.map((c) {
                       final klass = c as Map<String, dynamic>;
                       final name = klass['name']?.toString() ?? 'Class';
@@ -371,9 +397,10 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
                       return DropdownMenuItem<int?>(
                         value: klass['id'] as int,
                         child: Text(
-                            section == null || section.isEmpty
-                                ? name
-                                : '$name - $section'),
+                          section == null || section.isEmpty
+                              ? name
+                              : '$name - $section',
+                        ),
                       );
                     }),
                   ],
@@ -384,8 +411,9 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
                   TextFormField(
                     controller: _status,
                     decoration: const InputDecoration(
-                        labelText: 'Status (optional)',
-                        hintText: 'e.g. unpaid'),
+                      labelText: 'Status (optional)',
+                      hintText: 'e.g. unpaid',
+                    ),
                   ),
                 ],
                 if (needsMethod) ...[
@@ -393,8 +421,9 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
                   TextFormField(
                     controller: _method,
                     decoration: const InputDecoration(
-                        labelText: 'Payment method (optional)',
-                        hintText: 'e.g. cash'),
+                      labelText: 'Payment method (optional)',
+                      hintText: 'e.g. cash',
+                    ),
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -413,7 +442,8 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
                         },
                         icon: const Icon(Icons.event_rounded, size: 16),
                         label: Text(
-                            _start == null ? 'From date' : _date(_start!)),
+                          _start == null ? 'From date' : _date(_start!),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -438,15 +468,19 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
                   value: _voided,
                   contentPadding: EdgeInsets.zero,
                   onChanged: (v) => setState(() => _voided = v ?? false),
-                  title: const Text('Include voided payments',
-                      style: TextStyle(fontSize: 13)),
+                  title: const Text(
+                    'Include voided payments',
+                    style: TextStyle(fontSize: 13),
+                  ),
                 ),
                 CheckboxListTile(
                   value: _shared,
                   contentPadding: EdgeInsets.zero,
                   onChanged: (v) => setState(() => _shared = v ?? false),
-                  title: const Text('Share with other staff',
-                      style: TextStyle(fontSize: 13)),
+                  title: const Text(
+                    'Share with other staff',
+                    style: TextStyle(fontSize: 13),
+                  ),
                 ),
               ],
             ),

@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../widgets/eduflow_motion.dart';
 
 class AppConstants {
   static const String appName = 'EduFlow';
+  static const String uiFontFamily = 'Nunito';
   static const String tagline = 'Next-Gen School & University Management OS';
 
   // Base API configuration (port 8020 for EduFlow)
@@ -88,33 +90,104 @@ class AppConstants {
     return 'http://localhost:8020/api';
   }
 
-  // Educational Brand Palette (EduFlow Purple & Indigo as per Figma design)
-  static const Color primaryIndigo = Color(0xFF5B45E0);
-  static const Color primaryDark = Color(0xFF4330B8);
-  static const Color primaryLight = Color(0xFFF0EEFE);
+  // EduFlow brand: precise blue, neutral surfaces, and semantic status colors.
+  static const Color primaryIndigo = Color(0xFF1756C3);
+  static const Color primaryDark = Color(0xFF1447A6);
+  static const Color primaryLight = Color(0xFFE8F0FC);
   static const Color accentEmerald = Color(0xFF10B981);
   static const Color accentAmber = Color(0xFFF59E0B);
   static const Color accentRose = Color(0xFFEF4444);
 
+  // Golden-ratio visual hierarchy: dominant calm neutrals, supporting tints,
+  // and a deliberately small saturated accent budget. These proportions
+  // guide design, not a promise of pixel-perfect coverage per screen.
+  static const double goldenNeutralShare = .618;
+  static const double goldenSupportShare = .236;
+  static const double goldenAccentShare = .146;
+  static const double goldenAngle = 137.507764;
+  static const Color supportingBlueGrayLight = Color(0xFFB1C3D6);
+  static const Color supportingBlueGrayDark = Color(0xFF536D88);
+
+  /// Golden-angle stops 4 and 5 from the brand blue provide a warm amber
+  /// counterpoint and a cool teal; semantic success/error remain separate.
+  static Color goldenHarmonic(int step, {required bool dark}) {
+    final hue =
+        (HSLColor.fromColor(primaryIndigo).hue + step * goldenAngle) % 360;
+    return HSLColor.fromAHSL(
+            1, hue, step == 4 ? .64 : .55, dark ? (step == 4 ? .70 : .66) : .30)
+        .toColor();
+  }
+
+  static double contrastRatio(Color a, Color b) {
+    final x = a.computeLuminance(), y = b.computeLuminance();
+    final high = x > y ? x : y, low = x > y ? y : x;
+    return (high + .05) / (low + .05);
+  }
+
+  /// Preserve the chosen hue and store its original swatch; only adjust
+  /// the displayed tone when needed for readable text on its surface.
+  static Color _readableTone(Color color, Color background,
+      {required bool dark}) {
+    final target = dark ? Colors.white : Colors.black;
+    for (var i = 0; i <= 40; i++) {
+      final candidate = Color.lerp(color, target, i / 40)!;
+      if (contrastRatio(candidate, background) >= 4.5) return candidate;
+    }
+    return target;
+  }
+
+  static Color _solidInk(Color background) =>
+      contrastRatio(Colors.white, background) >=
+              contrastRatio(Colors.black, background)
+          ? Colors.white
+          : Colors.black;
+
   // Surfaces & Backgrounds
-  static const Color lightBackground = Color(0xFFF6F8FE);
+  static const Color lightBackground = Color(0xFFF7F9FB);
   static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightBorder = Color(0xFFEAE8F5);
+  static const Color lightBorder = Color(0xFFE0E7EF);
 
-  static const Color darkBackground = Color(0xFF0F172A);
-  static const Color darkSurface = Color(0xFF1E293B);
-  static const Color darkBorder = Color(0xFF334155);
-  static const Color darkSlate = Color(0xFF1E293B);
+  static const Color darkBackground = Color(0xFF111820);
+  static const Color darkSurface = Color(0xFF1B242E);
+  static const Color darkBorder = Color(0xFF34404B);
+  static const Color darkSlate = Color(0xFF1B242E);
 
-  /// Accent colors a user can choose in Settings. The first is the default brand color.
-  static const List<Color> accentChoices = [
+  /// Golden-angle wheel starting from the original EduFlow blue. Balanced,
+  /// saturated tones are the options; the semantic color palette is independent.
+  static final List<Color> accentChoices = List.unmodifiable([
     primaryIndigo,
-    Color(0xFF0D9488),
-    Color(0xFF2563EB),
-    Color(0xFF7C3AED),
-    Color(0xFFDB2777),
-    Color(0xFFEA580C),
+    for (var step = 1; step <= 5; step++)
+      HSLColor.fromAHSL(
+        1,
+        (HSLColor.fromColor(primaryIndigo).hue + goldenAngle * step) % 360,
+        step == 4 ? .67 : .52,
+        .42,
+      ).toColor(),
+  ]);
+  static const List<String> accentChoiceNames = [
+    'Blue',
+    'Rose',
+    'Green',
+    'Violet',
+    'Amber',
+    'Teal',
   ];
+
+  /// Only opaque RGB colors are valid theme accents; partial transparency
+  /// would make the contrast dependent on an unknown backdrop.
+  static bool isValidAccent(Color color) => color.toARGB32() >> 24 == 0xff;
+
+  static String accentHex(Color color) =>
+      '#${(color.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  static Color? parseAccentHex(String input) {
+    var hex = input.trim().replaceFirst(RegExp(r'^#'), '');
+    if (!RegExp(r'^(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$').hasMatch(hex)) {
+      return null;
+    }
+    if (hex.length == 3) hex = hex.split('').map((c) => '$c$c').join();
+    return Color(0xff000000 | int.parse(hex, radix: 16));
+  }
 
   /// A darker shade of [c] for gradients and pressed states.
   static Color darken(Color c, [double amount = 0.12]) {
@@ -127,21 +200,183 @@ class AppConstants {
   static ThemeData get lightTheme => themeFor(primaryIndigo, Brightness.light);
   static ThemeData get darkTheme => themeFor(primaryIndigo, Brightness.dark);
 
-  /// Builds the app theme from an accent color.
+  // ThemeData and ColorScheme.fromSeed are relatively expensive. Retain only
+  // a small number of immutable themes so unrelated auth/provider refreshes
+  // reuse the same instance instead of rebuilding the entire theme each time.
+  static final Map<(int, Brightness), ThemeData> _themeCache = {};
   static ThemeData themeFor(Color accent, Brightness brightness) {
+    final key = (accent.toARGB32(), brightness);
+    final cached = _themeCache.remove(key);
+    if (cached != null) {
+      _themeCache[key] = cached;
+      return cached;
+    }
+    final theme = _buildTheme(accent, brightness);
+    if (_themeCache.length >= 12) _themeCache.remove(_themeCache.keys.first);
+    _themeCache[key] = theme;
+    return theme;
+  }
+
+  static ThemeData _buildTheme(Color accent, Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final surface = dark ? darkSurface : lightSurface;
     final border = dark ? darkBorder : lightBorder;
     final radius = BorderRadius.circular(10);
+    final supporting = dark ? supportingBlueGrayDark : supportingBlueGrayLight;
+    Color shade(double amount) => Color.lerp(surface, supporting, amount)!;
+    // Neutral/blue-gray supporting surfaces remain independent of the user's
+    // accent choice; switching accent does not recolor every card.
+    final highest = shade(goldenSupportShare);
+    final primaryRaw = dark ? Color.lerp(accent, Colors.white, .42)! : accent;
+    final primary = _readableTone(primaryRaw, highest, dark: dark);
+    final secondary =
+        _readableTone(goldenHarmonic(5, dark: dark), highest, dark: dark);
+    final tertiary =
+        _readableTone(goldenHarmonic(4, dark: dark), highest, dark: dark);
+    Color container(Color hue) => Color.lerp(surface, hue, goldenAccentShare)!;
+    Color fixed(Color hue, [double amount = goldenAccentShare]) =>
+        Color.lerp(lightSurface, hue, amount)!;
+    final primaryContainer = container(primary);
+    final secondaryContainer = container(secondary);
+    final tertiaryContainer = container(tertiary);
+    final error = dark ? const Color(0xFFFFB4AB) : const Color(0xFFB42318);
+    final errorContainer = container(error);
+    final primaryFixed = fixed(accent);
+    final secondaryFixed = fixed(goldenHarmonic(5, dark: false));
+    final tertiaryFixed = fixed(goldenHarmonic(4, dark: false));
+    final inverse = dark ? lightSurface : darkSurface;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: accent,
+      brightness: brightness,
+      surface: surface,
+    ).copyWith(
+      primary: primary,
+      onPrimary: _solidInk(primary),
+      primaryContainer: primaryContainer,
+      onPrimaryContainer: _readableTone(primary, primaryContainer, dark: dark),
+      primaryFixed: primaryFixed,
+      primaryFixedDim: fixed(accent, goldenSupportShare),
+      onPrimaryFixed: _solidInk(primaryFixed),
+      onPrimaryFixedVariant:
+          _readableTone(accent, fixed(accent, goldenSupportShare), dark: false),
+      secondary: secondary,
+      onSecondary: _solidInk(secondary),
+      secondaryContainer: secondaryContainer,
+      onSecondaryContainer:
+          _readableTone(secondary, secondaryContainer, dark: dark),
+      secondaryFixed: secondaryFixed,
+      secondaryFixedDim:
+          fixed(goldenHarmonic(5, dark: false), goldenSupportShare),
+      onSecondaryFixed: _solidInk(secondaryFixed),
+      onSecondaryFixedVariant: _readableTone(goldenHarmonic(5, dark: false),
+          fixed(goldenHarmonic(5, dark: false), goldenSupportShare),
+          dark: false),
+      tertiary: tertiary,
+      onTertiary: _solidInk(tertiary),
+      tertiaryContainer: tertiaryContainer,
+      onTertiaryContainer:
+          _readableTone(tertiary, tertiaryContainer, dark: dark),
+      tertiaryFixed: tertiaryFixed,
+      tertiaryFixedDim:
+          fixed(goldenHarmonic(4, dark: false), goldenSupportShare),
+      onTertiaryFixed: _solidInk(tertiaryFixed),
+      onTertiaryFixedVariant: _readableTone(goldenHarmonic(4, dark: false),
+          fixed(goldenHarmonic(4, dark: false), goldenSupportShare),
+          dark: false),
+      error: error,
+      onError: _solidInk(error),
+      errorContainer: errorContainer,
+      onErrorContainer: _readableTone(error, errorContainer, dark: dark),
+      surface: surface,
+      surfaceDim: dark ? darkBackground : highest,
+      surfaceBright: dark ? highest : lightSurface,
+      surfaceContainerLowest: dark ? darkBackground : lightSurface,
+      surfaceContainerLow: shade(.056),
+      surfaceContainer: shade(.090),
+      surfaceContainerHigh: shade(goldenAccentShare),
+      surfaceContainerHighest: highest,
+      onSurface: dark ? const Color(0xFFF1F4F7) : const Color(0xFF152238),
+      onSurfaceVariant:
+          dark ? const Color(0xFFBFCBD9) : const Color(0xFF495A6C),
+      outline: dark ? const Color(0xFF8B9CAC) : const Color(0xFF708095),
+      outlineVariant: border,
+      inverseSurface: inverse,
+      onInverseSurface: _solidInk(inverse),
+      inversePrimary: _readableTone(accent, inverse, dark: !dark),
+      shadow: const Color(0xFF64748B),
+      scrim: Colors.black,
+      surfaceTint: Colors.transparent,
+    );
+    final typography = Typography.material2021().black.apply(
+          fontFamily: uiFontFamily,
+          bodyColor: scheme.onSurface,
+          displayColor: scheme.onSurface,
+        );
     return ThemeData(
       useMaterial3: true,
-      // In light mode the primary is the chosen accent itself, so the default stays the brand indigo.
-      colorScheme: dark
-          ? ColorScheme.fromSeed(
-              seedColor: accent, brightness: brightness, surface: surface)
-          : ColorScheme.fromSeed(
-                  seedColor: accent, brightness: brightness, surface: surface)
-              .copyWith(primary: accent, onPrimary: Colors.white),
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: EduFlowPageTransitions(),
+        TargetPlatform.iOS: EduFlowPageTransitions(),
+        TargetPlatform.macOS: EduFlowPageTransitions(),
+        TargetPlatform.windows: EduFlowPageTransitions(),
+        TargetPlatform.linux: EduFlowPageTransitions(),
+        TargetPlatform.fuchsia: EduFlowPageTransitions(),
+      }),
+      colorScheme: scheme,
+      brightness: brightness,
+      fontFamily: uiFontFamily,
+      textTheme: typography,
+      cardColor: surface,
+      dividerTheme: DividerThemeData(color: border, thickness: 1, space: 1),
+      scrollbarTheme: ScrollbarThemeData(
+        thickness: const WidgetStatePropertyAll(2.0),
+        radius: const Radius.circular(2),
+        thumbColor: WidgetStatePropertyAll(
+            scheme.onSurfaceVariant.withValues(alpha: .46)),
+      ),
+      iconTheme: IconThemeData(color: scheme.onSurfaceVariant, size: 22),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: surface,
+        indicatorColor: scheme.primary.withValues(alpha: 0.12),
+        elevation: 0,
+        height: 72,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+              fontFamily: uiFontFamily,
+              fontSize: 11,
+              fontWeight: states.contains(WidgetState.selected)
+                  ? FontWeight.w700
+                  : FontWeight.w500,
+              color: states.contains(WidgetState.selected)
+                  ? scheme.primary
+                  : scheme.onSurfaceVariant,
+            )),
+        iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+              size: 22,
+              color: states.contains(WidgetState.selected)
+                  ? scheme.primary
+                  : scheme.onSurfaceVariant,
+            )),
+      ),
+      chipTheme: ChipThemeData(
+        side: BorderSide(color: border),
+        backgroundColor: surface,
+        selectedColor: scheme.primary.withValues(alpha: 0.12),
+        labelStyle: TextStyle(
+            fontFamily: uiFontFamily,
+            color: scheme.onSurface,
+            fontWeight: FontWeight.w500),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: dark ? const Color(0xFFF1F4F7) : const Color(0xFF152238),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        textStyle: TextStyle(
+            fontFamily: uiFontFamily,
+            color: dark ? const Color(0xFF152238) : Colors.white,
+            fontSize: 12),
+      ),
       scaffoldBackgroundColor: dark ? darkBackground : lightBackground,
       appBarTheme: AppBarTheme(
         backgroundColor: surface,
@@ -160,36 +395,39 @@ class AppConstants {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: dark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+        fillColor: surface,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide(color: border, width: 1.2)),
         focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: accent, width: 1.8)),
+            borderSide: BorderSide(color: scheme.primary, width: 1.8)),
         errorBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: accentRose, width: 1.2)),
+            borderSide: BorderSide(color: scheme.error, width: 1.2)),
         focusedErrorBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: accentRose, width: 1.8)),
+            borderSide: BorderSide(color: scheme.error, width: 1.8)),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         labelStyle: TextStyle(
+          fontFamily: uiFontFamily,
           fontSize: 14,
-          color: dark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+          color: scheme.onSurfaceVariant,
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         ),
       ),
@@ -197,7 +435,7 @@ class AppConstants {
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          borderRadius: BorderRadius.zero,
         ),
         clipBehavior: Clip.antiAlias,
       ),
@@ -212,8 +450,8 @@ class AppConstants {
         elevation: 6,
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: accent,
-        foregroundColor: Colors.white,
+        backgroundColor: scheme.primary,
+        foregroundColor: scheme.onPrimary,
         elevation: 4,
         focusElevation: 6,
         hoverElevation: 6,
@@ -222,6 +460,7 @@ class AppConstants {
         extendedPadding:
             const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         extendedTextStyle: const TextStyle(
+          fontFamily: uiFontFamily,
           fontWeight: FontWeight.w600,
           fontSize: 14,
           letterSpacing: 0.2,

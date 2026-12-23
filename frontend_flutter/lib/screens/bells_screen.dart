@@ -1,3 +1,6 @@
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -102,6 +105,7 @@ class _BellsScreenState extends State<BellsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text('Delete this $what?'),
         content: Text('This cannot be undone.'),
         actions: [
@@ -130,33 +134,26 @@ class _BellsScreenState extends State<BellsScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final canManage = auth.hasPermission('settings.manage') ||
+    final canManage =
+        auth.hasPermission('settings.manage') ||
         auth.hasPermission('students.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Bells and rotation',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+    return EduFlowModuleScaffold(
+      title: 'Bells and rotation',
+      subtitle: 'Daily bell schedules and school-week rotations',
+      icon: Icons.notifications_active_rounded,
+      onReload: _load,
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: _tab == 'Schedules' ? _addSchedule : _addRotation,
               icon: const Icon(Icons.add),
-              label: Text(_tab == 'Schedules'
-                  ? 'Add schedule'
-                  : 'Add rotation'),
+              label: Text(
+                _tab == 'Schedules' ? 'Add schedule' : 'Add rotation',
+              ),
             )
           : null,
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -175,8 +172,9 @@ class _BellsScreenState extends State<BellsScreen> {
                   '${_today!['rotation_week'] == null ? '' : ' · ${_today!['rotation_week']} week'}'
                   ' · ${_today!['periods'] is List ? (_today!['periods'] as List).length : 0} period(s)',
                   style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.white60 : Colors.black54),
+                    fontSize: 12,
+                    color: isDark ? Colors.white60 : Colors.black54,
+                  ),
                 ),
               ),
             const SizedBox(height: 4),
@@ -184,8 +182,8 @@ class _BellsScreenState extends State<BellsScreen> {
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
                   : _tab == 'Schedules'
-                      ? _schedulesList(canManage, isDark)
-                      : _rotationsList(canManage, isDark),
+                  ? _schedulesList(canManage, isDark)
+                  : _rotationsList(canManage, isDark),
             ),
           ],
         ),
@@ -200,7 +198,9 @@ class _BellsScreenState extends State<BellsScreen> {
           'No bell schedule yet. A schedule is the school day: each period, its label and its start and end time.',
           textAlign: TextAlign.center,
           style: TextStyle(
-              fontSize: 13, color: isDark ? Colors.white60 : Colors.black54),
+            fontSize: 13,
+            color: isDark ? Colors.white60 : Colors.black54,
+          ),
         ),
       );
     }
@@ -214,34 +214,41 @@ class _BellsScreenState extends State<BellsScreen> {
         final periods = schedule['periods'] is List
             ? schedule['periods'] as List
             : <dynamic>[];
-        return Card(
+        return EduFlowModuleCard(
           child: Column(
             children: [
               ListTile(
                 onTap: () => setState(() => _expanded = open ? null : id),
                 leading: const Icon(Icons.notifications_active_outlined),
-                title: Row(
+                title: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(schedule['name']?.toString() ?? 'Schedule',
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Text(
+                      schedule['name']?.toString() ?? 'Schedule',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     if (schedule['is_default'] == true) ...[
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .primary
+                          color: Theme.of(context).colorScheme.primary
                               .withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Text('Default',
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color:
-                                    Theme.of(context).colorScheme.primary)),
+                        child: Text(
+                          'Default',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
                       ),
                     ],
                   ],
@@ -250,15 +257,19 @@ class _BellsScreenState extends State<BellsScreen> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(open
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded),
+                    Icon(
+                      open
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                    ),
                     if (canManage)
                       IconButton(
                         tooltip: 'Delete schedule',
                         icon: const Icon(Icons.delete_outline),
                         onPressed: () => _delete(
-                            '/bells/schedules/${schedule['id']}', 'schedule'),
+                          '/bells/schedules/${schedule['id']}',
+                          'schedule',
+                        ),
                       ),
                   ],
                 ),
@@ -275,21 +286,23 @@ class _BellsScreenState extends State<BellsScreen> {
                           children: [
                             SizedBox(
                               width: 28,
-                              child: Text('${period['seq'] ?? ''}',
-                                  style: const TextStyle(fontSize: 12)),
+                              child: Text(
+                                '${period['seq'] ?? ''}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
                             ),
                             Expanded(
                               child: Text(
-                                  period['label']?.toString() ?? 'Period',
-                                  style: const TextStyle(fontSize: 13)),
+                                period['label']?.toString() ?? 'Period',
+                                style: const TextStyle(fontSize: 13),
+                              ),
                             ),
                             Text(
                               '${period['start'] ?? ''} – ${period['end'] ?? ''}',
                               style: TextStyle(
-                                  fontSize: 12,
-                                  color: isDark
-                                      ? Colors.white60
-                                      : Colors.black54),
+                                fontSize: 12,
+                                color: isDark ? Colors.white60 : Colors.black54,
+                              ),
                             ),
                           ],
                         ),
@@ -311,7 +324,9 @@ class _BellsScreenState extends State<BellsScreen> {
           'No rotation yet. A rotation is how weeks repeat: A and B weeks, or Week 1 and Week 2, from a start date.',
           textAlign: TextAlign.center,
           style: TextStyle(
-              fontSize: 13, color: isDark ? Colors.white60 : Colors.black54),
+            fontSize: 13,
+            color: isDark ? Colors.white60 : Colors.black54,
+          ),
         ),
       );
     }
@@ -324,18 +339,22 @@ class _BellsScreenState extends State<BellsScreen> {
             ? (rotation['weeks'] as List).join(' · ')
             : '';
         final starts = rotation['starts_on']?.toString().split('T').first;
-        return Card(
+        return EduFlowModuleCard(
           child: ListTile(
             leading: const Icon(Icons.autorenew_rounded),
-            title: Text(rotation['name']?.toString() ?? 'Rotation',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
+            title: Text(
+              rotation['name']?.toString() ?? 'Rotation',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
             subtitle: Text('$weeks${starts == null ? '' : ' · from $starts'}'),
             trailing: canManage
                 ? IconButton(
                     tooltip: 'Delete rotation',
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () => _delete(
-                        '/bells/rotations/${rotation['id']}', 'rotation'),
+                      '/bells/rotations/${rotation['id']}',
+                      'rotation',
+                    ),
                   )
                 : null,
           ),
@@ -385,6 +404,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Add a bell schedule'),
       content: SizedBox(
         width: 480,
@@ -397,8 +417,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
               children: [
                 TextFormField(
                   controller: _name,
-                  decoration:
-                      const InputDecoration(labelText: 'Schedule name'),
+                  decoration: const InputDecoration(labelText: 'Schedule name'),
                   validator: (v) =>
                       (v == null || v.trim().isEmpty) ? 'Name it' : null,
                 ),
@@ -406,24 +425,32 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                   value: _isDefault,
                   contentPadding: EdgeInsets.zero,
                   onChanged: (v) => setState(() => _isDefault = v ?? false),
-                  title: const Text('Use as the school default',
-                      style: TextStyle(fontSize: 13)),
+                  title: const Text(
+                    'Use as the school default',
+                    style: TextStyle(fontSize: 13),
+                  ),
                 ),
                 Row(
                   children: [
                     const Expanded(
-                      child: Text('Periods',
-                          style: TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.bold)),
+                      child: Text(
+                        'Periods',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                     TextButton.icon(
                       onPressed: () => setState(() {
-                        _periods.add(_PeriodRow(
-                          seq: _periods.length + 1,
-                          label: 'Period ${_periods.length + 1}',
-                          start: '',
-                          end: '',
-                        ));
+                        _periods.add(
+                          _PeriodRow(
+                            seq: _periods.length + 1,
+                            label: 'Period ${_periods.length + 1}',
+                            start: '',
+                            end: '',
+                          ),
+                        );
                       }),
                       icon: const Icon(Icons.add, size: 18),
                       label: const Text('Add period'),
@@ -435,46 +462,58 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                   final row = entry.value;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         SizedBox(
                           width: 34,
-                          child: Text('${index + 1}',
-                              style: const TextStyle(fontSize: 12)),
+                          child: Text(
+                            '${index + 1}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
-                        Expanded(
-                          flex: 3,
+                        SizedBox(
+                          width: 140,
                           child: TextFormField(
                             controller: row.label,
                             decoration: const InputDecoration(
-                                labelText: 'Label', isDense: true),
+                              labelText: 'Label',
+                              isDense: true,
+                            ),
                             validator: (v) => (v == null || v.trim().isEmpty)
                                 ? 'Label'
                                 : null,
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Expanded(
-                          flex: 2,
+                        SizedBox(
+                          width: 90,
                           child: TextFormField(
                             controller: row.start,
                             readOnly: true,
                             onTap: () => _pick(row, true),
                             decoration: const InputDecoration(
-                                labelText: 'Start', isDense: true),
-                            validator: (v) =>
-                                (v == null || v.trim().isEmpty) ? 'Start' : null,
+                              labelText: 'Start',
+                              isDense: true,
+                            ),
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Start'
+                                : null,
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Expanded(
-                          flex: 2,
+                        SizedBox(
+                          width: 90,
                           child: TextFormField(
                             controller: row.end,
                             readOnly: true,
                             onTap: () => _pick(row, false),
                             decoration: const InputDecoration(
-                                labelText: 'End', isDense: true),
+                              labelText: 'End',
+                              isDense: true,
+                            ),
                             validator: (v) =>
                                 (v == null || v.trim().isEmpty) ? 'End' : null,
                           ),
@@ -484,8 +523,8 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                           onPressed: _periods.length == 1
                               ? null
                               : () => setState(() {
-                                    _periods.removeAt(index).dispose();
-                                  }),
+                                  _periods.removeAt(index).dispose();
+                                }),
                           icon: const Icon(Icons.close_rounded, size: 18),
                         ),
                       ],
@@ -536,9 +575,9 @@ class _PeriodRow {
     required String label,
     required String start,
     required String end,
-  })  : label = TextEditingController(text: label),
-        start = TextEditingController(text: start),
-        end = TextEditingController(text: end);
+  }) : label = TextEditingController(text: label),
+       start = TextEditingController(text: start),
+       end = TextEditingController(text: end);
 
   void dispose() {
     label.dispose();
@@ -574,6 +613,7 @@ class _RotationDialogState extends State<_RotationDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Add a rotation'),
       content: SizedBox(
         width: 420,
@@ -593,8 +633,9 @@ class _RotationDialogState extends State<_RotationDialog> {
               TextFormField(
                 controller: _weeks,
                 decoration: const InputDecoration(
-                    labelText: 'Week labels, in order',
-                    hintText: 'A, B or Week 1, Week 2'),
+                  labelText: 'Week labels, in order',
+                  hintText: 'A, B or Week 1, Week 2',
+                ),
                 validator: (v) {
                   final labels = (v ?? '')
                       .split(',')
@@ -626,8 +667,10 @@ class _RotationDialogState extends State<_RotationDialog> {
                 value: _isDefault,
                 contentPadding: EdgeInsets.zero,
                 onChanged: (v) => setState(() => _isDefault = v ?? false),
-                title: const Text('Use as the school default',
-                    style: TextStyle(fontSize: 13)),
+                title: const Text(
+                  'Use as the school default',
+                  style: TextStyle(fontSize: 13),
+                ),
               ),
             ],
           ),

@@ -1,3 +1,5 @@
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -226,6 +228,7 @@ class _TransportScreenState extends State<TransportScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text(title),
         content: Text(body),
         actions: [
@@ -255,21 +258,16 @@ class _TransportScreenState extends State<TransportScreen> {
         auth.hasPermission('reports.view');
     final tabs = _allTabs.where((t) => t != 'Fees' || canSeeFees).toList();
     final activeTab = tabs.contains(_tab) ? _tab : tabs.first;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Transport',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Reload',
-            onPressed: _loadAll,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      floatingActionButton: canManage && (activeTab == 'Routes' || activeTab == 'Buses' || activeTab == 'Riders')
-          ? FloatingActionButton.extended(
+    return EduFlowModuleScaffold(
+      title: 'Transport',
+      subtitle: 'Routes, fleet, riders and transport services',
+      icon: Icons.directions_bus_rounded,
+      onReload: _loadAll,
+      floatingActionButton: canManage &&
+              (activeTab == 'Routes' ||
+                  activeTab == 'Buses' ||
+                  activeTab == 'Riders')
+          ? EduFlowAdaptiveFab(
               onPressed: () {
                 if (activeTab == 'Routes') {
                   _saveRoute();
@@ -288,7 +286,7 @@ class _TransportScreenState extends State<TransportScreen> {
             )
           : null,
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -334,7 +332,7 @@ class _TransportScreenState extends State<TransportScreen> {
       itemBuilder: (context, i) {
         final route = _routes[i] as Map<String, dynamic>;
         final fee = route['monthly_fee'] ?? 0;
-        return Card(
+        return EduFlowModuleCard(
           child: ListTile(
             onTap: () => _openRoute(route),
             leading: Container(
@@ -354,32 +352,12 @@ class _TransportScreenState extends State<TransportScreen> {
             subtitle: Text(
               '${route['stop_count'] ?? 0} stop(s) • ${route['rider_count'] ?? 0} rider(s)'
               '${route['code'] == null ? '' : ' • ${route['code']}'}'
-              '${route['start_point'] == null ? '' : '\n${route['start_point']} → ${route['end_point'] ?? 'campus'}'}',
+              '${route['start_point'] == null ? '' : '\n${route['start_point']} → ${route['end_point'] ?? 'campus'}'}'
+              '\n₹$fee / month',
             ),
-            isThreeLine: route['start_point'] != null,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .primary
-                        .withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text('₹$fee / month',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.primary,
-                      )),
-                ),
-                const SizedBox(width: 4),
-                if (canManage)
-                  PopupMenuButton<String>(
+            isThreeLine: true,
+            trailing: canManage
+                ? PopupMenuButton<String>(
                     tooltip: 'Route actions',
                     padding: EdgeInsets.zero,
                     onSelected: (v) => v == 'edit'
@@ -389,9 +367,8 @@ class _TransportScreenState extends State<TransportScreen> {
                       PopupMenuItem(value: 'edit', child: Text('Edit')),
                       PopupMenuItem(value: 'delete', child: Text('Delete')),
                     ],
-                  ),
-              ],
-            ),
+                  )
+                : null,
           ),
         );
       },
@@ -415,7 +392,7 @@ class _TransportScreenState extends State<TransportScreen> {
         final vehicle = _vehicles[i] as Map<String, dynamic>;
         final driver = vehicle['driver_name']?.toString();
         final phone = vehicle['driver_phone']?.toString();
-        return Card(
+        return EduFlowModuleCard(
           child: ListTile(
             leading: Container(
               padding: const EdgeInsets.all(10),
@@ -494,7 +471,7 @@ class _TransportScreenState extends State<TransportScreen> {
                   itemBuilder: (context, i) {
                     final rider = rows[i] as Map<String, dynamic>;
                     final stop = rider['stop_name']?.toString();
-                    return Card(
+                    return EduFlowModuleCard(
                       child: ListTile(
                         leading: CircleAvatar(
                           backgroundColor: Theme.of(context)
@@ -510,7 +487,8 @@ class _TransportScreenState extends State<TransportScreen> {
                             ),
                           ),
                         ),
-                        title: Text(rider['student_name']?.toString() ?? 'Student',
+                        title: Text(
+                            rider['student_name']?.toString() ?? 'Student',
                             style:
                                 const TextStyle(fontWeight: FontWeight.bold)),
                         subtitle: Text(
@@ -530,7 +508,8 @@ class _TransportScreenState extends State<TransportScreen> {
                                   ),
                                   IconButton(
                                     tooltip: 'Take off the bus',
-                                    icon: const Icon(Icons.person_remove_outlined),
+                                    icon: const Icon(
+                                        Icons.person_remove_outlined),
                                     onPressed: () => _removeRider(rider),
                                   ),
                                 ],
@@ -572,18 +551,17 @@ class _TransportScreenState extends State<TransportScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(icon,
-                size: 44,
-                color: isDark ? Colors.white38 : Colors.black26),
+                size: 44, color: isDark ? Colors.white38 : Colors.black26),
             const SizedBox(height: 12),
             Text(title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.bold)),
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             Text(body,
                 textAlign: TextAlign.center,

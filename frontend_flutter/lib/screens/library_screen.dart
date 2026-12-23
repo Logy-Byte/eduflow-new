@@ -1,3 +1,11 @@
+import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import '../widgets/eduflow_paginator.dart';
+import 'dart:async';
+import '../widgets/api_error_notice.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
@@ -18,6 +26,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
   List<dynamic> _books = [];
   bool _isLoading = true;
   String _search = '';
+  String? _error;
+  int _generation = 0;
+  Timer? _searchDebounce;
+
+  int _page = 0, _pageSize = 20;
 
   @override
   void initState() {
@@ -25,18 +38,33 @@ class _LibraryScreenState extends State<LibraryScreen> {
     _loadBooks();
   }
 
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    super.dispose();
+  }
+
   Future<void> _loadBooks() async {
-    setState(() => _isLoading = true);
+    final generation = ++_generation;
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     try {
       final res = await ApiService().get('/library/books', queryParams: {
         if (_search.isNotEmpty) 'search': _search,
       });
+      if (!mounted || generation != _generation) return;
       setState(() {
         _books = res is List ? res : [];
         _isLoading = false;
       });
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _isLoading = false;
+        _error = friendlyError(e);
+      });
     }
   }
 
@@ -102,7 +130,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       final data = await showIssueBookForm(context,
           bookTitle: '${book['title']}', people: people);
       if (data == null) return;
-      await ApiService().post('/library/issue', {'book_id': book['id'], ...data});
+      await ApiService()
+          .post('/library/issue', {'book_id': book['id'], ...data});
       if (!mounted) return;
       _toast('Book issued.');
       _loadBooks();
@@ -117,16 +146,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
     try {
       final issues = await ApiService().get('/library/issues');
       if (!mounted) return;
-      final issue = await showReturnBookDialog(context, issues: issues is List ? issues : []);
+      final issue = await showReturnBookDialog(context,
+          issues: issues is List ? issues : []);
       if (issue == null) return;
       double fine = 0;
       if (isOverdue(issue['due_date'], DateTime.now())) {
         if (!mounted) return;
-        final entered = await showFineDialog(context, title: 'Return "${issue['book_title'] ?? 'book'}"');
+        final entered = await showFineDialog(context,
+            title: 'Return "${issue['book_title'] ?? 'book'}"');
         if (entered == null) return;
         fine = entered;
       }
-      await ApiService().post('/library/issues/${issue['id']}/return', {'fine_amount': fine});
+      await ApiService()
+          .post('/library/issues/${issue['id']}/return', {'fine_amount': fine});
       if (!mounted) return;
       _toast('Book returned.');
       _loadBooks();
@@ -137,131 +169,225 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
+  Future<void> _bookDetails(Map<String, dynamic> book, bool canManage) async {
+    final action = await showReadOnlyRecord(context,
+        heading: 'Book details',
+        title: '${book['title'] ?? 'Book'}',
+        icon: Icons.book_outlined,
+        fields: {
+          'Author': book['author'],
+          'ISBN': book['isbn'],
+          'Rack': book['rack_number'],
+          'Available copies': book['available_copies'],
+          'Total copies': book['total_copies']
+        },
+        canEdit: canManage,
+        canDelete: canManage);
+    if (!mounted) return;
+    if (action == RecordPageAction.edit) await _saveBook(existing: book);
+    if (action == RecordPageAction.delete) await _deleteBook(book);
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final canManage = auth.hasPermission('library.manage');
     final canIssue = auth.hasPermission('library.issue');
+    final currentPage =
+        _page.clamp(0, _books.isEmpty ? 0 : (_books.length - 1) ~/ _pageSize);
+    final pageRows =
+        _books.skip(currentPage * _pageSize).take(_pageSize).toList();
     return Scaffold(
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: () => _saveBook(),
-              icon: const Icon(Icons.add),
+              icon: const EduFlowIcon(Icons.add),
               label: const Text('Add book'),
             )
           : null,
       appBar: AppBar(
-        title: const Text('Library Catalog & Circulation',
+        leading: EduFlowBackButton.maybe(context),
+        title: const Text('Library',
             style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
           if (canIssue)
             TextButton.icon(
               onPressed: _booksOut,
-              icon: const Icon(Icons.assignment_return_outlined),
+              icon: const EduFlowIcon(Icons.assignment_return_outlined),
               label: const Text('Books out'),
             ),
           const SizedBox(width: 12),
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            TextField(
-              decoration: InputDecoration(
-                hintText: 'Search books by title, author, or ISBN...',
-                prefixIcon: const Icon(Icons.search),
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              onChanged: (val) {
-                _search = val;
-                _loadBooks();
+            RoundedExpandableSearch(
+              key: const ValueKey('library-search'),
+              hintText: 'Title, author or ISBN',
+              tooltip: 'Search books',
+              initiallyExpanded: true,
+              onChanged: (value) {
+                _searchDebounce?.cancel();
+                ++_generation;
+                _search = value.trim();
+                _page = 0;
+                _searchDebounce = Timer(const Duration(milliseconds: 260), () {
+                  if (mounted) _loadBooks();
+                });
               },
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
+            if (!_isLoading && _error == null)
+              Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text("${_books.length} catalog entries",
+                      style: Theme.of(context).textTheme.labelLarge)),
+            const SizedBox(height: 8),
             Expanded(
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
-                  : _books.isEmpty
-                      ? Center(
-                          child: Text(_search.isEmpty && canManage
-                              ? 'No books yet. Tap Add book to create one.'
-                              : 'No books matching query.'))
-                      : ListView.separated(
-                          itemCount: _books.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (context, i) {
-                            final b = _books[i] as Map<String, dynamic>;
-                            final avail = b['available_copies'] ?? 0;
-                            return Card(
-                              child: ListTile(
-                                leading: Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Icon(Icons.book_outlined,
-                                      color: Theme.of(context).colorScheme.primary),
-                                ),
-                                title: Text(b['title'] ?? '',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold)),
-                                subtitle: Text(
-                                    'Author: ${b['author']} • ISBN: ${b['isbn'] ?? 'N/A'} • Rack: ${b['rack_number'] ?? 'General'}'),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: avail > 0
-                                            ? Colors.green.shade50
-                                            : Colors.red.shade50,
-                                        borderRadius: BorderRadius.circular(12),
+                  : _error != null
+                      ? ApiErrorNotice(message: _error!, onRetry: _loadBooks)
+                      : _books.isEmpty
+                          ? Center(
+                              child: Text(_search.isEmpty && canManage
+                                  ? 'No books yet. Tap Add book to create one.'
+                                  : 'No books matching query.'))
+                          : ListView.separated(
+                              padding: EdgeInsets.only(
+                                  bottom: AppShell.floatingFabPadding(context,
+                                      hasFab: canManage)),
+                              key: ValueKey(
+                                  'library-page-$currentPage-$_pageSize'),
+                              itemCount: pageRows.length +
+                                  (_books.length > 10 ? 1 : 0),
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 10),
+                              itemBuilder: (context, i) {
+                                if (i == pageRows.length)
+                                  return EduFlowPaginator(
+                                      totalItems: _books.length,
+                                      page: currentPage,
+                                      pageSize: _pageSize,
+                                      onPageChanged: (v) =>
+                                          setState(() => _page = v),
+                                      onPageSizeChanged: (v) => setState(() {
+                                            _pageSize = v;
+                                            _page = 0;
+                                          }));
+                                final b = pageRows[i] as Map<String, dynamic>;
+                                final avail = b['available_copies'] ?? 0;
+                                return Card(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      ListTile(
+                                        leading: Container(
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primary
+                                                .withValues(alpha: 0.12),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                          child: EduFlowIcon(
+                                              Icons.book_outlined,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .primary),
+                                        ),
+                                        onTap: () => _bookDetails(b, canManage),
+                                        trailing: canManage
+                                            ? PopupMenuButton<String>(
+                                                tooltip: 'Book actions',
+                                                icon: const EduFlowIcon(
+                                                    Icons.more_vert,
+                                                    size: 22),
+                                                onSelected: (v) => v == 'edit'
+                                                    ? _saveBook(existing: b)
+                                                    : _deleteBook(b),
+                                                itemBuilder: (_) => const [
+                                                  PopupMenuItem(
+                                                      value: 'edit',
+                                                      child: Row(children: [
+                                                        EduFlowIcon(
+                                                            Icons.edit_outlined,
+                                                            size: 18),
+                                                        SizedBox(width: 8),
+                                                        Text('Edit')
+                                                      ])),
+                                                  PopupMenuItem(
+                                                      value: 'delete',
+                                                      child: Row(children: [
+                                                        EduFlowIcon(
+                                                            Icons
+                                                                .delete_outline_rounded,
+                                                            size: 18),
+                                                        SizedBox(width: 8),
+                                                        Text('Delete')
+                                                      ])),
+                                                ],
+                                              )
+                                            : null,
+                                        title: Text(b['title'] ?? '',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.bold)),
+                                        subtitle: Text(
+                                            'Author: ${b['author']} • ISBN: ${b['isbn'] ?? 'N/A'} • Rack: ${b['rack_number'] ?? 'General'}'),
                                       ),
-                                      child: Text(
-                                        '$avail / ${b['total_copies']} Available',
-                                        style: TextStyle(
-                                          color: avail > 0
-                                              ? Colors.green.shade800
-                                              : Colors.red.shade800,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 11,
+                                      const Divider(height: 1),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 5),
+                                        child: Wrap(
+                                          spacing: 6,
+                                          runSpacing: 2,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 4),
+                                              decoration: BoxDecoration(
+                                                color: avail > 0
+                                                    ? Colors.green.shade50
+                                                    : Colors.red.shade50,
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                              ),
+                                              child: Text(
+                                                '$avail / ${b['total_copies']} Available',
+                                                style: TextStyle(
+                                                  color: avail > 0
+                                                      ? Colors.green.shade800
+                                                      : Colors.red.shade800,
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ),
+                                            if (canIssue && avail > 0)
+                                              IconButton(
+                                                tooltip: 'Issue this book',
+                                                icon: const EduFlowIcon(
+                                                    Icons.outbox_outlined),
+                                                onPressed: () => _issueBook(b),
+                                              ),
+                                          ],
                                         ),
                                       ),
-                                    ),
-                                    if (canIssue && avail > 0)
-                                      IconButton(
-                                        tooltip: 'Issue this book',
-                                        icon: const Icon(Icons.outbox_outlined),
-                                        onPressed: () => _issueBook(b),
-                                      ),
-                                    if (canManage)
-                                      PopupMenuButton<String>(
-                                        tooltip: 'Book actions',
-                                        padding: EdgeInsets.zero,
-                                        onSelected: (v) => v == 'edit'
-                                            ? _saveBook(existing: b)
-                                            : _deleteBook(b),
-                                        itemBuilder: (_) => const [
-                                          PopupMenuItem(
-                                              value: 'edit',
-                                              child: Text('Edit')),
-                                          PopupMenuItem(
-                                              value: 'delete',
-                                              child: Text('Delete')),
-                                        ],
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
             ),
           ],
         ),

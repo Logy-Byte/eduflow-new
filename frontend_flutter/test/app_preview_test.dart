@@ -1,174 +1,175 @@
 import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:eduflow_app/main.dart';
+import 'package:eduflow_app/core/constants.dart';
+import 'package:eduflow_app/core/api_service.dart';
+import 'package:eduflow_app/screens/login_screen.dart';
 import 'package:eduflow_app/state/auth_provider.dart';
+import '../tool/design_preview.dart' as preview;
 
 void main() {
-  testWidgets('welcome splash continues to live dashboard data without sign-in',
-      (tester) async {
-    await http.runWithClient(() async {
-      await tester.pumpWidget(
-        ChangeNotifierProvider<AuthProvider>(
-          create: (_) => AuthProvider(),
-          child: const EduFlowApp(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Welcome to EduFlow'), findsOneWidget);
-      expect(find.text('Get Started  ›'), findsOneWidget);
-      expect(find.text('Sign In / Register'), findsNothing);
-
-      await tester.tap(find.text('Get Started  ›'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('37'), findsOneWidget);
-      expect(find.text('1248'), findsNothing);
-      expect(find.text('Sign In / Register'), findsNothing);
-      expect(find.text('View All  ›'), findsNothing);
-    }, () {
-      return MockClient((_) async => http.Response(
-            jsonEncode({
-              'kpis': {
-                'total_students': 37,
-                'total_teachers': 9,
-                'total_classes': 4,
-                'today_attendance_percent': 92,
-              },
-              'recent_notices': [],
-              'upcoming_exams': [],
-            }),
-            200,
-            headers: {'content-type': 'application/json'},
-          ));
-    });
-  });
-
-  testWidgets('dashboard remains visible when the server cannot be reached',
-      (tester) async {
-    await http.runWithClient(() async {
-      await tester.pumpWidget(
-        ChangeNotifierProvider<AuthProvider>(
-          create: (_) => AuthProvider(),
-          child: const EduFlowApp(),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Get Started  ›'));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text(
-            "Couldn't reach the server. Check your connection and try again."),
-        findsOneWidget,
-      );
-      expect(find.text('Quick Actions'), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
-      expect(find.text('1248'), findsNothing);
-    }, () {
-      return MockClient((_) async => throw http.ClientException('offline'));
-    });
-  });
-
-  testWidgets('a 401 offers sign-in on demand and reloads the dashboard',
-      (tester) async {
+  setUp(() {
     SharedPreferences.setMockInitialValues({});
-    await http.runWithClient(() async {
-      await tester.pumpWidget(
-        ChangeNotifierProvider<AuthProvider>(
-          create: (_) => AuthProvider(),
-          child: const EduFlowApp(),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Get Started  ›'));
-      await tester.pumpAndSettle();
+    AppConstants.webHostOverride = 'localhost';
+    ApiService().clearSession();
+  });
+  tearDown(() {
+    AppConstants.webHostOverride = null;
+    ApiService().clearSession();
+  });
 
-      expect(find.text('Not authenticated'), findsOneWidget);
-      expect(find.text('Sign In'), findsOneWidget);
-      expect(find.text('Sign In / Register'), findsNothing);
+  Future<void> mount(WidgetTester t, AuthProvider auth,
+      {bool welcome = false, bool sample = false}) async {
+    await t.pumpWidget(ChangeNotifierProvider<AuthProvider>.value(
+      value: auth,
+      child: EduFlowApp(
+          showWelcome: welcome,
+          previewCredentials: sample ? preview.previewCredentials : null),
+    ));
+    await t.pumpAndSettle();
+  }
 
-      await tester.tap(find.text('Sign In'));
-      await tester.pumpAndSettle();
-      expect(find.text('Sign In / Register'), findsOneWidget);
-
-      final emailField = find.byWidgetPredicate(
-        (widget) =>
-            widget is TextField &&
-            widget.decoration?.labelText == 'Email Address',
-      );
-      final passwordField = find.byWidgetPredicate(
-        (widget) =>
-            widget is TextField && widget.decoration?.labelText == 'Password',
-      );
-      await tester.enterText(emailField, 'admin@example.com');
-      await tester.enterText(passwordField, 'correct-horse');
-      await tester.tap(find.text('Sign In to Campus  ›'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('37'), findsOneWidget);
-      expect(find.text('Not authenticated'), findsNothing);
-    }, () {
-      return MockClient((request) async {
-        if (request.url.path.endsWith('/auth/login')) {
-          return http.Response(
-            jsonEncode({
-              'access_token': 'test-token',
-              'user': {
-                'id': 1,
-                'email': 'admin@example.com',
-                'full_name': 'Test Admin',
-                'user_type': 'staff',
-                'role_key': 'owner',
-                'role_name': 'Owner',
-                'campus_id': 1,
-                'permissions': [],
-              },
-              'organization': {
-                'id': 1,
-                'name': 'Test School',
-                'slug': 'test-school',
-                'institution_type': 'k12_school',
-                'currency': 'INR',
-                'timezone': 'Asia/Kolkata',
-                'subscription_status': 'trial',
-                'plan_name': 'Test',
-              },
-              'campuses': [
-                {'id': 1, 'name': 'Main Campus', 'is_main': true},
-              ],
-            }),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        if (request.url.path.endsWith('/dashboard/overview')) {
-          if (request.headers['Authorization'] != 'Bearer test-token') {
-            return http.Response(
-              '{"detail":"Not authenticated"}',
-              401,
-              headers: {'content-type': 'application/json'},
-            );
-          }
-          return http.Response(
-            jsonEncode({
-              'kpis': {'total_students': 37},
-              'recent_notices': [],
-              'upcoming_exams': [],
-            }),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        return http.Response('[]', 200);
-      });
+  for (final width in [320.0, 390.0, 1200.0]) {
+    testWidgets('fresh signed-out startup opens login, no workspace at $width',
+        (t) async {
+      t.view.physicalSize = Size(width, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final seen = <String>[];
+      await http.runWithClient(() async {
+        await mount(t, AuthProvider());
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.text('Sign In / Register'), findsOneWidget);
+        expect(find.byType(MainNavigationHub), findsNothing);
+        expect(find.byKey(const ValueKey('fill-preview-credentials')),
+            findsNothing);
+        expect(seen.where((p) => p.contains('/dashboard')), isEmpty);
+        expect(t.takeException(), isNull);
+      },
+          () => MockClient((r) async {
+                seen.add(r.url.path);
+                return http.Response('{}', 200);
+              }));
     });
+  }
+
+  testWidgets('explicit welcome does not bypass sign-in', (t) async {
+    final auth = AuthProvider();
+    await mount(t, auth, welcome: true);
+    expect(find.text('Welcome to EduFlow'), findsOneWidget);
+    await t.tap(find.text('Get Started  ›'));
+    await t.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.byType(MainNavigationHub), findsNothing);
+  });
+
+  testWidgets('unreachable backend does not show an unauthenticated dashboard',
+      (t) async {
+    await http.runWithClient(() async {
+      await mount(t, AuthProvider());
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.byType(MainNavigationHub), findsNothing);
+    }, () => MockClient((_) async => throw http.ClientException('offline')));
+  });
+
+  testWidgets(
+      'sample credentials only fill fields; wrong credentials reject; explicit login and logout',
+      (t) async {
+    final auth = AuthProvider();
+    final seen = <String>[];
+    await http.runWithClient(() async {
+      await mount(t, auth, sample: true);
+      expect(auth.isAuthenticated, isFalse);
+      final fill = find.byKey(const ValueKey('fill-preview-credentials'));
+      await t.ensureVisible(fill);
+      await t.tap(fill);
+      await t.pumpAndSettle();
+      expect(auth.isAuthenticated, isFalse);
+      expect(seen.where((p) => p.endsWith('/auth/login')), isEmpty);
+      final pw = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == 'Password');
+      await t.enterText(pw, 'wrong-sample-password');
+      final login = find.text('Sign In to Campus  ›');
+      await t.ensureVisible(login);
+      await t.tap(login);
+      await t.pumpAndSettle();
+      expect(auth.isAuthenticated, isFalse);
+      expect(find.byType(MainNavigationHub), findsNothing);
+      await t.ensureVisible(fill);
+      await t.tap(fill);
+      await t.pumpAndSettle();
+      await t.ensureVisible(login);
+      await t.tap(login);
+      await t.pumpAndSettle();
+      expect(auth.isAuthenticated, isTrue);
+      expect(find.byType(MainNavigationHub), findsOneWidget);
+      await auth.logout();
+      await t.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.byType(MainNavigationHub), findsNothing);
+    },
+        () => MockClient((r) async {
+              seen.add(r.url.path);
+              return preview.previewStressFixtureResponse(r);
+            }));
+  });
+
+  testWidgets('valid restored production session stays signed in', (t) async {
+    SharedPreferences.setMockInitialValues({'eduflow_token': 'valid-token'});
+    final auth = AuthProvider();
+    await http.runWithClient(() async {
+      await auth.init();
+      await mount(t, auth);
+      expect(auth.isAuthenticated, isTrue);
+      expect(find.byType(MainNavigationHub), findsOneWidget);
+      await auth.logout();
+      await t.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+    },
+        () => MockClient((r) async {
+              if (r.url.path.endsWith('/auth/me')) {
+                expect(r.headers['Authorization'], 'Bearer valid-token');
+                return http.Response(
+                    jsonEncode({
+                      'id': 3,
+                      'email': 'staff@example.invalid',
+                      'full_name': 'Real Session',
+                      'role_key': 'owner',
+                      'permissions': []
+                    }),
+                    200);
+              }
+              if (r.url.path.endsWith('/dashboard/overview'))
+                return http.Response(
+                    '{"kpis":{},"recent_notices":[],"upcoming_exams":[]}', 200);
+              return http.Response('[]', 200);
+            }));
+  });
+
+  test(
+      'both preview datasets refuse arbitrary credentials and accept only sample account',
+      () async {
+    for (final fixture in [
+      preview.previewFixtureResponse,
+      preview.previewStressFixtureResponse
+    ]) {
+      final bad = http.Request(
+          'POST', Uri.parse('https://example.invalid/api/auth/login'))
+        ..body = jsonEncode(
+            {'email': 'wrong@example.invalid', 'password': 'incorrect'});
+      expect((await fixture(bad)).statusCode, 401);
+      final good = http.Request(
+          'POST', Uri.parse('https://example.invalid/api/auth/login'))
+        ..body = jsonEncode({
+          'email': preview.previewCredentials.email,
+          'password': preview.previewCredentials.password
+        });
+      expect((await fixture(good)).statusCode, 200);
+    }
   });
 }

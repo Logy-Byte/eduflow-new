@@ -4,11 +4,13 @@ import '../core/api_service.dart';
 import '../core/friendly_error.dart';
 import 'eduflow_toast.dart';
 import 'eduflow_form_sheet.dart';
+import 'eduflow_edit_guard.dart';
+import 'student_form_controls.dart';
 
 /// Lets the signed-in user change their own password.
 /// Returns true when the password was changed.
 Future<bool> showChangePassword(BuildContext context) async {
-  final changed = await showEduFlowModal<bool>(
+  final changed = await showEduFlowPage<bool>(
     context: context,
     builder: (ctx) => const _ChangePasswordDialog(),
   );
@@ -95,82 +97,98 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return EduFlowFormSheet(
-      title: 'Change password',
-      subtitle: 'Update your account login password',
-      icon: Icons.lock_reset_rounded,
-      error: _error,
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: _current,
-            obscureText: _hideCurrent,
-            decoration: InputDecoration(
-              labelText: 'Current password',
-              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _hideCurrent ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                  size: 20,
-                ),
-                onPressed: () => setState(() => _hideCurrent = !_hideCurrent),
+    return EduFlowDirtyGuard(
+        dirty: _current.text.isNotEmpty ||
+            _next.text.isNotEmpty ||
+            _confirm.text.isNotEmpty,
+        saving: _busy,
+        child: EduFlowFormSheet(
+          title: 'Change password',
+          icon: Icons.lock_reset_rounded,
+          error: _error,
+          onClose: _busy ? () {} : () => Navigator.maybePop(context, false),
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              StudentFormField(
+                controller: _current,
+                label: 'Current password',
+                icon: Icons.lock_outline_rounded,
+                required: true,
+                enabled: !_busy,
+                obscure: _hideCurrent,
+                validate: (v) =>
+                    v.isEmpty ? 'Enter your current password' : null,
+                onChanged: () => setState(() {}),
+                suffix: StudentPasswordEye(
+                    hidden: _hideCurrent,
+                    enabled: !_busy,
+                    toggle: () => setState(() => _hideCurrent = !_hideCurrent)),
               ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _next,
-            obscureText: _hideNext,
-            decoration: InputDecoration(
-              labelText: 'New password',
-              helperText: 'At least 8 characters',
-              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _hideNext ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                  size: 20,
-                ),
-                onPressed: () => setState(() => _hideNext = !_hideNext),
+              const SizedBox(height: 16),
+              StudentFormField(
+                controller: _next,
+                label: 'New password',
+                icon: Icons.lock_outline_rounded,
+                required: true,
+                enabled: !_busy,
+                obscure: _hideNext,
+                helperText: 'At least 8 characters',
+                validate: (v) => v.length < 8
+                    ? 'New password needs at least 8 characters'
+                    : v == _current.text
+                        ? 'New password must be different'
+                        : null,
+                onChanged: () => setState(() {}),
+                suffix: StudentPasswordEye(
+                    hidden: _hideNext,
+                    enabled: !_busy,
+                    toggle: () => setState(() => _hideNext = !_hideNext)),
               ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _confirm,
-            obscureText: _hideConfirm,
-            decoration: InputDecoration(
-              labelText: 'Confirm new password',
-              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _hideConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                  size: 20,
-                ),
-                onPressed: () => setState(() => _hideConfirm = !_hideConfirm),
+              const SizedBox(height: 16),
+              StudentFormField(
+                controller: _confirm,
+                label: 'Confirm new password',
+                icon: Icons.lock_outline_rounded,
+                required: true,
+                enabled: !_busy,
+                obscure: _hideConfirm,
+                validate: (v) => v.isEmpty || v != _next.text
+                    ? 'The two new passwords do not match'
+                    : null,
+                onChanged: () => setState(() {}),
+                suffix: StudentPasswordEye(
+                    hidden: _hideConfirm,
+                    enabled: !_busy,
+                    toggle: () => setState(() => _hideConfirm = !_hideConfirm)),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        const SizedBox(width: 8),
-        FilledButton(
-          onPressed: _busy ? null : _save,
-          child: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                )
-              : const Text('Change password'),
-        ),
-      ],
-    );
+          actions: [
+            TextButton(
+              onPressed:
+                  _busy ? null : () => Navigator.maybePop(context, false),
+              child: const Text('Cancel'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: _busy ||
+                      checkNewPassword(
+                              _current.text, _next.text, _confirm.text) !=
+                          null
+                  ? null
+                  : _save,
+              child: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Change password'),
+            ),
+          ],
+        ));
   }
 }

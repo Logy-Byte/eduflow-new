@@ -1,4 +1,14 @@
+import '../widgets/eduflow_spring_switch.dart';
+import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import 'package:eduflow_app/widgets/eduflow_date_picker.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/eduflow_form_sheet.dart';
+import '../widgets/eduflow_edit_guard.dart';
+import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import '../widgets/eduflow_ui_components.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +17,7 @@ import '../core/constants.dart';
 import '../core/friendly_error.dart';
 import '../state/auth_provider.dart';
 import '../widgets/eduflow_toast.dart';
+import '../widgets/rounded_expandable_search.dart';
 
 /// Holidays, custom holidays, sports events and cultural activities in one
 /// month calendar. Staff with the events permission add and edit; everyone
@@ -25,6 +36,7 @@ class HolidaysEventsScreen extends StatefulWidget {
 class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month, 1);
   bool _loading = true;
+  int _loadGeneration = 0;
   String? _error;
   List<dynamic> _events = [];
   DateTime? _selectedDay;
@@ -44,7 +56,7 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
     'holiday': Color(0xFF10B981),
     'custom_holiday': Color(0xFF0EA5E9),
     'sports': Color(0xFFF59E0B),
-    'cultural': Color(0xFF8B5CF6),
+    'cultural': Color(0xFF3676BD),
     'exam': Color(0xFFEF4444),
     'meeting': Color(0xFF64748B),
     'other': Color(0xFF94A3B8),
@@ -54,8 +66,9 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
 
   bool get _isHolidays => widget.mode == 'holidays';
 
-  Set<String> get _modeTypes =>
-      _isHolidays ? {'holiday', 'custom_holiday'} : {'sports', 'cultural', 'exam', 'meeting', 'other'};
+  Set<String> get _modeTypes => _isHolidays
+      ? {'holiday', 'custom_holiday'}
+      : {'sports', 'cultural', 'exam', 'meeting', 'other'};
 
   String get _screenTitle => _isHolidays ? 'Holidays' : 'Events';
 
@@ -68,21 +81,25 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
   }
 
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
+    final monthKey = _monthKey;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final all = await ApiService().get('/events', queryParams: {'month': _monthKey});
-      if (!mounted) return;
+      final all =
+          await ApiService().get('/events', queryParams: {'month': monthKey});
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _events = (all as List? ?? [])
-            .where((e) => _modeTypes.contains((e['event_type'] ?? '').toString()))
+            .where(
+                (e) => _modeTypes.contains((e['event_type'] ?? '').toString()))
             .toList();
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loading = false;
         _error = friendlyError(e);
@@ -94,8 +111,27 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
     setState(() {
       _month = DateTime(_month.year, _month.month + delta, 1);
       _selectedDay = null;
+      _typeFilter = null;
     });
     _load();
+  }
+
+  Future<void> _chooseMonth() async {
+    final picked = await showEduFlowDatePicker(
+        context: context,
+        initialDate: _selectedDay ?? _month,
+        firstDate: DateTime(1900),
+        lastDate: DateTime(2100, 12, 31),
+        helpText: 'Choose year, month and date');
+    if (!mounted || picked == null) return;
+    final next = DateTime(picked.year, picked.month);
+    final changed = next != _month;
+    setState(() {
+      _month = next;
+      _selectedDay = DateUtils.dateOnly(picked);
+      if (changed) _typeFilter = null;
+    });
+    if (changed) await _load();
   }
 
   void _toast(String message, {ToastType? type}) {
@@ -106,28 +142,35 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
   DateTime _parseDate(dynamic value) {
     if (value is String && value.isNotEmpty) {
       final parsed = DateTime.tryParse(value);
-      if (parsed != null) return DateTime(parsed.year, parsed.month, parsed.day);
+      if (parsed != null)
+        return DateTime(parsed.year, parsed.month, parsed.day);
     }
     return DateTime.now();
   }
 
   bool _onDay(dynamic event, DateTime day) {
     final start = _parseDate(event['start_date']);
-    final end = event['end_date'] == null ? start : _parseDate(event['end_date']);
+    final end =
+        event['end_date'] == null ? start : _parseDate(event['end_date']);
     return !day.isBefore(start) && !day.isAfter(end);
   }
 
   List<dynamic> _visibleEvents() => _typeFilter == null
       ? _events
-      : _events.where((e) => (e['event_type'] ?? '').toString() == _typeFilter).toList();
+      : _events
+          .where((e) => (e['event_type'] ?? '').toString() == _typeFilter)
+          .toList();
 
   List<dynamic> _eventsOn(DateTime day) => _visibleEvents()
       .where((e) => _onDay(e, DateTime(day.year, day.month, day.day)))
       .toList();
 
-  Future<void> _openForm({Map<String, dynamic>? existing, DateTime? initialDate}) async {
-    final body = await showDialog<Map<String, dynamic>>(
+  Future<void> _openForm(
+      {Map<String, dynamic>? existing, DateTime? initialDate}) async {
+    final body = await showEduFlowModal<Map<String, dynamic>>(
       context: context,
+      isDismissible: false,
+      enableDrag: false,
       builder: (ctx) => _EventFormDialog(
         existing: existing,
         initialDate: initialDate,
@@ -157,7 +200,9 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
         title: const Text('Delete this entry?'),
         content: Text('"${event['title']}" will be removed from the calendar.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
@@ -183,11 +228,12 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      backgroundColor:
+          isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? EduFlowAdaptiveFab(
               onPressed: () => _openForm(),
-              icon: const Icon(Icons.add),
+              icon: const EduFlowIcon(Icons.add),
               label: Text(_isHolidays ? 'Add holiday' : 'Add event'),
             )
           : null,
@@ -203,20 +249,41 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.error_outline, size: 40, color: Colors.redAccent),
+                            const EduFlowIcon(Icons.error_outline,
+                                size: 40, color: Colors.redAccent),
                             const SizedBox(height: 10),
                             Text(_error!, textAlign: TextAlign.center),
                             const SizedBox(height: 14),
-                            FilledButton(onPressed: _load, child: const Text('Try again')),
+                            FilledButton(
+                                onPressed: _load,
+                                child: const Text('Try again')),
                           ],
                         ),
                       )
                     : SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 90),
+                        padding: EdgeInsets.fromLTRB(
+                            12,
+                            4,
+                            12,
+                            AppShell.floatingFabPadding(context,
+                                hasFab: canManage)),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (_calendarView) _calendarGrid() else _monthList(canManage),
+                            if (_calendarView)
+                              _calendarGrid()
+                            else ...[
+                              RoundedExpandableSearch(
+                                  key: const ValueKey('event-search'),
+                                  initiallyExpanded: true,
+                                  hintText: _isHolidays
+                                      ? 'Search holidays'
+                                      : 'Search events',
+                                  tooltip: 'Search calendar list',
+                                  onChanged: (q) => setState(() => _query = q)),
+                              const SizedBox(height: 10),
+                              _monthList(canManage),
+                            ],
                             if (_calendarView && _selectedDay != null) ...[
                               const SizedBox(height: 10),
                               _dayPanel(_selectedDay!, canManage),
@@ -231,41 +298,53 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
   }
 
   Widget _monthHeader() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: () => _shiftMonth(-1),
-            icon: const Icon(Icons.chevron_left),
-            tooltip: 'Previous month',
-          ),
-          Expanded(
-            child: Text(
-              '$_screenTitle · ${DateFormat('MMMM yyyy').format(_month)}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
-          ),
-          IconButton(
-            onPressed: () => _shiftMonth(1),
-            icon: const Icon(Icons.chevron_right),
-            tooltip: 'Next month',
-          ),
-          const SizedBox(width: 4),
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: true, icon: Icon(Icons.calendar_month_rounded), label: Text('Month')),
-              ButtonSegment(value: false, icon: Icon(Icons.list_rounded), label: Text('List')),
-            ],
-            selected: {_calendarView},
-            showSelectedIcon: false,
-            onSelectionChanged: (selection) =>
-                setState(() => _calendarView = selection.first),
-          ),
-        ],
-      ),
+    final month = Row(children: [
+      IconButton(
+          onPressed: () => _shiftMonth(-1),
+          icon: const EduFlowIcon(Icons.chevron_left),
+          tooltip: 'Previous month'),
+      Expanded(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(_screenTitle, style: Theme.of(context).textTheme.labelMedium),
+        EduFlowMonthPickerButton(month: _month, onPressed: _chooseMonth)
+      ])),
+      IconButton(
+          onPressed: () => _shiftMonth(1),
+          icon: const EduFlowIcon(Icons.chevron_right),
+          tooltip: 'Next month'),
+    ]);
+    final toggle = SegmentedButton<bool>(
+      segments: const [
+        ButtonSegment(
+            value: true,
+            icon: EduFlowIcon(Icons.calendar_month_rounded),
+            label: Text('Month')),
+        ButtonSegment(
+            value: false,
+            icon: EduFlowIcon(Icons.list_rounded),
+            label: Text('List'))
+      ],
+      selected: {_calendarView},
+      showSelectedIcon: false,
+      onSelectionChanged: (selection) => setState(() {
+        _calendarView = selection.first;
+        _query = '';
+      }),
     );
+    return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+        child: EduFlowCard(
+            padding: const EdgeInsets.all(8),
+            child: LayoutBuilder(
+                builder: (context, bounds) => bounds.maxWidth < 490
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [month, const SizedBox(height: 6), toggle])
+                    : Row(children: [
+                        Expanded(child: month),
+                        const SizedBox(width: 12),
+                        toggle
+                      ]))));
   }
 
   Widget _summaryChips() {
@@ -282,7 +361,8 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
             borderRadius: BorderRadius.circular(10),
           ),
           child: Text('$label $value',
-              style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+              style: TextStyle(
+                  color: color, fontSize: 12, fontWeight: FontWeight.w600)),
         );
     final types = _events
         .map((e) => (e['event_type'] ?? '').toString())
@@ -303,20 +383,23 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
                 hint: const Text('All types', style: TextStyle(fontSize: 12)),
                 underline: const SizedBox.shrink(),
                 items: [
-                  const DropdownMenuItem<String>(value: null, child: Text('All types')),
+                  const DropdownMenuItem<String>(
+                      value: null, child: Text('All types')),
                   ...types.map((t) => DropdownMenuItem<String>(
                         value: t,
-                        child: Text(_typeLabels[t] ?? t, style: const TextStyle(fontSize: 12)),
+                        child: Text(_typeLabels[t] ?? t,
+                            style: const TextStyle(fontSize: 12)),
                       )),
                 ],
                 onChanged: (v) => setState(() => _typeFilter = v),
               ),
             ),
-          ..._modeTypes
-              .where((t) => counts.containsKey(t))
-              .map((t) => chip(_typeLabels[t] ?? t, '${counts[t]}',
-                  _typeColors[t] ?? AppConstants.primaryIndigo)),
-          chip('Total', '${_events.length}', AppConstants.primaryIndigo),
+          ..._modeTypes.where((t) => counts.containsKey(t)).map((t) => chip(
+              _typeLabels[t] ?? t,
+              '${counts[t]}',
+              _typeColors[t] ?? Theme.of(context).colorScheme.primary)),
+          chip('Total', '${_events.length}',
+              Theme.of(context).colorScheme.primary),
         ],
       ),
     );
@@ -324,7 +407,8 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
 
   Widget _calendarGrid() {
     final daysInMonth = DateUtils.getDaysInMonth(_month.year, _month.month);
-    final firstWeekday = DateTime(_month.year, _month.month, 1).weekday; // 1 = Monday
+    final firstWeekday =
+        DateTime(_month.year, _month.month, 1).weekday; // 1 = Monday
     final leading = firstWeekday - 1;
     final cells = <Widget>[];
 
@@ -353,7 +437,8 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
                   .map((label) => Expanded(
                         child: Center(
                           child: Text(label,
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                              style: TextStyle(
+                                  fontSize: 11, fontWeight: FontWeight.w600)),
                         ),
                       ))
                   .toList(),
@@ -372,7 +457,8 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
     );
   }
 
-  Widget _dayCell(DateTime date, List<dynamic> events, bool selected, bool isToday) {
+  Widget _dayCell(
+      DateTime date, List<dynamic> events, bool selected, bool isToday) {
     final isWeekend = date.weekday >= 6;
     final holiday = events.any((e) => e['is_holiday'] == true);
     return InkWell(
@@ -383,16 +469,19 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
         padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
         decoration: BoxDecoration(
           color: selected
-              ? AppConstants.primaryIndigo.withValues(alpha: 0.14)
+              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14)
               : holiday
                   ? _typeColors['holiday']!.withValues(alpha: 0.10)
                   : null,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: selected
-                ? AppConstants.primaryIndigo
+                ? Theme.of(context).colorScheme.primary
                 : isToday
-                    ? AppConstants.primaryIndigo.withValues(alpha: 0.5)
+                    ? Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.5)
                     : Colors.transparent,
           ),
         ),
@@ -416,7 +505,8 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
                         width: 5,
                         height: 5,
                         decoration: BoxDecoration(
-                          color: _typeColors[(e['event_type'] ?? 'other').toString()] ??
+                          color: _typeColors[
+                                  (e['event_type'] ?? 'other').toString()] ??
                               _typeColors['other'],
                           shape: BoxShape.circle,
                         ),
@@ -446,33 +536,54 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
                 ),
                 if (canManage)
                   TextButton.icon(
-                    onPressed: () => _openForm(existing: null, initialDate: day),
-                    icon: const Icon(Icons.add, size: 18),
+                    onPressed: () =>
+                        _openForm(existing: null, initialDate: day),
+                    icon: const EduFlowIcon(Icons.add, size: 18),
                     label: const Text('Add on this day'),
                   ),
               ],
             ),
             const SizedBox(height: 6),
             if (events.isEmpty)
-              Text('Nothing scheduled.', style: TextStyle(color: Colors.grey.shade600)),
-            ...events.map((e) => _eventTile(e as Map<String, dynamic>, canManage)),
+              Text('Nothing scheduled.',
+                  style: TextStyle(color: Colors.grey.shade600)),
+            ...events.map(
+                (e) => _eventTile(Map<String, dynamic>.from(e), canManage)),
           ],
         ),
       ),
     );
   }
 
+  String _query = '';
   Widget _monthList(bool canManage) {
-    final listed = _visibleEvents();
+    final q = _query.trim().toLowerCase();
+    final listed = _visibleEvents()
+        .whereType<Map>()
+        .where((event) =>
+            q.isEmpty ||
+            [
+              event['title'],
+              event['location'],
+              event['description'],
+              event['event_type']
+            ].any((v) => v?.toString().toLowerCase().contains(q) == true))
+        .toList();
     if (listed.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 60),
         child: Center(
           child: Column(
             children: [
-              Icon(Icons.event_busy_rounded, size: 48, color: Colors.grey.shade400),
+              EduFlowIcon(Icons.event_busy_rounded,
+                  size: 48, color: Colors.grey.shade400),
               const SizedBox(height: 10),
-              Text(_isHolidays ? 'No holidays this month.' : 'No events this month.',
+              Text(
+                  q.isNotEmpty
+                      ? 'No matching records.'
+                      : _isHolidays
+                          ? 'No holidays this month.'
+                          : 'No events this month.',
                   style: TextStyle(color: Colors.grey.shade600)),
             ],
           ),
@@ -481,7 +592,7 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
     }
     return Column(
       children: listed
-          .map((e) => _eventTile(e as Map<String, dynamic>, canManage))
+          .map((e) => _eventTile(Map<String, dynamic>.from(e), canManage))
           .toList(),
     );
   }
@@ -490,7 +601,8 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
     final type = (event['event_type'] ?? 'other').toString();
     final color = _typeColors[type] ?? _typeColors['other']!;
     final start = _parseDate(event['start_date']);
-    final end = event['end_date'] == null ? null : _parseDate(event['end_date']);
+    final end =
+        event['end_date'] == null ? null : _parseDate(event['end_date']);
     final range = end == null || DateUtils.isSameDay(start, end)
         ? DateFormat('d MMM yyyy').format(start)
         : '${DateFormat('d MMM').format(start)} – ${DateFormat('d MMM yyyy').format(end)}';
@@ -501,10 +613,29 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
+        onTap: () async {
+          final action = await showReadOnlyRecord(context,
+              heading: 'Calendar details',
+              title: '${event['title']}',
+              icon: Icons.event_note_rounded,
+              fields: {
+                'Type': _typeLabels[type] ?? type,
+                'Dates': range,
+                'Time': time ?? (event['all_day'] == true ? 'All day' : null),
+                'Location': event['location'],
+                'Description': event['description'],
+                'Audience': event['audience']
+              },
+              canEdit: canManage,
+              canDelete: canManage);
+          if (!mounted) return;
+          if (action == RecordPageAction.edit) await _openForm(existing: event);
+          if (action == RecordPageAction.delete) await _delete(event);
+        },
         leading: CircleAvatar(
           radius: 16,
           backgroundColor: color.withValues(alpha: 0.15),
-          child: Icon(
+          child: EduFlowIcon(
             type == 'sports'
                 ? Icons.sports_soccer_rounded
                 : type == 'cultural'
@@ -576,6 +707,21 @@ class _EventFormDialogState extends State<_EventFormDialog> {
   late DateTime _endDate;
   bool _allDay = true;
   bool _published = true;
+  late List<Object?> _initialValues;
+  List<Object?> get _values => [
+        _title.text,
+        _description.text,
+        _location.text,
+        _startTime.text,
+        _endTime.text,
+        _type,
+        _audience,
+        _startDate,
+        _endDate,
+        _allDay,
+        _published
+      ];
+  bool get _dirty => !listEquals(_initialValues, _values);
 
   static const Map<String, String> _labels = {
     'holiday': 'Holiday',
@@ -592,9 +738,11 @@ class _EventFormDialogState extends State<_EventFormDialog> {
     super.initState();
     final e = widget.existing;
     _title = TextEditingController(text: e?['title']?.toString() ?? '');
-    _description = TextEditingController(text: e?['description']?.toString() ?? '');
+    _description =
+        TextEditingController(text: e?['description']?.toString() ?? '');
     _location = TextEditingController(text: e?['location']?.toString() ?? '');
-    _startTime = TextEditingController(text: e?['start_time']?.toString() ?? '');
+    _startTime =
+        TextEditingController(text: e?['start_time']?.toString() ?? '');
     _endTime = TextEditingController(text: e?['end_time']?.toString() ?? '');
     _type = (e?['event_type'] ?? widget.defaultType ?? 'holiday').toString();
     _audience = (e?['audience'] ?? 'all').toString();
@@ -603,12 +751,14 @@ class _EventFormDialogState extends State<_EventFormDialog> {
     final fallback = widget.initialDate ?? DateTime.now();
     _startDate = _readDate(e?['start_date']) ?? fallback;
     _endDate = _readDate(e?['end_date']) ?? _startDate;
+    _initialValues = List.of(_values);
   }
 
   DateTime? _readDate(dynamic value) {
     if (value is String && value.isNotEmpty) {
       final parsed = DateTime.tryParse(value);
-      if (parsed != null) return DateTime(parsed.year, parsed.month, parsed.day);
+      if (parsed != null)
+        return DateTime(parsed.year, parsed.month, parsed.day);
     }
     return null;
   }
@@ -624,10 +774,10 @@ class _EventFormDialogState extends State<_EventFormDialog> {
   }
 
   Future<void> _pickDate({required bool isStart}) async {
-    final picked = await showDatePicker(
+    final picked = await showEduFlowDatePicker(
       context: context,
       initialDate: isStart ? _startDate : _endDate,
-      firstDate: DateTime(2000),
+      firstDate: isStart ? DateTime(2000) : _startDate,
       lastDate: DateTime(2100),
     );
     if (picked == null) return;
@@ -641,8 +791,14 @@ class _EventFormDialogState extends State<_EventFormDialog> {
     });
   }
 
+  String? _formError;
   void _submit() {
-    if (_title.text.trim().isEmpty) return;
+    if (_title.text.trim().isEmpty || _endDate.isBefore(_startDate)) {
+      setState(() => _formError = _title.text.trim().isEmpty
+          ? 'Enter an event title.'
+          : 'End date must not precede start date.');
+      return;
+    }
     final body = <String, dynamic>{
       'title': _title.text.trim(),
       'event_type': _type,
@@ -651,10 +807,13 @@ class _EventFormDialogState extends State<_EventFormDialog> {
       'all_day': _allDay,
       'audience': _audience,
       'is_published': _published,
-      if (_description.text.trim().isNotEmpty) 'description': _description.text.trim(),
+      if (_description.text.trim().isNotEmpty)
+        'description': _description.text.trim(),
       if (_location.text.trim().isNotEmpty) 'location': _location.text.trim(),
-      if (!_allDay && _startTime.text.trim().isNotEmpty) 'start_time': _startTime.text.trim(),
-      if (!_allDay && _endTime.text.trim().isNotEmpty) 'end_time': _endTime.text.trim(),
+      if (!_allDay && _startTime.text.trim().isNotEmpty)
+        'start_time': _startTime.text.trim(),
+      if (!_allDay && _endTime.text.trim().isNotEmpty)
+        'end_time': _endTime.text.trim(),
     };
     Navigator.pop(context, body);
   }
@@ -662,18 +821,22 @@ class _EventFormDialogState extends State<_EventFormDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
-    return AlertDialog(
-      title: Text(isEdit ? 'Edit holiday or event' : 'Add holiday or event'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
+    return EduFlowDirtyGuard(
+        dirty: _dirty,
+        child: EduFlowFormSheet(
+          title: isEdit ? 'Edit holiday or event' : 'Add holiday or event',
+          icon: Icons.event_available_outlined,
+          error: _formError,
+          onClose: () => Navigator.of(context).maybePop(),
+          body: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TextField(
                 controller: _title,
+                onChanged: (_) => setState(() => _formError = null),
                 decoration: const InputDecoration(
-                  labelText: 'Title',
+                  labelText: 'Title *',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -681,11 +844,12 @@ class _EventFormDialogState extends State<_EventFormDialog> {
               DropdownButtonFormField<String>(
                 value: _type,
                 isExpanded: true,
-                decoration:
-                    const InputDecoration(labelText: 'Type', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                    labelText: 'Type', border: OutlineInputBorder()),
                 items: _labels.entries
                     .where((entry) =>
-                        widget.allowedTypes == null || widget.allowedTypes!.contains(entry.key))
+                        widget.allowedTypes == null ||
+                        widget.allowedTypes!.contains(entry.key))
                     .map((entry) => DropdownMenuItem<String>(
                           value: entry.key,
                           child: Text(entry.value),
@@ -694,26 +858,40 @@ class _EventFormDialogState extends State<_EventFormDialog> {
                 onChanged: (v) => setState(() => _type = v ?? 'holiday'),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickDate(isStart: true),
-                      icon: const Icon(Icons.event, size: 18),
-                      label: Text('From ${DateFormat('d MMM yyyy').format(_startDate)}'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickDate(isStart: false),
-                      icon: const Icon(Icons.event_available, size: 18),
-                      label: Text('To ${DateFormat('d MMM yyyy').format(_endDate)}'),
-                    ),
-                  ),
-                ],
-              ),
-              SwitchListTile(
+              LayoutBuilder(builder: (context, bounds) {
+                Widget dateControl(bool start) => OutlinedButton.icon(
+                      key: ValueKey(
+                          start ? 'holiday-from-date' : 'holiday-to-date'),
+                      style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 12),
+                          alignment: Alignment.centerLeft),
+                      onPressed: () => _pickDate(isStart: start),
+                      icon: EduFlowIcon(
+                          start ? Icons.event : Icons.event_available,
+                          size: 20),
+                      label: Text(
+                          '${start ? 'From' : 'To'} · ${DateFormat('d MMM yyyy').format(start ? _startDate : _endDate)}',
+                          textAlign: TextAlign.start),
+                    );
+                if (bounds.maxWidth <
+                    MediaQuery.textScalerOf(context).scale(420)) {
+                  return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        dateControl(true),
+                        const SizedBox(height: 10),
+                        dateControl(false)
+                      ]);
+                }
+                return Row(children: [
+                  Expanded(child: dateControl(true)),
+                  const SizedBox(width: 10),
+                  Expanded(child: dateControl(false))
+                ]);
+              }),
+              EduFlowSpringSwitchTile(
                 contentPadding: EdgeInsets.zero,
                 value: _allDay,
                 title: const Text('All day', style: TextStyle(fontSize: 13)),
@@ -725,6 +903,7 @@ class _EventFormDialogState extends State<_EventFormDialog> {
                     Expanded(
                       child: TextField(
                         controller: _startTime,
+                        onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
                           labelText: 'Start (HH:MM)',
                           border: OutlineInputBorder(),
@@ -735,6 +914,7 @@ class _EventFormDialogState extends State<_EventFormDialog> {
                     Expanded(
                       child: TextField(
                         controller: _endTime,
+                        onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
                           labelText: 'End (HH:MM)',
                           border: OutlineInputBorder(),
@@ -747,19 +927,22 @@ class _EventFormDialogState extends State<_EventFormDialog> {
               DropdownButtonFormField<String>(
                 value: _audience,
                 isExpanded: true,
-                decoration:
-                    const InputDecoration(labelText: 'Visible to', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                    labelText: 'Visible to', border: OutlineInputBorder()),
                 items: const [
                   DropdownMenuItem(value: 'all', child: Text('Everyone')),
                   DropdownMenuItem(value: 'staff', child: Text('Staff only')),
-                  DropdownMenuItem(value: 'students', child: Text('Students only')),
-                  DropdownMenuItem(value: 'parents', child: Text('Parents only')),
+                  DropdownMenuItem(
+                      value: 'students', child: Text('Students only')),
+                  DropdownMenuItem(
+                      value: 'parents', child: Text('Parents only')),
                 ],
                 onChanged: (v) => setState(() => _audience = v ?? 'all'),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _location,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'Location (optional)',
                   border: OutlineInputBorder(),
@@ -768,26 +951,29 @@ class _EventFormDialogState extends State<_EventFormDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: _description,
+                onChanged: (_) => setState(() {}),
                 maxLines: 3,
                 decoration: const InputDecoration(
                   labelText: 'Description (optional)',
                   border: OutlineInputBorder(),
                 ),
               ),
-              SwitchListTile(
+              EduFlowSpringSwitchTile(
                 contentPadding: EdgeInsets.zero,
                 value: _published,
-                title: const Text('Publish to the calendar', style: TextStyle(fontSize: 13)),
+                title: const Text('Publish to the calendar',
+                    style: TextStyle(fontSize: 13)),
                 onChanged: (v) => setState(() => _published = v),
               ),
             ],
           ),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _submit, child: Text(isEdit ? 'Save' : 'Add')),
-      ],
-    );
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: _submit, child: Text(isEdit ? 'Save' : 'Add')),
+          ],
+        ));
   }
 }
