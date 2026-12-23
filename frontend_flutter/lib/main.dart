@@ -36,6 +36,7 @@ import 'screens/attendance_corrections_screen.dart';
 import 'screens/health_records_screen.dart';
 import 'screens/achievements_screen.dart';
 import 'screens/inventory_screen.dart';
+import 'screens/saved_reports_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -231,6 +232,8 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const AchievementsScreen();
       case 29:
         return const InventoryScreen();
+      case 30:
+        return const SavedReportsScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }

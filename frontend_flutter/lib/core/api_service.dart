@@ -137,6 +137,29 @@ class ApiService {
     return _handleResponse(http.Response(body, streamed.statusCode), path);
   }
 
+  /// A raw text response, for an endpoint that returns CSV rather than JSON.
+  Future<String> getText(String path,
+      {Map<String, dynamic>? queryParams}) async {
+    final res = await http
+        .get(_buildUri(path, queryParams), headers: _headers)
+        .timeout(_requestTimeout);
+    if (res.statusCode == 401 && _token != null && _token!.isNotEmpty) {
+      onSessionExpired?.call();
+      throw ApiException(sessionEndedMessage, 401);
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return utf8.decode(res.bodyBytes);
+    }
+    String msg = 'Request failed (${res.statusCode})';
+    try {
+      final err = jsonDecode(utf8.decode(res.bodyBytes));
+      if (err is Map && err.containsKey('detail')) {
+        msg = err['detail'].toString();
+      }
+    } catch (_) {}
+    throw ApiException(msg, res.statusCode);
+  }
+
   Future<dynamic> delete(String path) async {
     final res = await http
         .delete(_buildUri(path), headers: _headers)
