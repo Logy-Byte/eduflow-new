@@ -232,6 +232,12 @@ class AppShell extends StatefulWidget {
       permission: 'classes.view',
       section: 'Academics',
     ),
+    NavDestinationItem(
+      title: 'Bells and rotation',
+      icon: Icons.notifications_active_rounded,
+      permission: 'settings.view',
+      section: 'Operations',
+    ),
   ];
 
   @override
