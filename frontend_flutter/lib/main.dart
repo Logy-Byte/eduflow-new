@@ -32,6 +32,7 @@ import 'screens/hostel_screen.dart';
 import 'screens/grade_scales_screen.dart';
 import 'screens/revaluations_screen.dart';
 import 'screens/transcript_screen.dart';
+import 'screens/attendance_corrections_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -219,6 +220,8 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const RevaluationsScreen();
       case 25:
         return const TranscriptScreen();
+      case 26:
+        return const AttendanceCorrectionsScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }
