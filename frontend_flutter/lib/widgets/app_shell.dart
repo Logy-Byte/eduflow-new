@@ -277,6 +277,12 @@ class AppShell extends StatefulWidget {
       section: 'Operations',
     ),
     NavDestinationItem(
+      title: 'Campus operations',
+      icon: Icons.apartment_rounded,
+      permission: 'students.view',
+      section: 'Operations',
+    ),
+    NavDestinationItem(
       title: 'API keys',
       icon: Icons.key_rounded,
       permission: 'settings.manage',
