@@ -41,6 +41,7 @@ import 'screens/inventory_screen.dart';
 import 'screens/saved_reports_screen.dart';
 import 'screens/programmes_screen.dart';
 import 'screens/bells_screen.dart';
+import 'screens/api_keys_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -281,6 +282,8 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const ProgrammesScreen();
       case 32:
         return const BellsScreen();
+      case 33:
+        return const ApiKeysScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }
