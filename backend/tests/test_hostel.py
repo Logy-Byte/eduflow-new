@@ -118,3 +118,40 @@ async def test_mess_plan_and_subscription():
         assert listed[0]["subscriber_count"] == 1
         assert (await ac.post("/api/hostel/mess-plans/subscribe", json={
             "student_id": first, "plan_id": 999999}, headers=h)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_block_and_a_room_can_be_corrected_and_the_list_shows_occupancy():
+    """The screen edits in place, and needs beds_total to say how full a block is."""
+    async with _client() as ac:
+        h, (first, second), bid = await _setup(ac)
+        room = (await ac.post(f"/api/hostel/blocks/{bid}/rooms", json={
+            "room_number": "101", "floor": "1", "capacity": 3}, headers=h)).json()
+
+        renamed = await ac.patch(f"/api/hostel/blocks/{bid}",
+                                 json={"name": "Yamuna Block", "gender": "mixed"}, headers=h)
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["name"] == "Yamuna Block"
+
+        fixed = await ac.patch(f"/api/hostel/rooms/{room['id']}",
+                               json={"room_number": "201", "floor": "Second floor"}, headers=h)
+        assert fixed.status_code == 200, fixed.text
+        assert fixed.json()["room_number"] == "201"
+
+        detail = (await ac.get(f"/api/hostel/blocks/{bid}", headers=h)).json()
+        assert detail["name"] == "Yamuna Block"
+        assert detail["rooms"][0]["room_number"] == "201"
+        assert len(detail["rooms"][0]["beds"]) == 3
+
+        bed_id = detail["rooms"][0]["beds"][0]["id"]
+        assert (await ac.post(f"/api/hostel/beds/{bed_id}/allocate?student_id={first}",
+                              headers=h)).status_code == 200
+
+        listed = (await ac.get("/api/hostel/blocks", headers=h)).json()[0]
+        assert listed["beds_total"] == 3 and listed["beds_occupied"] == 1
+        assert listed["room_count"] == 1
+
+        assert (await ac.patch("/api/hostel/blocks/999999",
+                               json={"name": "Ghost"}, headers=h)).status_code == 404
+        assert (await ac.patch("/api/hostel/rooms/999999",
+                               json={"room_number": "9"}, headers=h)).status_code == 404

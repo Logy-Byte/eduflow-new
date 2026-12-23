@@ -44,6 +44,18 @@ class RoomCreate(BaseModel):
     capacity: int = Field(default=2, ge=1, le=20)
 
 
+class BlockUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    gender: Optional[str] = Field(default=None, max_length=20)
+    warden_user_id: Optional[int] = None
+    is_active: Optional[bool] = None
+
+
+class RoomUpdate(BaseModel):
+    room_number: Optional[str] = Field(default=None, min_length=1, max_length=20)
+    floor: Optional[str] = Field(default=None, max_length=20)
+
+
 class OutPassCreate(BaseModel):
     student_id: int
     from_date: date
@@ -113,6 +125,16 @@ async def list_blocks(user: User = Depends(get_current_user), db: AsyncSession =
             )
         ).all()
     )
+    beds_total = dict(
+        (
+            await db.execute(
+                select(HostelRoom.block_id, func.count(HostelBed.id))
+                .join(HostelBed, HostelBed.room_id == HostelRoom.id)
+                .where(HostelBed.organization_id == user.organization_id)
+                .group_by(HostelRoom.block_id)
+            )
+        ).all()
+    )
     names = {
         uid: name
         for uid, name in (
@@ -129,6 +151,7 @@ async def list_blocks(user: User = Depends(get_current_user), db: AsyncSession =
             "warden_user_id": b.warden_user_id,
             "warden_name": names.get(b.warden_user_id),
             "room_count": rooms.get(b.id, 0),
+            "beds_total": beds_total.get(b.id, 0),
             "beds_occupied": occupied.get(b.id, 0),
         }
         for b in rows
@@ -851,3 +874,57 @@ async def delete_mess_reader(
     await db.delete(row)
     await db.commit()
     return {"id": reader_id, "deleted": True}
+
+
+@router.patch("/blocks/{block_id}")
+async def update_block(
+    block_id: int,
+    data: BlockUpdate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rename a block, set its warden or gender, or retire it. Nothing is deleted."""
+    block = await _block(db, user.organization_id, block_id)
+    if data.name is not None:
+        block.name = data.name.strip()
+    if data.gender is not None:
+        block.gender = data.gender.strip() or None
+    if data.warden_user_id is not None:
+        warden = await db.get(User, data.warden_user_id)
+        if not warden or warden.organization_id != user.organization_id:
+            raise HTTPException(status_code=404, detail="Warden not found in this institution")
+        block.warden_user_id = data.warden_user_id
+    if data.is_active is not None:
+        block.is_active = data.is_active
+    await db.commit()
+    await db.refresh(block)
+    return {"id": block.id, "name": block.name, "gender": block.gender,
+            "warden_user_id": block.warden_user_id, "is_active": bool(block.is_active)}
+
+
+@router.patch("/rooms/{room_id}")
+async def update_room(
+    room_id: int,
+    data: RoomUpdate,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Correct a room's number or floor. Its beds stay as they are."""
+    room = (
+        await db.execute(
+            select(HostelRoom).where(
+                HostelRoom.id == room_id,
+                HostelRoom.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found")
+    if data.room_number is not None:
+        room.room_number = data.room_number.strip()
+    if data.floor is not None:
+        room.floor = data.floor.strip() or None
+    await db.commit()
+    await db.refresh(room)
+    return {"id": room.id, "room_number": room.room_number, "floor": room.floor,
+            "capacity": room.capacity}
