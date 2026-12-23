@@ -73,10 +73,19 @@ async def test_awards_and_matches_behind_the_screen():
                              json={"student_ids": [sid]}, headers=h)
         assert squad.status_code == 200, squad.text
         assert squad.json()["squad"] == [sid]
+        # The reply carries names, so a screen never shows a bare id.
+        assert squad.json()["squad_students"][0]["id"] == sid
+        assert squad.json()["squad_students"][0]["full_name"]
 
         # A student from nowhere is refused rather than quietly dropped.
         assert (await ac.put(f"/api/achievements/matches/{match_id}/squad",
                              json={"student_ids": [99999]}, headers=h)).status_code == 422
+
+        # The list endpoint names the squad too, so the row reads as people.
+        listed_matches = (await ac.get("/api/achievements/matches", headers=h)).json()
+        assert listed_matches[0]["squad"] == [sid]
+        assert listed_matches[0]["squad_students"][0]["id"] == sid
+        assert listed_matches[0]["squad_students"][0]["class_name"]
 
         summary = (await ac.get("/api/achievements/summary", headers=h)).json()
         assert summary["awards"] == 1

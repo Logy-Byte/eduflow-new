@@ -55,7 +55,11 @@ def _award_out(row: StudentAward) -> dict:
     }
 
 
-def _match_out(row: SportsMatch) -> dict:
+def _match_out(row: SportsMatch, squad_names: Optional[dict] = None) -> dict:
+    """A match as the app shows it. `squad_names` maps student id to a display
+    name, so a screen can list who played instead of showing numbers."""
+    squad = row.squad or []
+    names = squad_names or {}
     return {
         "id": row.id,
         "sport": row.sport,
@@ -66,9 +70,42 @@ def _match_out(row: SportsMatch) -> dict:
         "result": row.result,
         "score_for": row.score_for,
         "score_against": row.score_against,
-        "squad": row.squad or [],
+        "squad": squad,
+        "squad_students": [
+            {
+                "id": sid,
+                "full_name": names.get(sid, {}).get("full_name") if isinstance(names.get(sid), dict) else None,
+                "class_name": names.get(sid, {}).get("class_name") if isinstance(names.get(sid), dict) else None,
+            }
+            for sid in squad
+        ],
         "notes": row.notes,
     }
+
+
+async def _squad_names(db: AsyncSession, org_id: int, matches) -> dict:
+    """One query for every student named in any of these squads."""
+    ids = {sid for row in matches for sid in (row.squad or [])}
+    if not ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(StudentProfile.id, User.full_name, SchoolClass.name, SchoolClass.section)
+            .join(User, User.id == StudentProfile.user_id)
+            .outerjoin(SchoolClass, SchoolClass.id == StudentProfile.class_id)
+            .where(
+                StudentProfile.organization_id == org_id,
+                StudentProfile.id.in_(ids),
+            )
+        )
+    ).all()
+    out = {}
+    for sid, full_name, class_name, section in rows:
+        out[sid] = {
+            "full_name": full_name,
+            "class_name": f"{class_name} - {section}" if class_name else None,
+        }
+    return out
 
 
 def _staff(user: User) -> bool:
@@ -236,7 +273,8 @@ async def list_matches(
     rows = (
         await db.execute(query.order_by(SportsMatch.played_on.desc()).limit(300))
     ).scalars().all()
-    return [_match_out(r) for r in rows]
+    names = await _squad_names(db, user.organization_id, rows)
+    return [_match_out(r, names) for r in rows]
 
 
 @router.delete("/matches/{match_id}")
@@ -304,7 +342,8 @@ async def set_squad(
     row.squad = list(dict.fromkeys(data.student_ids))
     await db.commit()
     await db.refresh(row)
-    return _match_out(row)
+    names = await _squad_names(db, user.organization_id, [row])
+    return _match_out(row, names)
 
 
 @router.get("/summary")

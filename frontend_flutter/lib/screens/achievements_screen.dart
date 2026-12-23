@@ -250,6 +250,46 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     );
   }
 
+  /// "3 in squad: Asha, Ravi, Meera" or "No squad picked yet".
+  static String _squadLine(Map<String, dynamic> match) {
+    final squad = match['squad'] is List ? match['squad'] as List : const [];
+    if (squad.isEmpty) return 'No squad picked yet';
+    final students = match['squad_students'] is List
+        ? match['squad_students'] as List
+        : const [];
+    final names = students
+        .map((s) => (s as Map<String, dynamic>)['full_name']?.toString() ?? '')
+        .where((n) => n.isNotEmpty)
+        .toList();
+    if (names.isEmpty) return '${squad.length} in squad';
+    final shown = names.take(3).join(', ');
+    final more = names.length > 3 ? ' +${names.length - 3}' : '';
+    return '${names.length} in squad: $shown$more';
+  }
+
+  Future<void> _editSquad(Map<String, dynamic> match) async {
+    final picked = await showDialog<List<int>>(
+      context: context,
+      builder: (ctx) => _SquadDialog(
+        matchLabel:
+            '${match['sport'] ?? 'Match'} vs ${match['opponent'] ?? ''}',
+        selected: (match['squad'] is List ? match['squad'] as List : const [])
+            .map((v) => int.tryParse(v.toString()) ?? 0)
+            .where((v) => v != 0)
+            .toList(),
+      ),
+    );
+    if (picked == null) return;
+    try {
+      await ApiService().put(
+          '/achievements/matches/${match['id']}/squad', {'student_ids': picked});
+      _toast('Squad saved');
+      await _load();
+    } catch (e) {
+      _toast(friendlyError(e));
+    }
+  }
+
   Widget _matchesList(bool canManage, bool isDark) {
     if (_matches.isEmpty) {
       return Center(
@@ -294,7 +334,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                 if (match['score_for'] != null ||
                     match['score_against'] != null)
                   '${match['score_for'] ?? '-'} - ${match['score_against'] ?? '-'}',
-              ].join(' · '),
+                _squadLine(match),
+              ].where((s) => s.isNotEmpty).join(' · '),
             ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
@@ -312,6 +353,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                           fontWeight: FontWeight.bold,
                           color: colour)),
                 ),
+                if (canManage)
+                  IconButton(
+                    tooltip: 'Squad',
+                    icon: const Icon(Icons.groups_rounded),
+                    onPressed: () => _editSquad(match),
+                  ),
                 if (canManage)
                   IconButton(
                     tooltip: 'Delete match',
@@ -676,6 +723,137 @@ class _MatchDialogState extends State<_MatchDialog> {
             });
           },
           child: const Text('Add match'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SquadDialog extends StatefulWidget {
+  const _SquadDialog({required this.matchLabel, required this.selected});
+
+  final String matchLabel;
+  final List<int> selected;
+
+  @override
+  State<_SquadDialog> createState() => _SquadDialogState();
+}
+
+class _SquadDialogState extends State<_SquadDialog> {
+  final _search = TextEditingController();
+  late Set<int> _chosen = widget.selected.toSet();
+  bool _isLoading = true;
+  List<Map<String, dynamic>> _students = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await ApiService().get('/students');
+      if (!mounted) return;
+      setState(() {
+        _students =
+            (res is List ? res : []).map((e) => e as Map<String, dynamic>).toList();
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      EduFlowToast.show(context, friendlyError(e));
+    }
+  }
+
+  List<Map<String, dynamic>> get _filtered {
+    final term = _search.text.trim().toLowerCase();
+    if (term.isEmpty) return _students;
+    return _students.where((s) {
+      final name = s['full_name']?.toString().toLowerCase() ?? '';
+      final roll = s['roll_number']?.toString().toLowerCase() ?? '';
+      final cls = s['class_name']?.toString().toLowerCase() ?? '';
+      return name.contains(term) || roll.contains(term) || cls.contains(term);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Squad for ${widget.matchLabel}'),
+      content: SizedBox(
+        width: 460,
+        height: 460,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _search,
+              decoration: const InputDecoration(
+                labelText: 'Search students',
+                prefixIcon: Icon(Icons.search),
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 8),
+            Text('${_chosen.length} picked',
+                style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 4),
+            Expanded(
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _filtered.isEmpty
+                      ? const Center(
+                          child: Text('No students match that search.',
+                              style: TextStyle(fontSize: 13)))
+                      : ListView.builder(
+                          itemCount: _filtered.length,
+                          itemBuilder: (context, i) {
+                            final student = _filtered[i];
+                            final id = student['id'] as int;
+                            return CheckboxListTile(
+                              dense: true,
+                              value: _chosen.contains(id),
+                              title: Text(student['full_name']?.toString() ?? '',
+                                  style: const TextStyle(fontSize: 13)),
+                              subtitle: Text(
+                                [
+                                  if (student['class_name'] != null)
+                                    student['class_name'].toString(),
+                                  if (student['roll_number'] != null)
+                                    'roll ${student['roll_number']}',
+                                ].join(' · '),
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              onChanged: (v) => setState(() {
+                                if (v == true) {
+                                  _chosen.add(id);
+                                } else {
+                                  _chosen.remove(id);
+                                }
+                              }),
+                            );
+                          },
+                        ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _chosen.toList()),
+          child: const Text('Save squad'),
         ),
       ],
     );
