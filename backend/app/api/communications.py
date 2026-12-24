@@ -399,6 +399,13 @@ async def list_campaigns(
             "max_retries": c.max_retries,
             "retry_interval_minutes": c.retry_interval_minutes,
             "status": c.status,
+            "send_at": c.send_at.isoformat() if getattr(c, "send_at", None) else None,
+            "repeat": getattr(c, "repeat", None) or "none",
+            "ends_on": c.ends_on.isoformat() if getattr(c, "ends_on", None) else None,
+            "last_run_at": (
+                c.last_run_at.isoformat() if getattr(c, "last_run_at", None) else None
+            ),
+            "run_count": getattr(c, "run_count", 0) or 0,
             "created_at": c.created_at.isoformat() if c.created_at else None,
         }
         for c in rows
