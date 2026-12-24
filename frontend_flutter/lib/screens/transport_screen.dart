@@ -1,3 +1,9 @@
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/eduflow_record_title.dart';
+import '../widgets/service_directory_controls.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/module_directory_row.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import '../widgets/eduflow_module_scaffold.dart';
 import '../widgets/eduflow_scroll_fab.dart';
 import 'package:flutter/material.dart';
@@ -124,11 +130,15 @@ class _TransportScreenState extends State<TransportScreen> {
     }
   }
 
-  Future<void> _openRoute(Map<String, dynamic> route) async {
+  Future<void> _openRoute(Map<String, dynamic> route,
+      [Object? identity]) async {
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => TransportRouteScreen(
         routeId: route['id'] as int,
         routeName: route['name']?.toString() ?? 'Route',
+        titleHeroTag: identity,
+        onEditVehicle: (vehicle) => _saveVehicle(existing: vehicle),
+        onDeleteVehicle: _deleteVehicle,
       ),
     ));
     if (!mounted) return;
@@ -137,10 +147,10 @@ class _TransportScreenState extends State<TransportScreen> {
 
   // -------------------------------------------------------------- vehicles
 
-  Future<void> _saveVehicle({Map<String, dynamic>? existing}) async {
+  Future<bool> _saveVehicle({Map<String, dynamic>? existing}) async {
     final values =
         await showVehicleForm(context, routes: _routes, initial: existing);
-    if (values == null) return;
+    if (values == null) return false;
     try {
       if (existing == null) {
         await ApiService().post('/transport/vehicles', values);
@@ -151,41 +161,45 @@ class _TransportScreenState extends State<TransportScreen> {
         _toast('Bus saved');
       }
       await _loadAll();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
-  Future<void> _deleteVehicle(Map<String, dynamic> vehicle) async {
+  Future<bool> _deleteVehicle(Map<String, dynamic> vehicle) async {
     final ok = await _confirm(
       title: 'Remove this bus?',
       body:
           'Remove ${vehicle['registration']}? Its tracker and position history are removed with it. Students stay on the route and can be given another bus.',
       confirm: 'Remove',
     );
-    if (!ok) return;
+    if (!ok) return false;
     try {
       await ApiService().delete('/transport/vehicles/${vehicle['id']}');
       _toast('Bus removed');
       await _loadAll();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
   // --------------------------------------------------------------- riders
 
-  Future<void> _assignRider({Map<String, dynamic>? existing}) async {
+  Future<bool> _assignRider({Map<String, dynamic>? existing}) async {
     if (_routes.isEmpty) {
       _toast('Add a route first, then put students on it.');
-      return;
+      return false;
     }
     try {
       final students = await _students();
-      if (!mounted) return;
+      if (!mounted) return false;
       if (students.isEmpty) {
         _toast('There are no students to put on a bus yet.');
-        return;
+        return false;
       }
       final values = await showRiderForm(
         context,
@@ -194,29 +208,33 @@ class _TransportScreenState extends State<TransportScreen> {
         loadStops: _loadStops,
         initial: existing,
       );
-      if (values == null) return;
+      if (values == null) return false;
       await ApiService().post('/transport/assignments', values);
       _toast('Student is on the bus');
       await _loadAll();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
-  Future<void> _removeRider(Map<String, dynamic> rider) async {
+  Future<bool> _removeRider(Map<String, dynamic> rider) async {
     final ok = await _confirm(
       title: 'Take this student off the bus?',
       body:
           '${rider['student_name'] ?? 'This student'} will no longer ride ${rider['route_name'] ?? 'this route'}.',
       confirm: 'Take off',
     );
-    if (!ok) return;
+    if (!ok) return false;
     try {
       await ApiService().delete('/transport/assignments/${rider['id']}');
       _toast('Student taken off the bus');
       await _loadAll();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
@@ -239,7 +257,11 @@ class _TransportScreenState extends State<TransportScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(confirm),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const EduFlowIcon(Icons.delete_outline, size: 18),
+              const SizedBox(width: 8),
+              Flexible(child: Text(confirm))
+            ]),
           ),
         ],
       ),
@@ -260,9 +282,11 @@ class _TransportScreenState extends State<TransportScreen> {
     final activeTab = tabs.contains(_tab) ? _tab : tabs.first;
     return EduFlowModuleScaffold(
       title: 'Transport',
+      scrollBehindNavigation: true,
       subtitle: 'Routes, fleet, riders and transport services',
       icon: Icons.directions_bus_rounded,
-      onReload: _loadAll,
+      refreshEnabled: !_isLoading,
+      onReload: ['Fees', 'Live'].contains(activeTab) ? null : _loadAll,
       floatingActionButton: canManage &&
               (activeTab == 'Routes' ||
                   activeTab == 'Buses' ||
@@ -277,7 +301,7 @@ class _TransportScreenState extends State<TransportScreen> {
                   _assignRider();
                 }
               },
-              icon: const Icon(Icons.add),
+              icon: const EduFlowIcon(Icons.add),
               label: Text(activeTab == 'Routes'
                   ? 'Add route'
                   : activeTab == 'Buses'
@@ -286,24 +310,38 @@ class _TransportScreenState extends State<TransportScreen> {
             )
           : null,
       body: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            ServiceDirectorySearch(
+                key: ValueKey(activeTab),
+                hint: activeTab == 'Fees'
+                    ? 'Search transport fees…'
+                    : activeTab == 'Live'
+                        ? 'Search live buses…'
+                        : 'Search ${activeTab.toLowerCase()}…',
+                onChanged: (v) => setState(() => _search = v)),
+            const SizedBox(height: 12),
             EduFlowFilterTabs<String>(
               items: tabs,
               selectedItem: activeTab,
               labelBuilder: (t) => t,
-              onSelected: (t) => setState(() => _tab = t),
+              onSelected: (t) => setState(() {
+                _tab = t;
+                _search = "";
+              }),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
             Expanded(
               child: activeTab == 'Fees'
-                  ? TransportFeeRun(canRun: auth.hasPermission('fees.manage'))
+                  ? TransportFeeRun(
+                      canRun: auth.hasPermission('fees.manage'),
+                      searchQuery: _search)
                   : activeTab == 'Live'
-                      ? const TransportLiveBoard()
+                      ? TransportLiveBoard(searchQuery: _search)
                       : _isLoading
-                          ? const Center(child: CircularProgressIndicator())
+                          ? const Center(child: EduFlowLoadingIndicator())
                           : activeTab == 'Routes'
                               ? _routesList(canManage)
                               : activeTab == 'Buses'
@@ -317,7 +355,12 @@ class _TransportScreenState extends State<TransportScreen> {
   }
 
   Widget _routesList(bool canManage) {
-    if (_routes.isEmpty) {
+    final rows = filterServiceDirectory(
+        _routes, _search, ['name', 'start_point', 'end_point', 'code']);
+    if (rows.isEmpty && _search.trim().isNotEmpty)
+      return const ServiceDirectoryEmpty(
+          icon: Icons.search, title: 'No matching routes');
+    if (rows.isEmpty) {
       return _empty(
         icon: Icons.route_rounded,
         title: 'No bus routes yet',
@@ -326,57 +369,41 @@ class _TransportScreenState extends State<TransportScreen> {
             : 'Once a route is added it shows here with its stops and riders.',
       );
     }
-    return ListView.separated(
-      itemCount: _routes.length,
+    return EduFlowPagedModuleList(
+      key: const ValueKey('transport-routes-pages'),
+      resetKey: _search,
+      totalItems: rows.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, i) {
-        final route = _routes[i] as Map<String, dynamic>;
-        final fee = route['monthly_fee'] ?? 0;
-        return EduFlowModuleCard(
-          child: ListTile(
-            onTap: () => _openRoute(route),
-            leading: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .primary
-                    .withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.directions_bus_filled_rounded,
-                  color: Theme.of(context).colorScheme.primary),
-            ),
-            title: Text(route['name']?.toString() ?? 'Route',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(
-              '${route['stop_count'] ?? 0} stop(s) • ${route['rider_count'] ?? 0} rider(s)'
-              '${route['code'] == null ? '' : ' • ${route['code']}'}'
-              '${route['start_point'] == null ? '' : '\n${route['start_point']} → ${route['end_point'] ?? 'campus'}'}'
-              '\n₹$fee / month',
-            ),
-            isThreeLine: true,
-            trailing: canManage
-                ? PopupMenuButton<String>(
-                    tooltip: 'Route actions',
-                    padding: EdgeInsets.zero,
-                    onSelected: (v) => v == 'edit'
-                        ? _saveRoute(existing: route)
-                        : _deleteRoute(route),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Edit')),
-                      PopupMenuItem(value: 'delete', child: Text('Delete')),
-                    ],
-                  )
-                : null,
-          ),
+        final route = rows[i] as Map<String, dynamic>;
+        return ModuleDirectoryRow(
+          title: route['name']?.toString() ?? 'Route',
+          icon: Icons.directions_bus_filled_rounded,
+          caption:
+              '${route['stop_count'] ?? 0} stops · ${route['rider_count'] ?? 0} riders',
+          menuTooltip: 'Route actions',
+          onOpenWithIdentity: (identity) => _openRoute(route, identity),
+          actions: [
+            if (canManage) ...[
+              ModuleDirectoryAction(Icons.edit_outlined, 'Edit',
+                  () => _saveRoute(existing: route)),
+              ModuleDirectoryAction(
+                  Icons.delete_outline, 'Delete', () => _deleteRoute(route),
+                  destructive: true),
+            ],
+          ],
         );
       },
     );
   }
 
   Widget _vehiclesList(bool canManage) {
-    if (_vehicles.isEmpty) {
+    final rows = filterServiceDirectory(_vehicles, _search,
+        ['registration_number', 'registration', 'driver_name', 'route_name']);
+    if (rows.isEmpty && _search.trim().isNotEmpty)
+      return const ServiceDirectoryEmpty(
+          icon: Icons.search, title: "No matching records");
+    if (rows.isEmpty) {
       return _empty(
         icon: Icons.directions_bus_rounded,
         title: 'No buses yet',
@@ -385,15 +412,17 @@ class _TransportScreenState extends State<TransportScreen> {
             : 'Once a bus is added it shows here with the route it runs.',
       );
     }
-    return ListView.separated(
-      itemCount: _vehicles.length,
+    return EduFlowPagedModuleList(
+      key: const ValueKey('transport-buses-pages'),
+      resetKey: _search,
+      totalItems: rows.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, i) {
-        final vehicle = _vehicles[i] as Map<String, dynamic>;
+        final vehicle = rows[i] as Map<String, dynamic>;
         final driver = vehicle['driver_name']?.toString();
         final phone = vehicle['driver_phone']?.toString();
         return EduFlowModuleCard(
-          child: ListTile(
+          child: ServiceRecordTile(
             leading: Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
@@ -403,27 +432,63 @@ class _TransportScreenState extends State<TransportScreen> {
                     .withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(Icons.directions_bus_rounded,
+              child: EduFlowIcon(Icons.directions_bus_rounded,
                   color: Theme.of(context).colorScheme.primary),
             ),
-            title: Text(vehicle['registration']?.toString() ?? 'Bus',
+            title: EduFlowRecordTitle(
+                title: vehicle['registration']?.toString() ?? 'Bus',
+                tag: vehicle['id'] == null
+                    ? null
+                    : 'bus-directory-${vehicle['id']}',
                 style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(
-              '${vehicle['capacity'] ?? 0} seats • ${_routeName(vehicle['route_id'] as int?)}'
-              '${driver == null ? '' : '\nDriver: $driver'}'
-              '${phone == null || phone.isEmpty ? '' : ' · $phone'}',
-            ),
-            isThreeLine: driver != null,
+            dense: true,
+            subtitle: Text(_routeName(vehicle['route_id'] as int?)),
+            onTap: () async {
+              final action = await showReadOnlyRecord(context,
+                  heading: 'Bus details',
+                  titleHeroTag: vehicle['id'] == null
+                      ? null
+                      : 'bus-directory-${vehicle['id']}',
+                  metricLabel: 'Seat capacity',
+                  title: vehicle['registration']?.toString() ?? 'Bus',
+                  icon: Icons.directions_bus_rounded,
+                  fields: {
+                    'Seat capacity': vehicle['capacity'],
+                    'Route': _routeName(vehicle['route_id'] as int?),
+                    'Driver': driver,
+                    'Phone': phone,
+                    'Attendant': vehicle['attendant_name'],
+                    if (vehicle['available_seats'] != null)
+                      'Available seats': vehicle['available_seats'],
+                  },
+                  canEdit: canManage,
+                  canDelete: canManage,
+                  onEdit:
+                      canManage ? () => _saveVehicle(existing: vehicle) : null,
+                  onDelete: canManage ? () => _deleteVehicle(vehicle) : null);
+              if (!mounted) return;
+              if (action == RecordPageAction.edit)
+                await _saveVehicle(existing: vehicle);
+              if (action == RecordPageAction.delete)
+                await _deleteVehicle(vehicle);
+            },
             trailing: canManage
                 ? PopupMenuButton<String>(
+                    icon: const EduFlowIcon(Icons.more_vert_rounded),
                     tooltip: 'Bus actions',
                     padding: EdgeInsets.zero,
                     onSelected: (v) => v == 'edit'
                         ? _saveVehicle(existing: vehicle)
                         : _deleteVehicle(vehicle),
                     itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Edit')),
-                      PopupMenuItem(value: 'remove', child: Text('Remove')),
+                      PopupMenuItem(
+                          value: 'edit',
+                          child: EduFlowActionLabel(
+                              icon: Icons.edit_outlined, label: 'Edit')),
+                      PopupMenuItem(
+                          value: 'remove',
+                          child: EduFlowActionLabel(
+                              icon: Icons.delete_outline, label: 'Remove')),
                     ],
                   )
                 : null,
@@ -445,15 +510,6 @@ class _TransportScreenState extends State<TransportScreen> {
 
     return Column(
       children: [
-        TextField(
-          decoration: InputDecoration(
-            hintText: 'Search by student, route or stop...',
-            prefixIcon: const Icon(Icons.search),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-          onChanged: (v) => setState(() => _search = v),
-        ),
-        const SizedBox(height: 16),
         Expanded(
           child: rows.isEmpty
               ? _empty(
@@ -465,14 +521,16 @@ class _TransportScreenState extends State<TransportScreen> {
                       ? 'Put a student on a route and pick their stop. One live seat per student, so a child is never booked on two buses.'
                       : 'Try another name, route or stop.',
                 )
-              : ListView.separated(
-                  itemCount: rows.length,
+              : EduFlowPagedModuleList(
+                  key: const ValueKey('transport-riders-pages'),
+                  resetKey: _search,
+                  totalItems: rows.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, i) {
                     final rider = rows[i] as Map<String, dynamic>;
                     final stop = rider['stop_name']?.toString();
                     return EduFlowModuleCard(
-                      child: ListTile(
+                      child: ServiceRecordTile(
                         leading: CircleAvatar(
                           backgroundColor: Theme.of(context)
                               .colorScheme
@@ -487,31 +545,68 @@ class _TransportScreenState extends State<TransportScreen> {
                             ),
                           ),
                         ),
-                        title: Text(
-                            rider['student_name']?.toString() ?? 'Student',
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(
-                          '${rider['route_name'] ?? 'No route'}'
-                          '${stop == null ? '' : ' • $stop'}'
-                          ' • ${_directionLabel(rider['direction']?.toString())}',
-                        ),
+                        title: EduFlowRecordTitle(
+                            title:
+                                rider['student_name']?.toString() ?? 'Student',
+                            tag: rider['id'] == null
+                                ? null
+                                : 'transport-rider-${rider['id']}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                            maxLines: 2),
+                        dense: true,
+                        subtitle: Text([
+                          if (rider['class_name'] != null)
+                            '${rider['class_name']}',
+                          rider['route_name']?.toString() ?? 'No route',
+                          if (stop != null && stop.isNotEmpty) stop,
+                        ].join(' · ')),
+                        onTap: () async {
+                          final action = await showReadOnlyRecord(context,
+                              heading: 'Transport rider',
+                              titleHeroTag: rider['id'] == null
+                                  ? null
+                                  : 'transport-rider-${rider['id']}',
+                              title: rider['student_name']?.toString() ??
+                                  'Student',
+                              icon: Icons.airline_seat_recline_normal_rounded,
+                              fields: {
+                                'Route': rider['route_name'],
+                                'Stop': stop,
+                                'Direction': _directionLabel(
+                                    rider['direction']?.toString())
+                              },
+                              canEdit: canManage,
+                              canDelete: canManage,
+                              onEdit: canManage
+                                  ? () => _assignRider(existing: rider)
+                                  : null,
+                              onDelete:
+                                  canManage ? () => _removeRider(rider) : null);
+                          if (!mounted) return;
+                          if (action == RecordPageAction.edit)
+                            await _assignRider(existing: rider);
+                          if (action == RecordPageAction.delete)
+                            await _removeRider(rider);
+                        },
                         trailing: canManage
-                            ? Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Change route or stop',
-                                    icon: const Icon(Icons.swap_horiz_rounded),
-                                    onPressed: () =>
-                                        _assignRider(existing: rider),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Take off the bus',
-                                    icon: const Icon(
-                                        Icons.person_remove_outlined),
-                                    onPressed: () => _removeRider(rider),
-                                  ),
+                            ? PopupMenuButton<String>(
+                                tooltip: 'Rider actions',
+                                icon:
+                                    const EduFlowIcon(Icons.more_vert_rounded),
+                                onSelected: (v) => v == 'edit'
+                                    ? _assignRider(existing: rider)
+                                    : _removeRider(rider),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                      value: 'edit',
+                                      child: EduFlowActionLabel(
+                                          icon: Icons.swap_horiz_rounded,
+                                          label: 'Change route or stop')),
+                                  PopupMenuItem(
+                                      value: 'remove',
+                                      child: EduFlowActionLabel(
+                                          icon: Icons.person_remove_outlined,
+                                          label: 'Take off the bus')),
                                 ],
                               )
                             : null,
@@ -536,7 +631,12 @@ class _TransportScreenState extends State<TransportScreen> {
   }
 
   static String _initials(String? name) {
-    final parts = (name ?? '').trim().split(RegExp(r'\s+'));
+    final parts = (name ?? '')
+        .replaceAll(RegExp(r'\([^)]*\)'), '')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((word) => !RegExp(r'^\d+$').hasMatch(word))
+        .toList();
     if (parts.isEmpty || parts.first.isEmpty) return '?';
     if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
     return (parts.first.substring(0, 1) + parts.last.substring(0, 1))
@@ -555,7 +655,7 @@ class _TransportScreenState extends State<TransportScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon,
+            EduFlowIcon(icon,
                 size: 44, color: isDark ? Colors.white38 : Colors.black26),
             const SizedBox(height: 12),
             Text(title,

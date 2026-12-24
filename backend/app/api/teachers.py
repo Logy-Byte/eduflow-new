@@ -78,7 +78,7 @@ async def list_teachers(
             "specialization": p.specialization,
             "designation": p.designation,
             "employment_type": p.employment_type or "permanent",
-            "max_weekly_hours": p.max_weekly_hours or 24.0,
+            "max_weekly_hours": p.max_weekly_hours if p.max_weekly_hours is not None else 24.0,
             "hourly_rate": p.hourly_rate or 0.0,
         })
     return output
@@ -139,7 +139,7 @@ async def add_teacher(
         specialization=data.specialization,
         designation=data.designation or "Senior Faculty",
         employment_type=data.employment_type or "permanent",
-        max_weekly_hours=data.max_weekly_hours or 24.0,
+        max_weekly_hours=data.max_weekly_hours if data.max_weekly_hours is not None else 24.0,
         hourly_rate=data.hourly_rate or 0.0,
     )
     db.add(profile)

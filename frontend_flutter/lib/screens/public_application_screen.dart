@@ -1,3 +1,9 @@
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/student_form_controls.dart';
+import '../widgets/eduflow_icon.dart';
+import '../widgets/eduflow_ui_components.dart';
+import '../widgets/eduflow_search_select.dart';
+import '../widgets/eduflow_date_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api_service.dart';
@@ -14,7 +20,8 @@ class PublicApplicationScreen extends StatefulWidget {
   final String slug;
 
   @override
-  State<PublicApplicationScreen> createState() => _PublicApplicationScreenState();
+  State<PublicApplicationScreen> createState() =>
+      _PublicApplicationScreenState();
 }
 
 class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
@@ -93,7 +100,8 @@ class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
         if (_message.text.trim().isNotEmpty) 'message': _message.text.trim(),
         if (_gender != null) 'gender': _gender,
         if (_classId != null) 'class_applied_id': _classId,
-        if (_dob != null) 'date_of_birth': _dob!.toIso8601String().split('T').first,
+        if (_dob != null)
+          'date_of_birth': _dob!.toIso8601String().split('T').first,
       });
       if (!mounted) return;
       setState(() {
@@ -114,21 +122,24 @@ class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: _isLoading
-                ? const Padding(
-                    padding: EdgeInsets.all(60),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                : _loadError != null
-                    ? _errorCard()
-                    : _applicationNumber != null
-                        ? _doneCard()
-                        : _formCard(),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(
+                MediaQuery.sizeOf(context).width < 600 ? 12 : 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: _isLoading
+                  ? const Padding(
+                      padding: EdgeInsets.all(60),
+                      child: Center(child: EduFlowLoadingIndicator()),
+                    )
+                  : _loadError != null
+                      ? _errorCard()
+                      : _applicationNumber != null
+                          ? _doneCard()
+                          : _formCard(),
+            ),
           ),
         ),
       ),
@@ -136,9 +147,10 @@ class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
   }
 
   Widget _errorCard() {
-    return Card(
+    return EduFlowCard(
+      padding: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -146,8 +158,7 @@ class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
             const Text('This form is not available',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text(_loadError ?? '',
-                style: const TextStyle(fontSize: 13)),
+            Text(_loadError ?? '', style: const TextStyle(fontSize: 13)),
             const SizedBox(height: 8),
             const Text(
               'Check the link you were given. If it looks right, the school may have closed admissions.',
@@ -160,14 +171,15 @@ class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
   }
 
   Widget _doneCard() {
-    return Card(
+    return EduFlowCard(
+      padding: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.check_circle_rounded,
+            EduFlowIcon(Icons.check_circle_rounded,
                 color: Colors.green.shade600, size: 40),
             const SizedBox(height: 12),
             const Text('Application submitted',
@@ -198,9 +210,10 @@ class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
   }
 
   Widget _formCard() {
-    return Card(
+    return EduFlowCard(
+      padding: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         child: Form(
           key: _formKey,
           child: Column(
@@ -216,18 +229,24 @@ class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
               TextFormField(
                 controller: _studentName,
                 decoration: const InputDecoration(
-                    labelText: 'Student name', border: OutlineInputBorder()),
+                    label: StudentFormLabel('Student name', required: true),
+                    border: OutlineInputBorder()),
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 validator: (v) => (v ?? '').trim().length < 2
                     ? 'Enter the student\'s full name'
                     : null,
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
+              LayoutBuilder(builder: (context, limits) {
+                final compact = limits.maxWidth < 390;
+                final width =
+                    compact ? limits.maxWidth : (limits.maxWidth - 12) / 2;
+                return Wrap(spacing: 12, runSpacing: 12, children: [
+                  SizedBox(
+                    width: width,
                     child: OutlinedButton.icon(
                       onPressed: () async {
-                        final picked = await showDatePicker(
+                        final picked = await showEduFlowDatePicker(
                           context: context,
                           initialDate: _dob ?? DateTime(2015),
                           firstDate: DateTime(1990),
@@ -235,31 +254,33 @@ class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
                         );
                         if (picked != null) setState(() => _dob = picked);
                       },
-                      icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                      icon: const EduFlowIcon(Icons.calendar_today_rounded,
+                          size: 16),
                       label: Text(_dob == null
                           ? 'Date of birth'
                           : _dob!.toIso8601String().split('T').first),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
+                  SizedBox(
+                    width: width,
                     child: DropdownButtonFormField<String>(
                       initialValue: _gender,
                       decoration: const InputDecoration(
                           labelText: 'Gender', border: OutlineInputBorder()),
                       items: const [
                         DropdownMenuItem(value: 'male', child: Text('Male')),
-                        DropdownMenuItem(value: 'female', child: Text('Female')),
+                        DropdownMenuItem(
+                            value: 'female', child: Text('Female')),
                         DropdownMenuItem(value: 'other', child: Text('Other')),
                       ],
                       onChanged: (v) => setState(() => _gender = v),
                     ),
                   ),
-                ],
-              ),
+                ]);
+              }),
               const SizedBox(height: 12),
               if (_classes.isNotEmpty)
-                DropdownButtonFormField<int>(
+                EduFlowSearchSelect<int>(
                   initialValue: _classId,
                   isExpanded: true,
                   decoration: const InputDecoration(
@@ -288,9 +309,10 @@ class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
                 controller: _phone,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(
-                    labelText: 'Phone number',
+                    label: StudentFormLabel('Phone number', required: true),
                     hintText: 'The school will call this number',
                     border: OutlineInputBorder()),
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 validator: (v) {
                   final digits = (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
                   return digits.length < 6 ? 'Enter a phone number' : null;
@@ -301,7 +323,9 @@ class _PublicApplicationScreenState extends State<PublicApplicationScreen> {
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
-                    labelText: 'Email (optional)', border: OutlineInputBorder()),
+                    labelText: 'Email (optional)',
+                    border: OutlineInputBorder()),
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 validator: (v) {
                   final text = (v ?? '').trim();
                   if (text.isEmpty) return null;

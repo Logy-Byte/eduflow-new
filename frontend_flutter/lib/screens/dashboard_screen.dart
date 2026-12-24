@@ -1,3 +1,6 @@
+import '../core/responsive_layout.dart';
+import '../widgets/eduflow_value_bar.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -423,7 +426,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       floatingActionButton:
           actions.isEmpty ? null : DashboardQuickActions(actions: actions),
-      body: RefreshIndicator(
+      body: EduFlowPullRefresh(
         onRefresh: () async {
           // Show the existing snapshot during refresh and coalesce the one
           // hierarchy request. Avoid blanking/recreating the entire studio,
@@ -445,7 +448,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1240),
+                  constraints: const BoxConstraints(maxWidth: EduFlowResponsive.directoryMaxWidth),
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
                         MediaQuery.sizeOf(context).width < 360 ? 12 : 18,
@@ -611,7 +614,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Campus setup', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        LinearProgressIndicator(value: complete / steps.length),
+        Row(children: [
+          EduFlowValueBar(
+              value: complete,
+              total: steps.length,
+              label: 'Campus setup progress',
+              size: 52),
+          const SizedBox(width: 12),
+          Expanded(child: Text('$complete of ${steps.length} steps complete')),
+        ]),
         const SizedBox(height: 8),
         for (final s in steps)
           ListTile(

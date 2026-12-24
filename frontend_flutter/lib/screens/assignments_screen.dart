@@ -1,3 +1,6 @@
+import '../core/responsive_layout.dart';
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import '../widgets/app_shell.dart';
@@ -87,36 +90,38 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
             auth.hasPermission('settings.manage'));
   }
 
-  Future<void> _saveAssignment({Map<String, dynamic>? existing}) async {
-    if (!_mayChange(existing)) return;
+  Future<bool> _saveAssignment({Map<String, dynamic>? existing}) async {
+    if (!_mayChange(existing)) return false;
     try {
       final classes = await ApiService().get('/classes');
       final subjects = await ApiService().get('/subjects');
-      if (!mounted) return;
+      if (!mounted) return false;
       final values = await showAssignmentForm(
         context,
         classes: classes is List ? classes : [],
         subjects: subjects is List ? subjects : [],
         initial: existing,
       );
-      if (values == null || !mounted || !_mayChange(existing)) return;
+      if (values == null || !mounted || !_mayChange(existing)) return false;
       if (existing == null) {
         await ApiService().post('/assignments', values);
       } else {
         await ApiService().put('/assignments/${existing['id']}', values);
-        if (!mounted) return;
+        if (!mounted) return false;
         final id = existing['id'];
         if (id != null) _revisions[id] = (_revisions[id] ?? 0) + 1;
       }
       _toast(existing == null ? 'Assignment published' : 'Assignment saved');
       await _loadAssignments();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
-  Future<void> _deleteAssignment(Map<String, dynamic> a) async {
-    if (!_mayChange(a)) return;
+  Future<bool> _deleteAssignment(Map<String, dynamic> a) async {
+    if (!_mayChange(a)) return false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -129,37 +134,48 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: const EduFlowActionLabel(
+                icon: Icons.delete_outline, label: 'Delete'),
           ),
         ],
       ),
     );
-    if (ok != true || !mounted || !_mayChange(a)) return;
+    if (ok != true || !mounted || !_mayChange(a)) return false;
     try {
       await ApiService().delete('/assignments/${a['id']}');
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() => _removing = a['id']);
       await Future<void>.delayed(RecordFeedbackMotion.removalDelay(context));
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _assignments.removeWhere((row) => row['id'] == a['id']);
         _removing = null;
       });
       _toast('Assignment deleted');
       await _loadAssignments();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
+  bool _canSubmit() {
+    final auth = context.read<AuthProvider>();
+    if (!auth.hasPermission('assignments.submit')) return false;
+    final user = auth.user;
+    // No authenticated user normally has zero permissions; injected permission-only
+    // test providers lack a profile. Real profiles must be a student.
+    return user == null
+        ? !auth.hasPermission('assignments.grade') &&
+            !auth.hasPermission('settings.manage')
+        : user.userType.toLowerCase() == 'student' && user.roleKey != 'owner';
+  }
+
   Future<void> _submitWork(Map<String, dynamic> a) async {
-    if (!context.read<AuthProvider>().hasPermission('assignments.submit'))
-      return;
+    if (!_canSubmit()) return;
     final body = await showSubmitWorkForm(context, title: '${a['title']}');
-    if (body == null ||
-        !mounted ||
-        !context.read<AuthProvider>().hasPermission('assignments.submit'))
-      return;
+    if (body == null || !mounted || !_canSubmit()) return;
     try {
       await ApiService().post('/assignments/${a['id']}/submit', body);
       if (mounted) {
@@ -173,78 +189,181 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
   }
 
   Future<void> _openSubmissions(Map<String, dynamic> a) async {
-    final canGrade =
-        context.read<AuthProvider>().hasPermission('assignments.grade');
-    if (!canGrade) return;
-    final max = ((a['max_marks'] ?? 100) as num).toDouble();
+    if (!context.read<AuthProvider>().hasPermission('assignments.grade'))
+      return;
+    final max = num.tryParse('${a['max_marks']}');
+    if (max == null || !max.isFinite || max <= 0) {
+      _toast('Maximum marks unavailable.');
+      return;
+    }
     try {
-      while (mounted) {
-        final subs =
-            await ApiService().get('/assignments/${a['id']}/submissions');
-        if (!mounted) return;
-        final picked = await showSubmissionsDialog(
-          context,
+      final subs =
+          await ApiService().get('/assignments/${a['id']}/submissions');
+      if (!mounted ||
+          !context.read<AuthProvider>().hasPermission('assignments.grade'))
+        return;
+      await showSubmissionsDialog(context,
           title: '${a['title']}: submissions',
-          maxMarks: max,
+          maxMarks: max.toDouble(),
           submissions: subs is List ? subs : [],
-          canGrade: canGrade,
-        );
-        if (picked == null || !mounted) return;
-        final body = await showGradeSubmissionForm(context,
-            maxMarks: max, current: picked);
-        if (body == null) continue;
+          canGrade: true, onGrade: (detail, picked) async {
         if (!mounted ||
+            !context.read<AuthProvider>().hasPermission('assignments.grade') ||
+            picked['id'] == null) return null;
+        final body = await showGradeSubmissionForm(detail,
+            maxMarks: max.toDouble(),
+            current: picked,
+            assignmentTitle: '${a['title']}');
+        if (body == null ||
+            !mounted ||
             !context.read<AuthProvider>().hasPermission('assignments.grade'))
-          return;
-        await ApiService()
-            .put('/assignments/submissions/${picked['id']}/grade', body);
-        if (!mounted) return;
-        _toast('Grade saved.');
-      }
+          return null;
+        try {
+          await ApiService()
+              .put('/assignments/submissions/${picked['id']}/grade', body);
+          _toast('Grade saved.');
+          return body;
+        } catch (e) {
+          _toast(friendlyError(e));
+          return null;
+        }
+      });
     } catch (e) {
-      if (mounted) {
-        _toast(friendlyError(e));
-      }
+      _toast(friendlyError(e));
     }
   }
 
   Future<void> _openAssignmentDetail(Map<String, dynamic> assignment) async {
     final auth = context.read<AuthProvider>();
     final canGrade = auth.hasPermission('assignments.grade');
-    final canSubmit = auth.hasPermission('assignments.submit');
+    final canSubmit = _canSubmit();
     final title = (assignment['title'] ?? 'Assignment').toString();
-    await openAcademicPage<void>(
+    final canChange = assignment['id'] != null && _mayChange(assignment);
+    final action = await openAcademicPage<String>(
         context,
         (ctx) => AcademicPage(
                 title: title,
                 subtitle: 'Assignment details',
-                children: [
-                  AcademicFact('Class',
-                      (assignment['class_name'] ?? 'Not specified').toString()),
-                  AcademicFact(
-                      'Subject',
-                      (assignment['subject_name'] ?? 'Not specified')
-                          .toString()),
-                  AcademicFact('Due date',
-                      (assignment['due_date'] ?? 'Not specified').toString()),
-                  AcademicFact('Maximum marks',
-                      (assignment['max_marks'] ?? '—').toString()),
-                  AcademicFact('Instructions',
-                      (assignment['description'] ?? '').toString()),
-                  if (canGrade) ...[
-                    AcademicFact('Submissions',
-                        (assignment['submissions_count'] ?? 0).toString()),
-                    FilledButton.icon(
-                        onPressed: () => _openSubmissions(assignment),
-                        icon: const EduFlowIcon(Icons.assignment_outlined),
-                        label: const Text('View submissions')),
+                actions: [
+                  if (canChange) ...[
+                    IconButton(
+                        tooltip: 'Edit assignment record',
+                        icon: const EduFlowIcon(Icons.edit_outlined),
+                        onPressed: () async {
+                          final changed =
+                              await _saveAssignment(existing: assignment);
+                          if (changed && ctx.mounted) Navigator.pop(ctx);
+                        }),
+                    IconButton(
+                        tooltip: 'Delete assignment record',
+                        icon: EduFlowIcon(Icons.delete_outline,
+                            color: Theme.of(ctx).colorScheme.error),
+                        onPressed: () async {
+                          final changed = await _deleteAssignment(assignment);
+                          if (changed && ctx.mounted) Navigator.pop(ctx);
+                        }),
                   ],
-                  if (canSubmit)
-                    OutlinedButton.icon(
-                        onPressed: () => _submitWork(assignment),
-                        icon: const EduFlowIcon(Icons.upload_file_outlined),
-                        label: const Text('My work / Submit work')),
+                ],
+                children: [
+                  LayoutBuilder(builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 480;
+                    final facts = [
+                      AcademicFact(
+                          'Class',
+                          (assignment['class_name'] ?? 'Not specified')
+                              .toString()),
+                      AcademicFact(
+                          'Subject',
+                          (assignment['subject_name'] ?? 'Not specified')
+                              .toString()),
+                      AcademicFact(
+                          'Due date',
+                          (assignment['due_date'] ?? 'Not specified')
+                              .toString()),
+                      AcademicFact(
+                          'Maximum marks',
+                          (assignment['max_marks'] ?? 'Not specified')
+                              .toString()),
+                    ];
+                    return Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                        child: Wrap(
+                          spacing: 16,
+                          children: [
+                            for (final fact in facts)
+                              SizedBox(
+                                width: wide
+                                    ? (constraints.maxWidth - 48) / 2
+                                    : constraints.maxWidth,
+                                child: fact,
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 20),
+                  Text('Instructions',
+                      style: Theme.of(ctx).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                          (assignment['description'] ?? '')
+                                  .toString()
+                                  .trim()
+                                  .isEmpty
+                              ? 'No instructions provided.'
+                              : assignment['description'].toString(),
+                          style: Theme.of(ctx).textTheme.bodyLarge),
+                    ),
+                  ),
+                  if (canGrade) ...[
+                    const SizedBox(height: 20),
+                    Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: LayoutBuilder(builder: (context, constraints) {
+                          final count = assignment['submissions_count'];
+                          final summary = AcademicFact(
+                              'Submissions',
+                              count == null
+                                  ? 'Not available'
+                                  : count.toString());
+                          final button = FilledButton.icon(
+                              onPressed: () => _openSubmissions(assignment),
+                              icon:
+                                  const EduFlowIcon(Icons.assignment_outlined),
+                              label: const Text('View submissions'));
+                          if (constraints.maxWidth >= 400) {
+                            return Row(
+                                children: [Expanded(child: summary), button]);
+                          }
+                          return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [summary, button]);
+                        }),
+                      ),
+                    ),
+                  ],
+                  if (canSubmit) ...[
+                    const SizedBox(height: 16),
+                    Align(
+                        alignment: Alignment.centerRight,
+                        child: OutlinedButton.icon(
+                            onPressed: () => _submitWork(assignment),
+                            icon: const EduFlowIcon(Icons.upload_file_outlined),
+                            label: const Text('My work / Submit work'))),
+                  ],
                 ]));
+    if (!mounted) return;
+    if (action == 'edit') await _saveAssignment(existing: assignment);
+    if (action == 'delete') await _deleteAssignment(assignment);
   }
 
   List<dynamic> get _filteredAssignments {
@@ -281,6 +400,7 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      floatingActionButtonLocation: const EduFlowBoundedFabLocation(1120),
       floatingActionButton: canCreate
           ? EduFlowAdaptiveFab(
               onPressed: () => _saveAssignment(),
@@ -288,234 +408,267 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
               label: const Text('Add assignment'),
             )
           : null,
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(16, 14, 16,
-            AppShell.floatingFabPadding(context, hasFab: canCreate)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_isLoading) ...[
-              const LinearProgressIndicator(minHeight: 2),
-              const SizedBox(height: 12),
-            ],
-            if (_error != null) ...[
-              ApiErrorNotice(
-                message: _error!,
-                onRetry: _loadAssignments,
-                requiresSignIn: _requiresSignIn,
-              ),
-              const SizedBox(height: 12),
-            ],
-            // Filter Tabs (All, Pending, Completed)
-            EduFlowFilterMenu<String>(
-              items: const ['All', 'Pending', 'Completed'],
-              selectedItem: _selectedFilter,
-              labelBuilder: (s) => s,
-              onSelected: (val) => setState(() {
-                _selectedFilter = val;
-                _page = 0;
-              }),
-            ),
-            const SizedBox(height: 16),
-
-            Row(children: [
-              Expanded(
-                  child: Text('${filtered.length} assignments',
-                      style: Theme.of(context).textTheme.labelLarge)),
-            ]),
-            RoundedExpandableSearch(
-                key: const ValueKey('assignment-search'),
-                hintText: 'Search assignments',
-                tooltip: 'Search assignments',
-                initiallyExpanded: true,
-                controller: _searchController,
-                onChanged: (q) => setState(() {
-                      _query = q;
-                      _page = 0;
-                    })),
-            const SizedBox(height: 8),
-            // Assignment List
-            if (displayedList.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 36),
-                child: Center(
-                  child: Column(
-                    children: [
-                      EduFlowIcon(Icons.assignment_outlined,
-                          size: 48, color: Colors.grey.shade400),
-                      const SizedBox(height: 10),
-                      Text(
-                          _query.trim().isNotEmpty
-                              ? 'No matching assignments.'
-                              : 'No assignments in this category.',
-                          style: TextStyle(color: Colors.grey.shade500)),
+      body: EduFlowPullRefresh(
+        onRefresh: _loadAssignments,
+        child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: EduFlowResponsive.directoryMaxWidth),
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(16, 14, 16,
+                    AppShell.floatingFabPadding(context, hasFab: canCreate)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_isLoading) ...[
+                      const LinearProgressIndicator(minHeight: 2),
+                      const SizedBox(height: 12),
                     ],
-                  ),
-                ),
-              )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: displayedList.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 10),
-                itemBuilder: (context, i) {
-                  final a = displayedList[i] as Map<String, dynamic>;
-                  final canChange =
-                      canCreate && (a['teacher_id'] == myId || isAdmin);
-                  final title = a['title'] ?? 'Assignment';
-                  final className = a['class_name'] ?? 'Class not specified';
-                  final due = DateTime.tryParse('${a['due_date']}');
-                  final dueDateStr = due == null
-                      ? 'No due date'
-                      : DateFormat('MMM d, yyyy').format(due);
-
-                  // Dynamic icon color & styling
-                  final iconBgs = [
-                    const Color(0xFFE0F2FE),
-                    const Color(0xFFE8F8F0),
-                    const Color(0xFFFFF7ED),
-                  ];
-                  final iconColors = [
-                    const Color(0xFF0284C7),
-                    const Color(0xFF10B981),
-                    const Color(0xFFF59E0B),
-                  ];
-                  final icons = [
-                    Icons.description_rounded,
-                    Icons.science_rounded,
-                    Icons.menu_book_rounded,
-                  ];
-                  final colorIndex = i % iconBgs.length;
-
-                  return RecordFeedbackMotion(
-                      key: ValueKey('assignment-${a['id']}'),
-                      shineRevision: _revisions[a['id']] ?? 0,
-                      removing: _removing != null && _removing == a['id'],
-                      child: EduFlowCard(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
-                        onTap: () => _openAssignmentDetail(a),
-                        child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                      color: iconBgs[colorIndex],
-                                      borderRadius: BorderRadius.circular(10)),
-                                  child: EduFlowIcon(icons[colorIndex],
-                                      color: iconColors[colorIndex], size: 20)),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                    Text('$title',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleSmall
-                                            ?.copyWith(
-                                                fontWeight: FontWeight.w700),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis),
-                                    const SizedBox(height: 3),
-                                    Text('$className · $dueDateStr',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis),
-                                    if (canGradeSubs)
-                                      Text(
-                                          '${a['submissions_count'] ?? 0} submissions',
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelSmall),
-                                  ])),
-                              if (canChange) ...[
-                                IconButton(
-                                    tooltip: 'Edit assignment',
-                                    onPressed: () =>
-                                        _saveAssignment(existing: a),
-                                    icon: const EduFlowIcon(Icons.edit_outlined,
-                                        size: 19)),
-                                IconButton(
-                                    tooltip: 'Delete assignment',
-                                    onPressed: () => _deleteAssignment(a),
-                                    icon: EduFlowIcon(
-                                        Icons.delete_outline_rounded,
-                                        size: 19,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error)),
-                              ] else
-                                const EduFlowIcon(Icons.chevron_right_rounded,
-                                    size: 20),
-                            ]),
-                      ));
-                },
-              ),
-            if (filtered.isNotEmpty)
-              EduFlowPaginator(
-                  totalItems: filtered.length,
-                  page: page,
-                  pageSize: _pageSize,
-                  onPageChanged: (p) => setState(() => _page = p),
-                  onPageSizeChanged: (n) => setState(() {
-                        _pageSize = n;
+                    if (_error != null) ...[
+                      ApiErrorNotice(
+                        message: _error!,
+                        onRetry: _loadAssignments,
+                        requiresSignIn: _requiresSignIn,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    RoundedExpandableSearch(
+                        key: const ValueKey('assignment-search'),
+                        hintText: 'Search assignments',
+                        tooltip: 'Search assignments',
+                        initiallyExpanded: true,
+                        controller: _searchController,
+                        onChanged: (q) => setState(() {
+                              _query = q;
+                              _page = 0;
+                            })),
+                    const SizedBox(height: 8),
+                    // Filter Tabs (All, Pending, Completed)
+                    EduFlowFilterMenu<String>(
+                      items: const ['All', 'Pending', 'Completed'],
+                      selectedItem: _selectedFilter,
+                      labelBuilder: (s) => s,
+                      onSelected: (val) => setState(() {
+                        _selectedFilter = val;
                         _page = 0;
-                      })),
-            const SizedBox(height: 20),
+                      }),
+                    ),
+                    const SizedBox(height: 16),
 
-            // Motivational Banner Card (Matching Figma "Submit Homework On Time")
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-              decoration: BoxDecoration(
-                color:
-                    isDark ? const Color(0xFF1B242E) : const Color(0xFFE8F0FC),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: const Color(0xFF174EAF).withValues(alpha: 0.15),
+                    Row(children: [
+                      Expanded(
+                          child: Text('${filtered.length} assignments',
+                              style: Theme.of(context).textTheme.labelLarge)),
+                    ]),
+                    // Assignment List
+                    if (displayedList.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 36),
+                        child: Center(
+                          child: Column(
+                            children: [
+                              EduFlowIcon(Icons.assignment_outlined,
+                                  size: 48, color: Colors.grey.shade400),
+                              const SizedBox(height: 10),
+                              Text(
+                                  _query.trim().isNotEmpty
+                                      ? 'No matching assignments.'
+                                      : 'No assignments in this category.',
+                                  style:
+                                      TextStyle(color: Colors.grey.shade500)),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      EduFlowModuleListView.separated(
+                        adaptiveDirectory: true,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: displayedList.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        itemBuilder: (context, i) {
+                          final a = displayedList[i] as Map<String, dynamic>;
+                          final canChange =
+                              canCreate && (a['teacher_id'] == myId || isAdmin);
+                          final title = a['title'] ?? 'Assignment';
+                          final className =
+                              a['class_name'] ?? 'Class not specified';
+                          final due = DateTime.tryParse('${a['due_date']}');
+                          final dueDateStr = due == null
+                              ? 'No due date'
+                              : DateFormat('MMM d, yyyy').format(due);
+
+                          // Dynamic icon color & styling
+                          final iconBgs = [
+                            const Color(0xFFE0F2FE),
+                            const Color(0xFFE8F8F0),
+                            const Color(0xFFFFF7ED),
+                          ];
+                          final iconColors = [
+                            const Color(0xFF0284C7),
+                            const Color(0xFF10B981),
+                            const Color(0xFFF59E0B),
+                          ];
+                          final icons = [
+                            Icons.description_rounded,
+                            Icons.science_rounded,
+                            Icons.menu_book_rounded,
+                          ];
+                          final colorIndex = i % iconBgs.length;
+
+                          return RecordFeedbackMotion(
+                              key: ValueKey('assignment-${a['id']}'),
+                              shineRevision: _revisions[a['id']] ?? 0,
+                              removing:
+                                  _removing != null && _removing == a['id'],
+                              child: EduFlowCard(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 12),
+                                onTap: () => _openAssignmentDetail(a),
+                                child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                          width: 40,
+                                          height: 40,
+                                          decoration: BoxDecoration(
+                                              color: iconBgs[colorIndex],
+                                              borderRadius:
+                                                  BorderRadius.circular(10)),
+                                          child: EduFlowIcon(icons[colorIndex],
+                                              color: iconColors[colorIndex],
+                                              size: 20)),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                          child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                            Text('$title',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700),
+                                                maxLines: 2,
+                                                overflow:
+                                                    TextOverflow.ellipsis),
+                                            const SizedBox(height: 3),
+                                            Text('$className · $dueDateStr',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall,
+                                                maxLines: 2,
+                                                overflow:
+                                                    TextOverflow.ellipsis),
+                                            if (canGradeSubs)
+                                              Text(
+                                                  '${a['submissions_count'] ?? 0} submissions',
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelSmall),
+                                          ])),
+                                      if (canChange)
+                                        PopupMenuButton<String>(
+                                          tooltip: 'Assignment actions',
+                                          icon: const EduFlowIcon(
+                                              Icons.more_vert_rounded,
+                                              size: 22),
+                                          onSelected: (action) {
+                                            if (action == 'edit')
+                                              _saveAssignment(existing: a);
+                                            if (action == 'delete')
+                                              _deleteAssignment(a);
+                                          },
+                                          itemBuilder: (_) => const [
+                                            PopupMenuItem(
+                                                value: 'edit',
+                                                child: EduFlowActionLabel(
+                                                    icon: Icons.edit_outlined,
+                                                    label: 'Edit assignment')),
+                                            PopupMenuItem(
+                                                value: 'delete',
+                                                child: EduFlowActionLabel(
+                                                    icon: Icons.delete_outline,
+                                                    label:
+                                                        'Delete assignment')),
+                                          ],
+                                        )
+                                      else
+                                        const EduFlowIcon(
+                                            Icons.chevron_right_rounded,
+                                            size: 20),
+                                    ]),
+                              ));
+                        },
+                      ),
+                    if (filtered.isNotEmpty)
+                      EduFlowPaginator(
+                          totalItems: filtered.length,
+                          page: page,
+                          pageSize: _pageSize,
+                          onPageChanged: (p) => setState(() => _page = p),
+                          onPageSizeChanged: (n) => setState(() {
+                                _pageSize = n;
+                                _page = 0;
+                              })),
+                    const SizedBox(height: 20),
+
+                    // Motivational Banner Card (Matching Figma "Submit Homework On Time")
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 16),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF1B242E)
+                            : const Color(0xFFE8F0FC),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color:
+                              const Color(0xFF174EAF).withValues(alpha: 0.15),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Submit Homework\nOn Time',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color: isDark
+                                        ? Colors.white
+                                        : const Color(0xFF152238),
+                                    height: 1.25,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Stay on Track for Success',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Notebook3DIllustration(size: 70),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Submit Homework\nOn Time',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color:
-                                isDark ? Colors.white : const Color(0xFF152238),
-                            height: 1.25,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Stay on Track for Success',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey.shade500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Notebook3DIllustration(size: 70),
-                ],
-              ),
-            ),
-          ],
-        ),
+            )),
       ),
     );
   }

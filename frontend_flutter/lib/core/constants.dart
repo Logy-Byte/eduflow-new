@@ -411,6 +411,22 @@ class AppConstants {
             borderSide: BorderSide(color: scheme.error, width: 1.8)),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        // Native InputDecorator transitions the shared field focus/error
+        // style; longer inline errors remain readable at compact widths.
+        errorMaxLines: 3,
+        helperMaxLines: 3,
+        prefixIconColor: WidgetStateColor.resolveWith(
+            (states) => states.contains(WidgetState.error)
+                ? scheme.error
+                : states.contains(WidgetState.focused)
+                    ? scheme.primary
+                    : scheme.onSurfaceVariant),
+        suffixIconColor: WidgetStateColor.resolveWith(
+            (states) => states.contains(WidgetState.error)
+                ? scheme.error
+                : states.contains(WidgetState.focused)
+                    ? scheme.primary
+                    : scheme.onSurfaceVariant),
         labelStyle: TextStyle(
           fontFamily: uiFontFamily,
           fontSize: 14,
@@ -442,7 +458,7 @@ class AppConstants {
       dialogTheme: DialogThemeData(
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,

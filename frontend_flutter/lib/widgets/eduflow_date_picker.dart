@@ -1,3 +1,4 @@
+import 'package:eduflow_app/core/responsive_layout.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -22,7 +23,7 @@ Future<DateTime?> showEduFlowDatePicker({
           : existing;
   final reduce = MediaQuery.disableAnimationsOf(context) ||
       MediaQuery.accessibleNavigationOf(context);
-  if (MediaQuery.sizeOf(context).width < 640) {
+  if (!EduFlowResponsive.usesCenteredModal(MediaQuery.sizeOf(context).width)) {
     return showModalBottomSheet<DateTime>(
       context: context,
       isScrollControlled: true,
@@ -116,6 +117,21 @@ class _DateChooserState extends State<_DateChooser> {
     });
   }
 
+  Future<void> _chooseYear() async {
+    final year = await showDialog<int>(
+      context: context,
+      builder: (_) => _YearGridDialog(
+        firstYear: widget.first.year,
+        lastYear: widget.last.year,
+        selectedYear: _month.year,
+      ),
+    );
+    if (!mounted || year == null) return;
+    final minMonth = year == widget.first.year ? widget.first.month : 1;
+    final maxMonth = year == widget.last.year ? widget.last.month : 12;
+    _selectMonth(DateTime(year, _month.month.clamp(minMonth, maxMonth)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context), cs = theme.colorScheme;
@@ -171,30 +187,32 @@ class _DateChooserState extends State<_DateChooser> {
                             })),
                     const SizedBox(width: 8),
                     Expanded(
-                        flex: 2,
-                        child: DropdownButtonFormField<int>(
-                            key: ValueKey("year-${_month.year}"),
-                            value: _month.year,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                                labelText: 'Year', isDense: true),
-                            items: [
-                              for (int y = widget.first.year;
-                                  y <= widget.last.year;
-                                  y++)
-                                DropdownMenuItem(value: y, child: Text('$y'))
+                      flex: 2,
+                      child: OutlinedButton(
+                        key: const ValueKey('eduflow-year-select'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: _chooseYear,
+                        child: Row(children: [
+                          Expanded(
+                              child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Year', style: theme.textTheme.labelSmall),
+                              Text('${_month.year}',
+                                  style: theme.textTheme.bodyMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700)),
                             ],
-                            onChanged: (y) {
-                              if (y != null) {
-                                final m = y == widget.first.year
-                                    ? _month.month.clamp(widget.first.month, 12)
-                                    : y == widget.last.year
-                                        ? _month.month
-                                            .clamp(1, widget.last.month)
-                                        : _month.month;
-                                _selectMonth(DateTime(y, m));
-                              }
-                            })),
+                          )),
+                          const EduFlowIcon(Icons.expand_more_rounded,
+                              size: 18),
+                        ]),
+                      ),
+                    ),
                   ]),
                   Row(children: [
                     IconButton(
@@ -241,7 +259,7 @@ class _DateChooserState extends State<_DateChooser> {
                         Expanded(child: Builder(builder: (_) {
                           final n = row * 7 + col - offset + 1;
                           if (n < 1 || n > days)
-                            return const SizedBox(height: 42);
+                            return const SizedBox(height: 44);
                           final date = DateTime(_month.year, _month.month, n),
                               selected = DateUtils.isSameDay(
                                   DateTime(_month.year, _month.month, n),
@@ -258,36 +276,42 @@ class _DateChooserState extends State<_DateChooser> {
                                   onTap: enabled
                                       ? () => setState(() => _selected = date)
                                       : null,
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: AnimatedContainer(
-                                      duration: reduce
-                                          ? Duration.zero
-                                          : const Duration(milliseconds: 150),
-                                      height: 42,
-                                      margin: const EdgeInsets.all(1),
-                                      decoration: BoxDecoration(
-                                          color: selected
-                                              ? cs.primary
-                                              : Colors.transparent,
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          border: today && !selected
-                                              ? Border.all(color: cs.primary)
-                                              : null),
-                                      alignment: Alignment.center,
-                                      child: Text('$n',
-                                          style: theme.textTheme.bodyMedium
-                                              ?.copyWith(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: SizedBox(
+                                      height: 44,
+                                      child: Center(
+                                          child: AnimatedContainer(
+                                              duration: reduce
+                                                  ? Duration.zero
+                                                  : const Duration(
+                                                      milliseconds: 150),
+                                              height: 36,
+                                              width: 36,
+                                              decoration: BoxDecoration(
                                                   color: selected
-                                                      ? cs.onPrimary
-                                                      : enabled
-                                                          ? cs.onSurface
-                                                          : cs.onSurface
-                                                              .withValues(
-                                                                  alpha: .32),
-                                                  fontWeight: selected
-                                                      ? FontWeight.w800
-                                                      : null)))));
+                                                      ? cs.primary
+                                                      : Colors.transparent,
+                                                  shape: BoxShape.circle,
+                                                  border: today && !selected
+                                                      ? Border.all(
+                                                          color: cs.primary)
+                                                      : null),
+                                              alignment: Alignment.center,
+                                              child: Text('$n',
+                                                  style: theme
+                                                      .textTheme.bodyMedium
+                                                      ?.copyWith(
+                                                          color: selected
+                                                              ? cs.onPrimary
+                                                              : enabled
+                                                                  ? cs.onSurface
+                                                                  : cs.onSurface
+                                                                      .withValues(
+                                                                          alpha:
+                                                                              .32),
+                                                          fontWeight: selected
+                                                              ? FontWeight.w800
+                                                              : null)))))));
                         }))
                     ]),
                   const SizedBox(height: 12),
@@ -316,7 +340,111 @@ class _DateChooserState extends State<_DateChooser> {
     }
     return Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         child: content);
+  }
+}
+
+/// Every year permitted by the calling form is reachable, without inventing
+/// out-of-range years or building hundreds of menu entries at once.
+class _YearGridDialog extends StatefulWidget {
+  const _YearGridDialog(
+      {required this.firstYear,
+      required this.lastYear,
+      required this.selectedYear});
+  final int firstYear, lastYear, selectedYear;
+  @override
+  State<_YearGridDialog> createState() => _YearGridDialogState();
+}
+
+class _YearGridDialogState extends State<_YearGridDialog> {
+  static const _rowHeight = 50.0;
+  late final ScrollController _scroll = ScrollController(
+    initialScrollOffset:
+        (((widget.selectedYear - widget.firstYear) ~/ 3) - 2).clamp(0, 10000) *
+            _rowHeight,
+  );
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final count = widget.lastYear - widget.firstYear + 1;
+    final desired = ((count / 3).ceil() * _rowHeight + 76).clamp(160.0, 386.0);
+    final height = desired.clamp(
+        120.0, (MediaQuery.sizeOf(context).height - 40).clamp(120.0, 386.0));
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      insetPadding: const EdgeInsets.all(16),
+      child: SizedBox(
+        width: 360,
+        height: height,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: Column(children: [
+            Row(children: [
+              Expanded(
+                  child: Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Choose year',
+                              style: Theme.of(context).textTheme.titleMedium),
+                          Text('${widget.firstYear}–${widget.lastYear}',
+                              style: Theme.of(context).textTheme.labelSmall),
+                        ],
+                      ))),
+              IconButton(
+                  tooltip: 'Close year picker',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const EduFlowIcon(Icons.close_rounded),
+                  style: IconButton.styleFrom(shape: const CircleBorder())),
+            ]),
+            Expanded(
+                child: Scrollbar(
+              controller: _scroll,
+              child: GridView.builder(
+                key: const ValueKey('eduflow-year-grid'),
+                controller: _scroll,
+                padding: const EdgeInsets.only(top: 4, right: 8),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisExtent: _rowHeight,
+                  crossAxisSpacing: 4,
+                ),
+                itemCount: count,
+                itemBuilder: (_, index) {
+                  final year = widget.firstYear + index;
+                  final selected = year == widget.selectedYear;
+                  return Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: Semantics(
+                      selected: selected,
+                      child: TextButton(
+                        key: ValueKey('eduflow-year-$year'),
+                        style: TextButton.styleFrom(
+                          shape: const StadiumBorder(),
+                          foregroundColor:
+                              selected ? cs.onPrimary : cs.onSurface,
+                          backgroundColor: selected ? cs.primary : null,
+                          padding: EdgeInsets.zero,
+                        ),
+                        onPressed: () => Navigator.pop(context, year),
+                        child: Text('$year'),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            )),
+          ]),
+        ),
+      ),
+    );
   }
 }

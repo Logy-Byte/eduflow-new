@@ -1,3 +1,4 @@
+import 'eduflow_value_bar.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:eduflow_app/widgets/eduflow_date_picker.dart';
 import 'dart:async';
@@ -329,24 +330,12 @@ class _WingBars extends StatelessWidget {
                                 size: 16, color: cs.onSurfaceVariant),
                         ]),
                         const SizedBox(height: 6),
-                        LayoutBuilder(builder: (context, bounds) {
-                          return Container(
-                              height: 9,
-                              decoration: DashboardChartMaterial.barDecoration(
-                                  cs.surfaceContainerHighest,
-                                  horizontal: true),
-                              child: Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Container(
-                                      height: 9,
-                                      width: bounds.maxWidth *
-                                          wing.studentCount /
-                                          maxCount,
-                                      decoration:
-                                          DashboardChartMaterial.barDecoration(
-                                              wing.wing.color,
-                                              horizontal: true))));
-                        }),
+                        EduFlowDotMeter(
+                          fraction: wing.studentCount / maxCount,
+                          label:
+                              'Relative enrollment compared with largest wing',
+                          color: wing.wing.color,
+                        ),
                       ])),
             )),
     ]);
@@ -1244,7 +1233,17 @@ class _FeeProgress extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final rate = dashboardPercent(kpis['fee_collection_percent']);
-    final currency = kpis['currency'] ?? '';
+    final currency = kpis['currency']?.toString() ?? '';
+    String amount(dynamic value) {
+      final number = num.tryParse(value.toString());
+      if (number == null || !number.isFinite) return 'Not available';
+      final locale = currency == 'INR' ? 'en_IN' : null;
+      final formatted = NumberFormat.decimalPattern(locale).format(number);
+      return currency == 'INR'
+          ? '₹$formatted'
+          : '${currency.isEmpty ? '' : '$currency '}$formatted';
+    }
+
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(rate == null ? '—' : _percentage(rate),
@@ -1284,7 +1283,7 @@ class _FeeProgress extends StatelessWidget {
                     child: Text(entry.$1,
                         style: TextStyle(color: cs.onSurfaceVariant))),
                 Flexible(
-                    child: Text('$currency ${kpis[entry.$2]}',
+                    child: Text(amount(kpis[entry.$2]),
                         textAlign: TextAlign.end,
                         style: const TextStyle(fontWeight: FontWeight.w700))),
               ])),

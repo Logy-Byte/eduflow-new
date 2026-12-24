@@ -36,9 +36,11 @@ void main() {
           bookTitle: 'B', people: people, today: DateTime(2030, 1, 1));
       closed = true;
     });
-    await tester.tap(find.widgetWithText(FilledButton, 'Issue'));
-    await tester.pumpAndSettle();
-    expect(find.text('Choose a borrower'), findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Issue'))
+            .onPressed,
+        isNull);
     expect(closed, isFalse);
     expect(result, isNull);
   });
@@ -50,7 +52,8 @@ void main() {
       result = await showIssueBookForm(c,
           bookTitle: 'B', people: people, today: DateTime(2030, 1, 1));
     });
-    await tester.tap(find.widgetWithText(EduFlowSearchSelect<int>, 'Borrower'));
+    await tester
+        .tap(find.widgetWithText(EduFlowSearchSelect<int>, 'Borrower *'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Person One').last);
     await tester.pumpAndSettle();
@@ -79,7 +82,18 @@ void main() {
       ]);
     });
     expect(find.text('T2'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Return').last);
+    await tester.tap(find.text('T2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Borrower'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Return'));
+    await tester.pumpAndSettle();
+    expect(find.text('Confirm book return'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(picked, isNull);
+    await tester.tap(find.widgetWithText(FilledButton, 'Return'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm return'));
     await tester.pumpAndSettle();
     expect(picked?['id'], 12);
   });

@@ -1,7 +1,19 @@
+import '../core/responsive_layout.dart';
+import '../widgets/eduflow_date_picker.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/service_directory_controls.dart';
+import '../widgets/eduflow_paginator.dart';
+import '../widgets/module_directory_row.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/eduflow_search_select.dart';
+import '../widgets/eduflow_icon.dart';
+import '../widgets/eduflow_form_sheet.dart';
 import '../widgets/eduflow_module_scaffold.dart';
 import '../widgets/eduflow_scroll_fab.dart';
 
 import 'package:flutter/material.dart';
+import '../widgets/student_form_controls.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_service.dart';
@@ -21,6 +33,19 @@ class SavedReportsScreen extends StatefulWidget {
 class _SavedReportsScreenState extends State<SavedReportsScreen> {
   static const _types = ['students', 'invoices', 'payments', 'attendance'];
 
+  String _query = '';
+  int _page = 0, _pageSize = 20;
+  List<dynamic> get _shownReports => _reports
+      .where((r) =>
+          _query.trim().isEmpty ||
+          (r is Map &&
+              [r['name'], r['report_type']].any((v) =>
+                  v
+                      ?.toString()
+                      .toLowerCase()
+                      .contains(_query.trim().toLowerCase()) ==
+                  true)))
+      .toList();
   bool _isLoading = true;
   List<dynamic> _reports = [];
   List<dynamic> _classes = [];
@@ -58,7 +83,7 @@ class _SavedReportsScreenState extends State<SavedReportsScreen> {
   }
 
   Future<void> _save({Map<String, dynamic>? existing}) async {
-    final values = await showDialog<Map<String, dynamic>>(
+    final values = await showEduFlowModal<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => _SavedReportDialog(
         existing: existing,
@@ -134,149 +159,156 @@ class _SavedReportsScreenState extends State<SavedReportsScreen> {
     }
   }
 
-  static String _filtersText(dynamic filters) {
+  String _filtersText(dynamic filters) {
     if (filters is! Map || filters.isEmpty) return 'No filters';
-    return filters.entries
-        .where((e) => e.value != null && e.value != '')
-        .map((e) => '${e.key}: ${e.value}')
-        .join(' · ');
+    final descriptions = <String>[];
+    for (final e in filters.entries) {
+      if (e.value == null || e.value == '') continue;
+      if (e.key == 'class_id') {
+        final cls = _classes
+            .whereType<Map>()
+            .where((c) => '${c['id']}' == '${e.value}')
+            .firstOrNull;
+        descriptions.add('Class: ${cls == null ? 'Unavailable' : [
+            cls['name'],
+            cls['section']
+          ].where((v) => v != null).join(' ')}');
+      } else {
+        final label = switch (e.key) {
+          'start' => 'From',
+          'end' => 'To',
+          'voided' => 'Include voided payments',
+          'method' => 'Payment method',
+          'status' => 'Status',
+          _ => e.key.toString().replaceAll('_', ' ')
+        };
+        descriptions.add(
+            '$label: ${e.value is bool ? e.value == true ? 'Yes' : 'No' : e.value.toString().replaceAll('_', ' ')}');
+      }
+    }
+    return descriptions.isEmpty ? 'No filters' : descriptions.join(' · ');
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final canManage =
-        auth.hasPermission('reports.view') ||
+    final canManage = auth.hasPermission('reports.view') ||
         auth.hasPermission('settings.manage');
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final rows = _shownReports;
+    final page =
+        _page.clamp(0, rows.isEmpty ? 0 : (rows.length - 1) ~/ _pageSize);
+    final pageRows = rows.skip(page * _pageSize).take(_pageSize).toList();
     return EduFlowModuleScaffold(
+      maxContentWidth: EduFlowResponsive.directoryMaxWidth,
       title: 'Saved reports',
       subtitle: 'Reusable report filters and CSV exports',
       icon: Icons.table_view_rounded,
       onReload: _load,
+      refreshEnabled: !_isLoading && !_running,
       floatingActionButton: canManage
           ? EduFlowAdaptiveFab(
               onPressed: () => _save(),
-              icon: const Icon(Icons.add),
+              icon: const EduFlowIcon(Icons.add),
               label: const Text('Save a view'),
             )
           : null,
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _reports.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(
-                  'No saved reports yet. Save the filters you use every month — a class, a term, unpaid invoices — and run them with one click.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: isDark ? Colors.white60 : Colors.black54,
-                  ),
-                ),
-              ),
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.all(12),
-              itemCount: _reports.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, i) {
-                final report = _reports[i] as Map<String, dynamic>;
-                return EduFlowModuleCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ListTile(
-                        leading: Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.primary
-                                .withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            Icons.table_view_rounded,
-                            size: 20,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        ),
-                        title: Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              report['name']?.toString() ?? 'Report',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            if (report['is_shared'] == true) ...[
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.primary
-                                      .withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  'Shared',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        subtitle: Text(
-                          '${report['report_type'] ?? ''} · ${_filtersText(report['filters'])}',
-                        ),
-                        trailing: canManage
-                            ? PopupMenuButton<String>(
-                                tooltip: 'Report actions',
-                                padding: EdgeInsets.zero,
-                                onSelected: (v) {
-                                  if (v == 'edit') _save(existing: report);
-                                  if (v == 'delete') _delete(report);
-                                },
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(
-                                    value: 'edit',
-                                    child: Text('Edit'),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'delete',
-                                    child: Text('Delete'),
-                                  ),
-                                ],
-                              )
-                            : null,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: _running ? null : () => _run(report),
-                            icon: const Icon(Icons.download_rounded, size: 18),
-                            label: const Text('CSV'),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+      body: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            RoundedExpandableSearch(
+              initiallyExpanded: true,
+              hintText: 'Search saved reports…',
+              tooltip: 'Search saved reports',
+              onChanged: (q) => setState(() {
+                _query = q;
+                _page = 0;
+              }),
             ),
+            const SizedBox(height: 10),
+            if (!_isLoading)
+              Text('Records: ${(_shownReports).length}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 10),
+            Expanded(
+              child: _isLoading
+                  ? const Center(child: EduFlowLoadingIndicator())
+                  : _shownReports.isEmpty
+                      ? ServiceDirectoryEmpty(
+                          icon: Icons.table_view_rounded,
+                          title: _query.trim().isNotEmpty
+                              ? 'No matching records.'
+                              : 'No saved reports yet.',
+                          message: _query.trim().isEmpty
+                              ? 'Save the filters you use every month — a class, a term, unpaid invoices — and run them with one click.'
+                              : null,
+                        )
+                      : EduFlowModuleListView.separated(
+                          adaptiveDirectory: true,
+                          fullWidthTrailingItems: rows.length > 10 ? 1 : 0,
+                          padding: EdgeInsets.zero,
+                          key: ValueKey('saved-reports-page-$page-$_pageSize'),
+                          itemCount:
+                              pageRows.length + (rows.length > 10 ? 1 : 0),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 4),
+                          itemBuilder: (context, i) {
+                            if (i == pageRows.length) {
+                              return EduFlowPaginator(
+                                totalItems: rows.length,
+                                page: page,
+                                pageSize: _pageSize,
+                                onPageChanged: (v) => setState(() => _page = v),
+                                onPageSizeChanged: (v) => setState(() {
+                                  _pageSize = v;
+                                  _page = 0;
+                                }),
+                              );
+                            }
+                            final report = pageRows[i] as Map<String, dynamic>;
+                            final title =
+                                report['name']?.toString() ?? 'Report';
+                            final recordActions = <ModuleDirectoryAction>[
+                              ModuleDirectoryAction(Icons.download_rounded,
+                                  'CSV', () => _run(report),
+                                  enabled: !_running),
+                              if (canManage) ...[
+                                ModuleDirectoryAction(Icons.edit_outlined,
+                                    'Edit', () => _save(existing: report)),
+                                ModuleDirectoryAction(Icons.delete_outline,
+                                    'Delete', () => _delete(report),
+                                    destructive: true),
+                              ],
+                            ];
+                            void open([Object? identity]) =>
+                                showReadOnlyRecord(context,
+                                    titleHeroTag: identity,
+                                    heading: 'Saved report details',
+                                    title: title,
+                                    icon: Icons.table_view_rounded,
+                                    fields: {
+                                      'Report type': report['report_type'],
+                                      'Visibility': report['is_shared'] == true
+                                          ? 'Shared'
+                                          : 'Private',
+                                      'Filters':
+                                          _filtersText(report['filters']),
+                                    },
+                                    actions: recordActions);
+                            return ModuleDirectoryRow(
+                              title: title,
+                              icon: Icons.table_view_rounded,
+                              caption:
+                                  "${report['report_type'] ?? 'Report'} · ${report['is_shared'] == true ? 'Shared' : 'Private'}",
+                              menuTooltip: 'Report actions',
+                              onOpenWithIdentity: open,
+                              actions: recordActions,
+                            );
+                          },
+                        ),
+            ),
+          ])),
     );
   }
 }
@@ -342,128 +374,129 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
     final editing = widget.existing != null;
     final needsStatus = _type == 'invoices' || _type == 'students';
     final needsMethod = _type == 'payments';
-    return AlertDialog(
-      scrollable: true,
-      title: Text(editing ? 'Edit saved report' : 'Save a report view'),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+    return EduFlowFormSheet(
+      title: editing ? 'Edit saved report' : 'Save a report view',
+      icon: Icons.bookmark_add_outlined,
+      body: Form(
+        key: _key,
+        onChanged: () => setState(() {}),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextFormField(
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                controller: _name,
+                decoration: const InputDecoration(
+                  label: StudentFormLabel('Name', required: true),
+                  hintText: 'e.g. Class 8 unpaid invoices',
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Give it a name' : null,
+              ),
+              const SizedBox(height: 12),
+              EduFlowSearchSelect<String>(
+                value: _type,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Report'),
+                items: widget.types
+                    .map(
+                      (t) => DropdownMenuItem(
+                        value: t,
+                        child: Text(t[0].toUpperCase() + t.substring(1)),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) => setState(() => _type = v ?? 'students'),
+              ),
+              const SizedBox(height: 12),
+              EduFlowSearchSelect<int?>(
+                value: _classId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Class (optional)',
+                ),
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('All classes'),
+                  ),
+                  ...widget.classes.map((c) {
+                    final klass = c as Map<String, dynamic>;
+                    final name = klass['name']?.toString() ?? 'Class';
+                    final section = klass['section']?.toString();
+                    return DropdownMenuItem<int?>(
+                      value: klass['id'] as int,
+                      child: Text(
+                        section == null || section.isEmpty
+                            ? name
+                            : '$name - $section',
+                      ),
+                    );
+                  }),
+                ],
+                onChanged: (v) => setState(() => _classId = v),
+              ),
+              if (needsStatus) ...[
+                const SizedBox(height: 12),
                 TextFormField(
-                  controller: _name,
+                  controller: _status,
                   decoration: const InputDecoration(
-                    labelText: 'Name',
-                    hintText: 'e.g. Class 8 unpaid invoices',
+                    labelText: 'Status (optional)',
+                    hintText: 'e.g. unpaid',
                   ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Give it a name' : null,
                 ),
+              ],
+              if (needsMethod) ...[
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  value: _type,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Report'),
-                  items: widget.types
-                      .map(
-                        (t) => DropdownMenuItem(
-                          value: t,
-                          child: Text(t[0].toUpperCase() + t.substring(1)),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) => setState(() => _type = v ?? 'students'),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<int?>(
-                  value: _classId,
-                  isExpanded: true,
+                TextFormField(
+                  controller: _method,
                   decoration: const InputDecoration(
-                    labelText: 'Class (optional)',
+                    labelText: 'Payment method (optional)',
+                    hintText: 'e.g. cash',
                   ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('All classes'),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showEduFlowDatePicker(
+                          context: context,
+                          initialDate: _start ?? DateTime.now(),
+                          firstDate: DateTime(2000),
+                          lastDate: _end ?? DateTime(2100),
+                        );
+                        if (picked != null) setState(() => _start = picked);
+                      },
+                      icon: const EduFlowIcon(Icons.event_rounded, size: 16),
+                      label: Text(
+                        _start == null ? 'From date' : _date(_start!),
+                      ),
                     ),
-                    ...widget.classes.map((c) {
-                      final klass = c as Map<String, dynamic>;
-                      final name = klass['name']?.toString() ?? 'Class';
-                      final section = klass['section']?.toString();
-                      return DropdownMenuItem<int?>(
-                        value: klass['id'] as int,
-                        child: Text(
-                          section == null || section.isEmpty
-                              ? name
-                              : '$name - $section',
-                        ),
-                      );
-                    }),
-                  ],
-                  onChanged: (v) => setState(() => _classId = v),
-                ),
-                if (needsStatus) ...[
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _status,
-                    decoration: const InputDecoration(
-                      labelText: 'Status (optional)',
-                      hintText: 'e.g. unpaid',
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showEduFlowDatePicker(
+                          context: context,
+                          initialDate: _end ?? DateTime.now(),
+                          firstDate: _start ?? DateTime(2000),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) setState(() => _end = picked);
+                      },
+                      icon: const EduFlowIcon(Icons.event_rounded, size: 16),
+                      label: Text(_end == null ? 'To date' : _date(_end!)),
                     ),
                   ),
                 ],
-                if (needsMethod) ...[
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _method,
-                    decoration: const InputDecoration(
-                      labelText: 'Payment method (optional)',
-                      hintText: 'e.g. cash',
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: _start ?? DateTime.now(),
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime(2100),
-                          );
-                          if (picked != null) setState(() => _start = picked);
-                        },
-                        icon: const Icon(Icons.event_rounded, size: 16),
-                        label: Text(
-                          _start == null ? 'From date' : _date(_start!),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: _end ?? DateTime.now(),
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime(2100),
-                          );
-                          if (picked != null) setState(() => _end = picked);
-                        },
-                        icon: const Icon(Icons.event_rounded, size: 16),
-                        label: Text(_end == null ? 'To date' : _date(_end!)),
-                      ),
-                    ),
-                  ],
-                ),
+              ),
+              if (needsMethod)
                 CheckboxListTile(
                   value: _voided,
                   contentPadding: EdgeInsets.zero,
@@ -473,17 +506,16 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
                     style: TextStyle(fontSize: 13),
                   ),
                 ),
-                CheckboxListTile(
-                  value: _shared,
-                  contentPadding: EdgeInsets.zero,
-                  onChanged: (v) => setState(() => _shared = v ?? false),
-                  title: const Text(
-                    'Share with other staff',
-                    style: TextStyle(fontSize: 13),
-                  ),
+              CheckboxListTile(
+                value: _shared,
+                contentPadding: EdgeInsets.zero,
+                onChanged: (v) => setState(() => _shared = v ?? false),
+                title: const Text(
+                  'Share with other staff',
+                  style: TextStyle(fontSize: 13),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -492,26 +524,30 @@ class _SavedReportDialogState extends State<_SavedReportDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            Navigator.pop(context, {
-              'name': _name.text.trim(),
-              'report_type': _type,
-              'is_shared': _shared,
-              'filters': {
-                if (_classId != null) 'class_id': _classId,
-                if (_status.text.trim().isNotEmpty)
-                  'status': _status.text.trim(),
-                if (_method.text.trim().isNotEmpty)
-                  'method': _method.text.trim(),
-                if (_start != null) 'start': _date(_start!),
-                if (_end != null) 'end': _date(_end!),
-                if (_voided) 'voided': true,
-              },
-            });
-          },
-          child: Text(editing ? 'Save' : 'Save view'),
+        FilledButton.icon(
+          icon: const EduFlowIcon(Icons.save_outlined),
+          onPressed: _name.text.trim().isEmpty ||
+                  (_start != null && _end != null && _end!.isBefore(_start!))
+              ? null
+              : () {
+                  if (!_key.currentState!.validate()) return;
+                  Navigator.pop(context, {
+                    'name': _name.text.trim(),
+                    'report_type': _type,
+                    'is_shared': _shared,
+                    'filters': {
+                      if (_classId != null) 'class_id': _classId,
+                      if (needsStatus && _status.text.trim().isNotEmpty)
+                        'status': _status.text.trim(),
+                      if (needsMethod && _method.text.trim().isNotEmpty)
+                        'method': _method.text.trim(),
+                      if (_start != null) 'start': _date(_start!),
+                      if (_end != null) 'end': _date(_end!),
+                      if (needsMethod && _voided) 'voided': true,
+                    },
+                  });
+                },
+          label: Text(editing ? 'Save' : 'Save view'),
         ),
       ],
     );

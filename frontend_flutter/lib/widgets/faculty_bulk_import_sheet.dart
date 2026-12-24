@@ -28,7 +28,12 @@ List<Map<String, dynamic>> parseFacultyCsv(PlatformFile file) {
     throw const FormatException('The CSV file is empty or unreadable.');
   if (bytes.length > maxFacultyCsvBytes || file.size > maxFacultyCsvBytes)
     throw const FormatException('Choose a CSV file under 256 KB.');
-  var text = utf8.decode(bytes);
+  String text;
+  try {
+    text = utf8.decode(bytes);
+  } on FormatException {
+    throw const FormatException('Choose a valid UTF-8 CSV file.');
+  }
   if (text.startsWith('\uFEFF')) text = text.substring(1);
   if (text.contains('\u0000')) throw const FormatException('Invalid CSV text.');
   final rows = <List<String>>[];
@@ -165,9 +170,12 @@ class _FacultyBulkImportSheet extends StatefulWidget {
 class _FacultyBulkImportSheetState extends State<_FacultyBulkImportSheet> {
   List<Map<String, dynamic>> _rows = [];
   String? _fileName, _error;
-  bool _picking = false, _saving = false, _attempted = false;
+  bool _picking = false,
+      _confirming = false,
+      _saving = false,
+      _attempted = false;
   int _created = 0;
-  bool get _busy => _picking || _saving;
+  bool get _busy => _picking || _confirming || _saving;
   void _close() {
     if (_busy) return;
     if (_attempted) {
@@ -191,7 +199,10 @@ class _FacultyBulkImportSheetState extends State<_FacultyBulkImportSheet> {
         setState(() => _picking = false);
         return;
       }
-      final file = result.files.single, rows = parseFacultyCsv(file);
+      final file = result.files.single;
+      await Future<void>.delayed(Duration.zero);
+      if (!mounted) return;
+      final rows = parseFacultyCsv(file);
       setState(() {
         _fileName = file.name;
         _rows = rows;
@@ -204,15 +215,14 @@ class _FacultyBulkImportSheetState extends State<_FacultyBulkImportSheet> {
           _picking = false;
           _rows = [];
           _fileName = null;
-          _error = e is FormatException
-              ? 'Invalid faculty CSV. Check the supported headers, row count and field formats.'
-              : friendlyError(e);
+          _error = e is FormatException ? e.message : friendlyError(e);
         });
     }
   }
 
   Future<void> _import() async {
     if (_busy || _attempted || _rows.isEmpty) return;
+    setState(() => _confirming = true);
     final confirm = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -223,12 +233,18 @@ class _FacultyBulkImportSheetState extends State<_FacultyBulkImportSheet> {
                   TextButton(
                       onPressed: () => Navigator.pop(ctx, false),
                       child: const Text('Cancel')),
-                  FilledButton(
+                  FilledButton.icon(
                       onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text('Create accounts'))
+                      icon: const EduFlowIcon(Icons.person_add_outlined),
+                      label: const Text('Create accounts'))
                 ]));
-    if (!mounted || confirm != true || _busy || _attempted) return;
+    if (!mounted) return;
+    if (confirm != true || _attempted) {
+      setState(() => _confirming = false);
+      return;
+    }
     setState(() {
+      _confirming = false;
       _saving = true;
       _attempted = true;
       _error = null;
@@ -239,6 +255,11 @@ class _FacultyBulkImportSheetState extends State<_FacultyBulkImportSheet> {
     if (mounted)
       setState(() {
         _saving = false;
+        // Once attempted, the batch cannot be resent in-place. Retain only
+        // the display names/count and drop password-bearing parsed objects.
+        _rows = [
+          for (final row in _rows) {'full_name': row['full_name']}
+        ];
         if (confirmed < _rows.length) {
           _error =
               'Row ${confirmed + 2} was not confirmed. Remaining rows were not sent. Check the faculty list before retrying to avoid duplicate accounts.';
@@ -254,6 +275,8 @@ class _FacultyBulkImportSheetState extends State<_FacultyBulkImportSheet> {
       error: _error,
       onClose: _close,
       body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_picking)
+          const LinearProgressIndicator(semanticsLabel: 'Reading faculty CSV'),
         Text(_fileName ??
             'Choose one UTF-8 CSV file (at most 50 rows, 256 KB).'),
         const SizedBox(height: 8),
@@ -273,6 +296,8 @@ class _FacultyBulkImportSheetState extends State<_FacultyBulkImportSheet> {
           const SizedBox(height: 8),
           Text('${_rows.length} validated faculty rows',
               style: Theme.of(context).textTheme.titleSmall),
+          const Text(
+              'Duplicate emails in the file are rejected before submission. Existing school accounts are checked by the server.'),
           for (final row in _rows.take(5))
             Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
@@ -294,9 +319,10 @@ class _FacultyBulkImportSheetState extends State<_FacultyBulkImportSheet> {
             onPressed: _busy ? null : _close,
             child: Text(_attempted ? 'Done' : 'Cancel')),
         if (!_attempted)
-          FilledButton(
+          FilledButton.icon(
               onPressed: _busy || _rows.isEmpty ? null : _import,
-              child: const Text('Review and import')),
+              icon: const EduFlowIcon(Icons.cloud_upload_outlined, size: 17),
+              label: const Text('Review and import')),
         if (_saving)
           const SizedBox(
               width: 20,

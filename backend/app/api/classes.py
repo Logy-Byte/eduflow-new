@@ -369,6 +369,9 @@ async def class_overview(
             "teacher_id": sub.teacher_id,
             "teacher_name": tname,
             "teacher_email": sub.teacher.email if sub.teacher else None,
+            "color_key": sub.color_key,
+            "syllabus_description": sub.syllabus_description,
+            "class_id": sub.class_id,
         })
         if sub.teacher:
             t_entry = teacher_map.setdefault(sub.teacher.id, {
@@ -405,6 +408,9 @@ async def class_overview(
             "start_time": slot.start_time,
             "end_time": slot.end_time,
             "subject_name": slot.subject.name if slot.subject else ("Leisure / Free Period" if (slot.slot_type or "regular") == "leisure" else None),
+            "subject_color_key": slot.subject.color_key if slot.subject else None,
+            "supports_update": True,
+            "room_id": slot.room_id,
             "teacher_name": slot.teacher.full_name if slot.teacher else None,
             "room_number": slot.room.room_number if slot.room else None,
         })

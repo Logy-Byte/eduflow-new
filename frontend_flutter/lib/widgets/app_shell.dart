@@ -1,3 +1,5 @@
+import 'package:eduflow_app/core/responsive_layout.dart';
+
 import 'eduflow_keyboard_aware.dart';
 
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
@@ -34,6 +36,7 @@ class AppShell extends StatefulWidget {
   final ValueChanged<int> onDestinationSelected;
   final GlobalKey<ScaffoldState> scaffoldKey;
   final ValueChanged<bool> onDrawerChanged;
+  final ValueChanged<bool>? onWorkspaceBackAvailabilityChanged;
   final Widget child;
 
   const AppShell({
@@ -42,6 +45,7 @@ class AppShell extends StatefulWidget {
     required this.onDestinationSelected,
     required this.scaffoldKey,
     required this.onDrawerChanged,
+    this.onWorkspaceBackAvailabilityChanged,
     required this.child,
   });
 
@@ -64,12 +68,29 @@ class AppShell extends StatefulWidget {
         : (existing > inset + 12 ? existing : inset + 12);
   }
 
+  /// Compact portrait tablets reserve the floating action's actual
+  /// viewport area; phones retain their scroll-through tail.
+  static double tabletFabViewportClearance(
+    BuildContext context, {
+    required bool hasFab,
+  }) {
+    final width = MediaQuery.sizeOf(context).width;
+    final inset = floatingBarInset(context);
+    return hasFab &&
+            inset > 0 &&
+            width >= EduFlowResponsive.tabletBreakpoint &&
+            !EduFlowResponsive.usesDesktopRail(width)
+        ? inset + 72
+        : 0;
+  }
+
   /// Leave room for both the glass navigation and the floating Add control, not
   /// just the larger of the two. The final row/footer must scroll above both.
   static double floatingFabPadding(
     BuildContext context, {
     required bool hasFab,
-  }) => floatingBarInset(context) + (hasFab ? 92 : 16);
+  }) =>
+      floatingBarInset(context) + (hasFab ? 92 : 16);
 
   static const List<NavDestinationItem> destinations = [
     NavDestinationItem(
@@ -118,19 +139,19 @@ class AppShell extends StatefulWidget {
       title: 'Exams & Grades',
       icon: Icons.workspace_premium_rounded,
       permission: 'exams.view',
-      section: 'Academics',
+      section: 'Assessments',
     ),
     NavDestinationItem(
       title: 'Fees & Billing',
       icon: Icons.receipt_long_rounded,
       permission: 'fees.view',
-      section: 'Management',
+      section: 'Finance',
     ),
     NavDestinationItem(
       title: 'Library',
       icon: Icons.local_library_rounded,
       permission: 'library.view',
-      section: 'Management',
+      section: 'Student services',
     ),
     NavDestinationItem(
       title: 'Notice Board',
@@ -154,19 +175,19 @@ class AppShell extends StatefulWidget {
       title: 'Staff Ops',
       icon: Icons.engineering_rounded,
       permission: 'teachers.view',
-      section: 'Operations',
+      section: 'Campus operations',
     ),
     NavDestinationItem(
       title: 'Student Services',
       icon: Icons.card_membership_rounded,
       permission: 'students.view',
-      section: 'Services',
+      section: 'Student services',
     ),
     NavDestinationItem(
       title: 'Platform Governance',
       icon: Icons.admin_panel_settings_rounded,
       permission: 'settings.manage',
-      section: 'Platform',
+      section: 'Administration',
     ),
     NavDestinationItem(
       title: 'Communications',
@@ -178,55 +199,55 @@ class AppShell extends StatefulWidget {
       title: 'Promotions',
       icon: Icons.upgrade_rounded,
       permission: 'promotions.view',
-      section: 'Academics',
+      section: 'Assessments',
     ),
     NavDestinationItem(
       title: 'Holidays',
       icon: Icons.beach_access_rounded,
       permission: 'events.view',
-      section: 'Academics',
+      section: 'Campus life',
     ),
     NavDestinationItem(
       title: 'Events',
-      icon: Icons.event_note_rounded,
+      icon: Icons.event_available_rounded,
       permission: 'events.view',
-      section: 'Academics',
+      section: 'Campus life',
     ),
     NavDestinationItem(
       title: 'Inter-school events',
       icon: Icons.public_rounded,
       permission: 'events.manage',
-      section: 'Academics',
+      section: 'Campus life',
     ),
     NavDestinationItem(
       title: 'Transport',
       icon: Icons.directions_bus_rounded,
       permission: 'students.view',
-      section: 'Operations',
+      section: 'Campus operations',
     ),
     NavDestinationItem(
       title: 'Hostel',
       icon: Icons.apartment_rounded,
       permission: 'students.view',
-      section: 'Operations',
+      section: 'Campus operations',
     ),
     NavDestinationItem(
       title: 'Grade scales',
-      icon: Icons.workspace_premium_rounded,
+      icon: Icons.leaderboard_outlined,
       permission: 'exams.view',
-      section: 'Academics',
+      section: 'Assessments',
     ),
     NavDestinationItem(
       title: 'Revaluations',
-      icon: Icons.fact_check_rounded,
+      icon: Icons.edit_note_rounded,
       permission: 'exams.view',
-      section: 'Academics',
+      section: 'Assessments',
     ),
     NavDestinationItem(
       title: 'Transcripts',
       icon: Icons.description_rounded,
       permission: 'exams.view',
-      section: 'Academics',
+      section: 'Assessments',
     ),
     NavDestinationItem(
       title: 'Attendance fixes',
@@ -238,25 +259,25 @@ class AppShell extends StatefulWidget {
       title: 'Health records',
       icon: Icons.medical_information_rounded,
       permission: 'students.view',
-      section: 'Services',
+      section: 'Student services',
     ),
     NavDestinationItem(
       title: 'Awards and matches',
       icon: Icons.emoji_events_rounded,
       permission: 'students.view',
-      section: 'Services',
+      section: 'Campus life',
     ),
     NavDestinationItem(
       title: 'Inventory',
       icon: Icons.inventory_2_rounded,
       permission: 'students.view',
-      section: 'Operations',
+      section: 'Campus operations',
     ),
     NavDestinationItem(
       title: 'Saved reports',
       icon: Icons.table_view_rounded,
       permission: 'reports.view',
-      section: 'Management',
+      section: 'Reports and compliance',
     ),
     NavDestinationItem(
       title: 'Programmes',
@@ -266,109 +287,21 @@ class AppShell extends StatefulWidget {
     ),
     NavDestinationItem(
       title: 'Bells and rotation',
-      icon: Icons.notifications_active_rounded,
+      icon: Icons.notifications_paused_outlined,
       permission: 'settings.view',
-      section: 'Operations',
-    ),
-    NavDestinationItem(
-      title: 'Campus gate',
-      icon: Icons.badge_rounded,
-      permission: 'students.view',
-      section: 'Operations',
-    ),
-    NavDestinationItem(
-      title: 'ID cards',
-      icon: Icons.badge_rounded,
-      permission: 'students.view',
-      section: 'Students',
-    ),
-    NavDestinationItem(
-      title: 'Admissions',
-      icon: Icons.how_to_reg_rounded,
-      permission: 'students.view',
-      section: 'Students',
-    ),
-    NavDestinationItem(
-      title: 'Guardians',
-      icon: Icons.family_restroom_rounded,
-      permission: 'students.view',
-      section: 'Students',
-    ),
-    NavDestinationItem(
-      title: 'Library scan desk',
-      icon: Icons.qr_code_scanner_rounded,
-      permission: 'library.issue',
-      section: 'Operations',
-    ),
-    NavDestinationItem(
-      title: 'Recruitment',
-      icon: Icons.person_search_rounded,
-      permission: 'settings.manage',
-      section: 'Operations',
-    ),
-    NavDestinationItem(
-      title: 'Backups',
-      icon: Icons.backup_outlined,
-      permission: 'settings.manage',
-      section: 'Operations',
-    ),
-    NavDestinationItem(
-      title: 'Staff documents',
-      icon: Icons.folder_shared_outlined,
-      permission: 'settings.manage',
-      section: 'Operations',
-    ),
-    NavDestinationItem(
-      title: 'Accounting export',
-      icon: Icons.receipt_long_rounded,
-      permission: 'fees.manage',
-      section: 'Finance',
-    ),
-    NavDestinationItem(
-      title: 'Concessions',
-      icon: Icons.volunteer_activism_outlined,
-      permission: 'fees.manage',
-      section: 'Finance',
-    ),
-    NavDestinationItem(
-      title: 'Teacher substitution',
-      icon: Icons.swap_horiz_rounded,
-      permission: 'timetable.manage',
       section: 'Academics',
     ),
-    NavDestinationItem(
-      title: 'Board result imports',
-      icon: Icons.upload_file_rounded,
-      permission: 'exams.manage',
-      section: 'Academics',
-    ),
-    NavDestinationItem(
-      title: 'Report cards',
-      icon: Icons.assignment_rounded,
-      permission: 'reports.view',
-      section: 'Academics',
-    ),
-    NavDestinationItem(
-      title: 'Compliance',
-      icon: Icons.verified_rounded,
-      permission: 'settings.view',
-      section: 'Operations',
-    ),
-    NavDestinationItem(
-      title: 'Campus operations',
-      icon: Icons.apartment_rounded,
-      permission: 'students.view',
-      section: 'Operations',
-    ),
+    // Keep this sequence aligned with MainNavigationHub._screenFor. The
+    // navigation audit asserts the actual screen for each named destination.
     NavDestinationItem(
       title: 'API keys',
       icon: Icons.key_rounded,
       permission: 'settings.manage',
-      section: 'Platform',
+      section: 'Administration',
     ),
     NavDestinationItem(
       title: 'Two-factor sign-in',
-      icon: Icons.verified_user_rounded,
+      icon: Icons.lock_person_outlined,
       permission: 'settings.view',
       section: 'Preferences',
     ),
@@ -378,6 +311,128 @@ class AppShell extends StatefulWidget {
       permission: 'settings.view',
       section: 'Preferences',
     ),
+    NavDestinationItem(
+      title: 'Campus gate',
+      icon: Icons.door_front_door_outlined,
+      permission: 'students.view',
+      section: 'Campus operations',
+    ),
+    NavDestinationItem(
+      title: 'Campus operations',
+      icon: Icons.domain_add_rounded,
+      permission: 'students.view',
+      section: 'Campus operations',
+    ),
+    NavDestinationItem(
+      title: 'Compliance',
+      icon: Icons.verified_rounded,
+      permission: 'settings.view',
+      section: 'Reports and compliance',
+    ),
+    NavDestinationItem(
+      title: 'Report cards',
+      icon: Icons.assignment_rounded,
+      permission: 'reports.view',
+      section: 'Assessments',
+    ),
+    NavDestinationItem(
+      title: 'Board result imports',
+      icon: Icons.upload_file_rounded,
+      permission: 'exams.manage',
+      section: 'Assessments',
+    ),
+
+    NavDestinationItem(
+      title: 'Teacher substitution',
+      icon: Icons.swap_horiz_rounded,
+      permission: 'timetable.manage',
+      section: 'Academics',
+    ),
+    NavDestinationItem(
+      title: 'Concessions',
+      icon: Icons.payments_outlined,
+      permission: 'fees.manage',
+      section: 'Finance',
+    ),
+    NavDestinationItem(
+      title: 'Accounting export',
+      icon: Icons.download_rounded,
+      permission: 'fees.manage',
+      section: 'Finance',
+    ),
+    NavDestinationItem(
+      title: 'Staff documents',
+      icon: Icons.folder_shared_outlined,
+      permission: 'settings.manage',
+      section: 'Campus operations',
+    ),
+    NavDestinationItem(
+      title: 'Recruitment',
+      icon: Icons.person_search_rounded,
+      permission: 'settings.manage',
+      section: 'Campus operations',
+    ),
+    NavDestinationItem(
+      title: 'Library scan desk',
+      icon: Icons.qr_code_scanner_rounded,
+      permission: 'library.issue',
+      section: 'Student services',
+    ),
+    NavDestinationItem(
+      title: 'Guardians',
+      icon: Icons.family_restroom_rounded,
+      permission: 'students.view',
+      section: 'Student services',
+    ),
+    NavDestinationItem(
+      title: 'Admissions',
+      icon: Icons.how_to_reg_rounded,
+      permission: 'students.view',
+      section: 'Student services',
+    ),
+    NavDestinationItem(
+      title: 'ID cards',
+      icon: Icons.assignment_ind_rounded,
+      permission: 'students.view',
+      section: 'Student services',
+    ),
+    NavDestinationItem(
+      title: 'Backups',
+      icon: Icons.backup_outlined,
+      permission: 'settings.manage',
+      section: 'Administration',
+    ),
+  ];
+
+  /// These existing destinations are discoverable inside Settings and
+  /// remain available to authorized Home search and deep links. They are
+  /// omitted from the independent sidebar to avoid duplicate settings rows.
+  static const Set<int> settingsNestedDestinations = {34, 35};
+
+  /// Display order is deliberately independent of route IDs and bottom tabs.
+  static const List<int> sidebarOrder = [
+    // Overview
+    0,
+    // Academics
+    1, 2, 3, 31, 4, 32, 5, 26, 6, 41,
+    // Assessments
+    7, 23, 24, 25, 39, 40, 17,
+    // Student services
+    14, 27, 9, 46, 47, 48, 49,
+    // Campus life
+    18, 19, 20, 28,
+    // Campus operations
+    13, 21, 22, 29, 36, 37, 44, 45,
+    // Communication
+    10, 16, 11,
+    // Finance
+    8, 42, 43,
+    // Reports and compliance
+    30, 38,
+    // Administration
+    15, 33, 50,
+    // Preferences
+    12,
   ];
 
   @override
@@ -386,12 +441,32 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   bool _isCollapsed = false;
+  // The route body lives under different responsive shell structures. A
+  // stable GlobalKey lets Flutter reparent it without disposing its page,
+  // filters, selections or nested tab controllers when the width changes.
+  final _routeContentKey = GlobalKey(debugLabel: 'shell-route-content');
+  final _workspaceKey = GlobalKey<_WorkspaceNavigatorState>();
+
+  void _onDrawerChanged(bool open) {
+    _workspaceKey.currentState?.drawerChanged(open);
+    widget.onDrawerChanged(open);
+  }
+
+  Future<void> _selectFromRail(int index) async {
+    final workspace = _workspaceKey.currentState;
+    if (workspace == null || !await workspace.returnToRoot()) return;
+    if (mounted) widget.onDestinationSelected(index);
+  }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= 900;
+    final isDesktop = EduFlowResponsive.usesDesktopRail(screenWidth);
+    final railWidth = EduFlowResponsive.railWidth(
+      screenWidth,
+      collapsed: _isCollapsed,
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     // Desktop navigation is expanded by default, including small laptops.
@@ -399,45 +474,47 @@ class _AppShellState extends State<AppShell> {
 
     final visibleDestinations = auth.isAuthenticated
         ? AppShell.destinations
-              .where((d) => auth.hasPermission(d.permission))
-              .toList()
+            .where((d) => auth.hasPermission(d.permission))
+            .toList()
         : AppShell.destinations;
 
-    final phoneRoutes =
-        [
-              ...AppShell.bottomBarScreens,
-              5,
-              6,
-              7,
-              10,
-              11,
-              8,
-              9,
-              12,
-              13,
-              14,
-              15,
-              16,
-              17,
-              18,
-              19,
-              20,
-              21,
-              22,
-              23,
-              24,
-              25,
-              26,
-            ]
-            .where(
-              (i) => visibleDestinations.contains(AppShell.destinations[i]),
-            )
-            .take(5)
-            .toList();
+    final phoneRoutes = [
+      ...AppShell.bottomBarScreens,
+      5,
+      6,
+      7,
+      10,
+      11,
+      8,
+      9,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+    ]
+        .where(
+          (i) => visibleDestinations.contains(AppShell.destinations[i]),
+        )
+        .take(5)
+        .toList();
     // The fifth slot is contextual: preserve the permission-filtered four
     // primary routes and promote any sidebar destination into that slot.
     // Returning to a preferred route restores the default fifth destination.
-    final activeRoute = widget.selectedIndex;
+    final activeRoute =
+        AppShell.settingsNestedDestinations.contains(widget.selectedIndex)
+            ? 12
+            : widget.selectedIndex;
     if (!phoneRoutes.contains(activeRoute) &&
         activeRoute >= 0 &&
         activeRoute < AppShell.destinations.length &&
@@ -450,107 +527,199 @@ class _AppShellState extends State<AppShell> {
     }
     final isHome = widget.selectedIndex == 0;
     Drawer navigationDrawer() => Drawer(
-      elevation: 0,
-      backgroundColor: isDark
-          ? AppConstants.darkSurface
-          : const Color(0xFFF3F5F7),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.only(
-          topRight: Radius.circular(20),
-          bottomRight: Radius.circular(20),
-        ),
-      ),
-      child: _SidebarView(
-        selectedIndex: widget.selectedIndex,
-        onDestinationSelected: (originalIndex) {
-          widget.scaffoldKey.currentState?.closeDrawer();
-          widget.onDestinationSelected(originalIndex);
-        },
-        visibleDestinations: visibleDestinations,
-        isCollapsed: false,
-        onToggleCollapse: null,
-        isDrawer: true,
-      ),
-    );
+          elevation: 0,
+          backgroundColor:
+              isDark ? AppConstants.darkSurface : const Color(0xFFF3F5F7),
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.only(
+              topRight: Radius.circular(20),
+              bottomRight: Radius.circular(20),
+            ),
+          ),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: MediaQuery.disableAnimationsOf(context) ||
+                    MediaQuery.accessibleNavigationOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 460),
+            curve: Curves.easeOutCubic,
+            builder: (_, value, child) => ClipRect(
+              child: Transform.translate(
+                offset: Offset(
+                  (Directionality.of(context) == TextDirection.rtl ? 1 : -1) *
+                      16 *
+                      (1 - value),
+                  0,
+                ),
+                // Desktop navigation labels remain fully opaque even while
+                // a drawer moves. Phones retain the existing reveal.
+                child: isDesktop
+                    ? child
+                    : Opacity(opacity: .6 + .4 * value, child: child),
+              ),
+            ),
+            child: _SidebarView(
+              selectedIndex: activeRoute,
+              onDestinationSelected: (originalIndex) {
+                widget.scaffoldKey.currentState?.closeDrawer();
+                widget.onDestinationSelected(originalIndex);
+              },
+              visibleDestinations: visibleDestinations,
+              isCollapsed: false,
+              onToggleCollapse: null,
+              isDrawer: true,
+            ),
+          ),
+        );
+    final currentTitle = AppShell.destinations.length > widget.selectedIndex
+        ? AppShell.destinations[widget.selectedIndex].title
+        : AppConstants.appName;
+    Widget routeContent() => KeyedSubtree(
+          key: _routeContentKey,
+          child: EduFlowKeyboardAware(
+            child: EduFlowScrollFabScope(
+              identity: widget.selectedIndex,
+              child: widget.child,
+            ),
+          ),
+        );
     PreferredSizeWidget homeBar({String? title}) => _HomeNavigationBar(
-      key: ValueKey('shell-header-${title ?? "home"}'),
-      viewportWidth: screenWidth,
-      title: title,
-      showSearch: isHome,
-      destinations: visibleDestinations,
-      onMenu: () => widget.scaffoldKey.currentState?.openDrawer(),
-      onNavigate: widget.onDestinationSelected,
-    );
+          key: ValueKey('shell-header-${title ?? "home"}'),
+          viewportWidth: screenWidth,
+          title: title,
+          showSearch: isHome,
+          destinations: visibleDestinations,
+          onMenu: isDesktop
+              ? null
+              : () => widget.scaffoldKey.currentState?.openDrawer(),
+          onNavigate: widget.onDestinationSelected,
+        );
 
     if (isDesktop) {
       // Desktop / Tablet Landscape Layout with modern Collapsible Sidebar
-      return Scaffold(
+      final railDuration = MediaQuery.disableAnimationsOf(context) ||
+              MediaQuery.accessibleNavigationOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 220);
+      final scheme = Theme.of(context).colorScheme;
+      final root = Scaffold(
         key: widget.scaffoldKey,
-        // Home follows the full-width dashboard reference. Other routes retain
-        // the existing persistent sidebar; Home's menu is the same drawer.
-        appBar: isHome ? homeBar() : null,
-        drawer: isHome ? navigationDrawer() : null,
-        onDrawerChanged: widget.onDrawerChanged,
-        body: Row(
-          children: [
-            // Left Collapsible Animated Sidebar
-            if (!isHome)
-              AnimatedContainer(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
-                curve: Curves.easeInOutCubic,
-                width: _isCollapsed ? 76 : 260,
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? AppConstants.darkSurface
-                      : const Color(0xFFF3F5F7),
-                  border: Border(
-                    right: BorderSide(
-                      color: isDark
-                          ? AppConstants.darkBorder
-                          : AppConstants.lightBorder,
-                      width: 1,
-                    ),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isDark ? 0.25 : 0.03,
-                      ),
-                      blurRadius: 10,
-                      offset: const Offset(2, 0),
-                    ),
-                  ],
-                ),
-                child: ClipRect(
-                  child: OverflowBox(
-                    alignment: Alignment.centerLeft,
-                    minWidth: _isCollapsed ? 75 : 259,
-                    maxWidth: _isCollapsed ? 75 : 259,
-                    child: _SidebarView(
-                      selectedIndex: widget.selectedIndex,
-                      onDestinationSelected: widget.onDestinationSelected,
-                      visibleDestinations: visibleDestinations,
-                      isCollapsed: _isCollapsed,
-                      onToggleCollapse: () {
-                        setState(() {
-                          _isCollapsed = !_isCollapsed;
-                        });
-                      },
-                      isDrawer: false,
-                    ),
-                  ),
-                ),
+        appBar: homeBar(title: isHome ? null : currentTitle),
+        onDrawerChanged: _onDrawerChanged,
+        body: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: EduFlowResponsive.desktopContentGutter,
+          ),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              key: const ValueKey('desktop-content-measure'),
+              constraints: BoxConstraints(
+                maxWidth: isHome
+                    ? EduFlowResponsive.desktopContentMaxWidth
+                    : EduFlowResponsive.directoryMaxWidth,
               ),
-
-            // Main Content Area
-            Expanded(
-              key: const ValueKey("desktop-content"),
-              child: EduFlowKeyboardAware(
-                child: EduFlowScrollFabScope(
-                  identity: widget.selectedIndex,
-                  child: widget.child,
+              child: SizedBox.expand(child: routeContent()),
+            ),
+          ),
+        ),
+      );
+      // The rail is OUTSIDE the workspace Navigator. Every detail/form route
+      // pushes inside the right area; the desktop chrome remains mounted.
+      return Material(
+        color:
+            isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Row(
+              // Paint the workspace before the navigation rail. ModalRoute's
+              // semantics blocker may otherwise hide a previously painted rail
+              // from assistive technology while the rail is visibly present.
+              textDirection: Directionality.of(context) == TextDirection.ltr
+                  ? TextDirection.rtl
+                  : TextDirection.ltr,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Full right-hand workspace: the header starts after the rail,
+                // and each route owns only its content within this navigator.
+                Expanded(
+                  key: const ValueKey('desktop-content'),
+                  child: _WorkspaceNavigator(
+                    key: _workspaceKey,
+                    root: root,
+                    onCanPopChanged: widget.onWorkspaceBackAvailabilityChanged,
+                    onCloseDrawer: () =>
+                        widget.scaffoldKey.currentState?.closeDrawer(),
+                  ),
+                ),
+                // Left Collapsible Animated Sidebar
+                AnimatedContainer(
+                  duration: railDuration,
+                  curve: Curves.easeInOutCubic,
+                  width: railWidth,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppConstants.darkSurface
+                        : const Color(0xFFF3F5F7),
+                    border: BorderDirectional(
+                      end: BorderSide(
+                        color: isDark
+                            ? AppConstants.darkBorder
+                            : AppConstants.lightBorder,
+                        width: 1,
+                      ),
+                    ),
+                    // A crisp one-pixel divider, no blurred desktop rail edge.
+                    boxShadow: const [],
+                  ),
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: AlignmentDirectional.centerStart,
+                      minWidth: railWidth - 1,
+                      maxWidth: railWidth - 1,
+                      child: _SidebarView(
+                        selectedIndex: activeRoute,
+                        onDestinationSelected: _selectFromRail,
+                        visibleDestinations: visibleDestinations,
+                        isCollapsed: _isCollapsed,
+                        onToggleCollapse: null,
+                        isDrawer: false,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            AnimatedPositionedDirectional(
+              key: const ValueKey('sidebar-divider-control'),
+              duration: railDuration,
+              curve: Curves.easeInOutCubic,
+              start: railWidth - 20,
+              top: EduFlowResponsive.desktopHeaderHeight + 10,
+              width: 40,
+              height: 40,
+              child: Material(
+                color: scheme.surfaceContainerLow,
+                shape: CircleBorder(
+                  side: BorderSide(color: scheme.outlineVariant),
+                ),
+                child: IconButton(
+                  tooltip: _isCollapsed ? 'Expand sidebar' : 'Collapse sidebar',
+                  style: IconButton.styleFrom(
+                    shape: const CircleBorder(),
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size.square(40),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    hoverColor: scheme.primary.withValues(alpha: .09),
+                  ),
+                  onPressed: () => setState(() => _isCollapsed = !_isCollapsed),
+                  icon: EduFlowIcon(
+                    _isCollapsed
+                        ? Icons.chevron_right_rounded
+                        : Icons.chevron_left_rounded,
+                    size: 20,
+                  ),
                 ),
               ),
             ),
@@ -559,21 +728,16 @@ class _AppShellState extends State<AppShell> {
       );
     } else {
       // Mobile / Compact Layout
-      final currentTitle = AppShell.destinations.length > widget.selectedIndex
-          ? AppShell.destinations[widget.selectedIndex].title
-          : AppConstants.appName;
-
       final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-      return Scaffold(
+      final root = Scaffold(
         key: widget.scaffoldKey,
         // Keep the actual Scaffold navigation slot for routes and keyboard,
         // but paint page content beneath its transparent outer margins.
         // Keep this stable across keyboard changes so body state/focus survives.
         extendBody: true,
-        onDrawerChanged: widget.onDrawerChanged,
-        backgroundColor: isDark
-            ? AppConstants.darkBackground
-            : AppConstants.lightBackground,
+        onDrawerChanged: _onDrawerChanged,
+        backgroundColor:
+            isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
         appBar: homeBar(title: isHome ? null : currentTitle),
         drawer: navigationDrawer(),
         body: Builder(
@@ -592,12 +756,7 @@ class _AppShellState extends State<AppShell> {
                 data: media.copyWith(
                   viewPadding: media.viewPadding.copyWith(bottom: bottom),
                 ),
-                child: EduFlowKeyboardAware(
-                  child: EduFlowScrollFabScope(
-                    identity: widget.selectedIndex,
-                    child: widget.child,
-                  ),
-                ),
+                child: routeContent(),
               ),
             );
           },
@@ -606,13 +765,152 @@ class _AppShellState extends State<AppShell> {
             ? null
             : _PhoneTabBar(
                 routes: phoneRoutes,
-                selectedIndex: phoneRoutes.indexOf(widget.selectedIndex),
+                selectedIndex: phoneRoutes.indexOf(activeRoute),
                 onDestinationSelected: (i) =>
                     widget.onDestinationSelected(phoneRoutes[i]),
               ),
       );
+      return _WorkspaceNavigator(
+        key: _workspaceKey,
+        root: root,
+        onCanPopChanged: widget.onWorkspaceBackAvailabilityChanged,
+        onCloseDrawer: () => widget.scaffoldKey.currentState?.closeDrawer(),
+      );
     }
   }
+}
+
+/// One real child navigator for the authenticated workspace. It moves between
+/// compact full-screen and desktop right-pane constraints without discarding
+/// the active detail stack. The root scaffold updates independently.
+class _WorkspaceNavigator extends StatefulWidget {
+  const _WorkspaceNavigator({
+    super.key,
+    required this.root,
+    this.onCanPopChanged,
+    required this.onCloseDrawer,
+  });
+  final Widget root;
+  final ValueChanged<bool>? onCanPopChanged;
+  final VoidCallback onCloseDrawer;
+  @override
+  State<_WorkspaceNavigator> createState() => _WorkspaceNavigatorState();
+}
+
+class _WorkspaceRouteObserver extends NavigatorObserver {
+  final List<Route<dynamic>> stack = [];
+  Route<dynamic>? get top => stack.isEmpty ? null : stack.last;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    stack.add(route);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    stack.remove(route);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    stack.remove(route);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute == null) return;
+    final index = stack.indexOf(oldRoute);
+    if (index >= 0 && newRoute != null) stack[index] = newRoute;
+  }
+}
+
+class _WorkspaceNavigatorState extends State<_WorkspaceNavigator> {
+  final _navigator = GlobalKey<NavigatorState>();
+  final _observer = _WorkspaceRouteObserver();
+  final _heroController = MaterialApp.createMaterialHeroController();
+  late final ValueNotifier<Widget> _root = ValueNotifier(widget.root);
+  bool _canHandlePop = false;
+  bool _drawerOpen = false;
+  bool _switching = false;
+
+  void drawerChanged(bool open) {
+    if (_drawerOpen == open) return;
+    setState(() => _drawerOpen = open);
+    widget.onCanPopChanged?.call(_canHandlePop || open);
+  }
+
+  @override
+  void didUpdateWidget(covariant _WorkspaceNavigator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _root.value = widget.root;
+  }
+
+  @override
+  void dispose() {
+    _root.dispose();
+    super.dispose();
+  }
+
+  bool _onNavigationNotification(NavigationNotification notification) {
+    final next = notification.canHandlePop;
+    if (_canHandlePop != next) {
+      setState(() => _canHandlePop = next);
+      widget.onCanPopChanged?.call(next || _drawerOpen);
+    }
+    return false;
+  }
+
+  /// Changing sidebar module must not silently discard a dirty form or pop a
+  /// pending dialog. Normal read-only nested routes can be dismissed safely.
+  Future<bool> returnToRoot() async {
+    if (_switching) return false;
+    _switching = true;
+    try {
+      final nav = _navigator.currentState;
+      if (nav == null) return false;
+      while (_observer.stack.length > 1) {
+        final previous = _observer.top;
+        if (previous is PopupRoute) return false;
+        await nav.maybePop();
+        if (!mounted || _observer.top == previous) return false;
+      }
+      return true;
+    } finally {
+      _switching = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope<Object?>(
+        canPop: !_drawerOpen && !_canHandlePop,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) return;
+          if (_drawerOpen) {
+            widget.onCloseDrawer();
+          } else if (_canHandlePop) {
+            _navigator.currentState?.maybePop(result);
+          }
+        },
+        child: NotificationListener<NavigationNotification>(
+          onNotification: _onNavigationNotification,
+          child: HeroControllerScope(
+            controller: _heroController,
+            child: Navigator(
+              key: _navigator,
+              observers: [_observer],
+              onGenerateInitialRoutes: (_, __) => [
+                MaterialPageRoute<void>(
+                  settings: const RouteSettings(name: '/workspace'),
+                  builder: (_) => ValueListenableBuilder<Widget>(
+                    valueListenable: _root,
+                    builder: (_, root, __) => root,
+                  ),
+                ),
+              ],
+              onGenerateRoute: (_) => null,
+            ),
+          ),
+        ),
+      );
 }
 
 /// Shared top navigation: Home keeps the scene palette; destination headers
@@ -622,7 +920,7 @@ class _HomeNavigationBar extends StatefulWidget implements PreferredSizeWidget {
   final String? title;
   final bool showSearch;
   final List<NavDestinationItem> destinations;
-  final VoidCallback onMenu;
+  final VoidCallback? onMenu;
   final ValueChanged<int> onNavigate;
   const _HomeNavigationBar({
     super.key,
@@ -633,9 +931,10 @@ class _HomeNavigationBar extends StatefulWidget implements PreferredSizeWidget {
     required this.onMenu,
     required this.onNavigate,
   });
-  bool get desktop => viewportWidth >= 900;
-  double get barHeight =>
-      desktop ? (viewportWidth * .069).clamp(68.0, 112.0) : 64;
+  bool get desktop => EduFlowResponsive.usesDesktopRail(viewportWidth);
+  // Desktop density is independent of window width: a large monitor does
+  // not make the logo, header or pointer controls physically larger.
+  double get barHeight => EduFlowResponsive.headerHeight(viewportWidth);
   @override
   Size get preferredSize => Size.fromHeight(barHeight);
   @override
@@ -649,17 +948,14 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
   final _link = LayerLink();
   final _tapGroup = Object();
   final _controller = TextEditingController();
-  late final AnimationController _popup =
-      AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 230),
-        reverseDuration: const Duration(milliseconds: 190),
-      )..addStatusListener((status) {
-        if (status == AnimationStatus.dismissed &&
-            _closing &&
-            _overlay.isShowing)
-          _overlay.hide();
-      });
+  late final AnimationController _popup = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 230),
+    reverseDuration: const Duration(milliseconds: 190),
+  )..addStatusListener((status) {
+      if (status == AnimationStatus.dismissed && _closing && _overlay.isShowing)
+        _overlay.hide();
+    });
   bool _closing = false;
   bool _expanded = false;
   String _query = '';
@@ -670,8 +966,8 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
   List<NavDestinationItem> get _matches => widget.destinations
       .where(
         (item) => '${item.title} ${item.section}'.toLowerCase().contains(
-          _query.trim().toLowerCase(),
-        ),
+              _query.trim().toLowerCase(),
+            ),
       )
       .toList();
 
@@ -719,14 +1015,13 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
   Widget _results(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final viewport = MediaQuery.of(context);
-    final height =
-        (viewport.size.height -
-                viewport.viewInsets.bottom -
-                widget.barHeight -
-                viewport.padding.top -
-                28)
-            .clamp(100.0, 300.0)
-            .toDouble();
+    final height = (viewport.size.height -
+            viewport.viewInsets.bottom -
+            widget.barHeight -
+            viewport.padding.top -
+            28)
+        .clamp(100.0, 300.0)
+        .toDouble();
     final matches = _matches;
     // Position from the actual rendered input, not an unrelated screen-width
     // estimate. During expansion the card tracks the field and clamps both
@@ -738,20 +1033,27 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
           final anchor = _searchKey.currentContext?.findRenderObject();
           if (anchor is! RenderBox || !anchor.hasSize || !anchor.attached)
             return const SizedBox.shrink();
-          final field = anchor.localToGlobal(Offset.zero) & anchor.size;
-          // Use the actual search control width (including its animated
-          // intermediate width) and matching left edge. Never impose a
-          // different minimum that makes the popup wider than the input.
-          final width = field.width
-              .clamp(0.0, viewport.size.width - 16)
-              .toDouble();
+          // The authenticated workspace has its own Navigator/Overlay.
+          // Convert the search anchor into THAT overlay's coordinates rather
+          // than adding the desktop rail offset a second time.
+          final overlayBox =
+              Overlay.maybeOf(context)?.context.findRenderObject();
+          if (overlayBox is! RenderBox ||
+              !overlayBox.hasSize ||
+              !overlayBox.attached) return const SizedBox.shrink();
+          final bounds = overlayBox.size;
+          if (bounds.width < 128) return const SizedBox.shrink();
+          final field =
+              overlayBox.globalToLocal(anchor.localToGlobal(Offset.zero)) &
+                  anchor.size;
+          // Use actual animated control width and clamp to workspace bounds.
+          final width = field.width.clamp(0.0, bounds.width - 16).toDouble();
           if (width < 112) return const SizedBox.shrink();
-          final left = field.left
-              .clamp(8.0, viewport.size.width - width - 8)
-              .toDouble();
+          final left =
+              field.left.clamp(8.0, bounds.width - width - 8).toDouble();
           final top = field.bottom + 6;
           final available =
-              (viewport.size.height - viewport.viewInsets.bottom - top - 8)
+              (bounds.height - viewport.viewInsets.bottom - top - 8)
                   .clamp(0.0, height)
                   .toDouble();
           if (available < 40) return const SizedBox.shrink();
@@ -806,8 +1108,8 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
                                       dense: true,
                                       contentPadding:
                                           const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                          ),
+                                        horizontal: 10,
+                                      ),
                                       minLeadingWidth: 22,
                                       horizontalTitleGap: 9,
                                       leading: EduFlowIcon(
@@ -856,20 +1158,37 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
     required VoidCallback onPressed,
   }) {
     final cs = Theme.of(context).colorScheme;
+    final desktop = widget.desktop;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 3),
       child: Center(
         child: SizedBox.square(
-          dimension: 48,
+          dimension: EduFlowResponsive.headerControlExtent(
+            widget.viewportWidth,
+          ),
           child: Material(
-            color: cs.surface.withValues(alpha: .74),
+            color: desktop
+                ? cs.surfaceContainerLow
+                : cs.surface.withValues(alpha: .74),
             shape: CircleBorder(
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: .62)),
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: desktop ? .9 : .62),
+              ),
             ),
             child: IconButton(
               tooltip: tooltip,
               onPressed: onPressed,
-              icon: EduFlowIcon(icon, size: 22),
+              style: desktop
+                  ? IconButton.styleFrom(
+                      minimumSize: const Size(40, 40),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: const CircleBorder(),
+                      hoverColor: cs.primary.withValues(alpha: .09),
+                      focusColor: cs.primary.withValues(alpha: .14),
+                    )
+                  : null,
+              icon: EduFlowIcon(icon, size: desktop ? 20 : 22),
             ),
           ),
         ),
@@ -916,7 +1235,11 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
               tooltip: 'Search pages',
               hintText: 'Search pages…',
               initiallyExpanded: false,
-              animateExpansion: false,
+              animateExpansion: desktop,
+              controlExtent: EduFlowResponsive.headerControlExtent(
+                widget.viewportWidth,
+              ),
+              compactHeaderStyle: desktop,
               onChanged: (query) {
                 setState(() => _query = query);
                 _show();
@@ -947,10 +1270,10 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
           ? const ValueKey('home-sky-navbar')
           : const ValueKey('route-navbar'),
       toolbarHeight: widget.barHeight,
-      leadingWidth: desktop
-          ? (widget.viewportWidth * .065).clamp(64.0, 110.0)
-          : 56,
-      titleSpacing: 0,
+      leadingWidth: desktop ? 0 : 56,
+      // Desktop navigation lives in the permanent rail and its divider
+      // toggle. Do not reserve a duplicate hamburger slot in the header.
+      titleSpacing: desktop ? EduFlowResponsive.desktopContentGutter : 8,
       automaticallyImplyLeading: false,
       backgroundColor: home
           ? (dark ? const Color(0xFF172A44) : const Color(0xFFDCECF8))
@@ -980,32 +1303,36 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
               ),
             )
           : null,
-      leading: _roundAction(
-        context,
-        tooltip: 'Open navigation menu',
-        icon: Icons.menu_rounded,
-        onPressed: widget.onMenu,
-      ),
+      // Sidebar and bottom-nav destinations are top-level shell pages.
+      // Hardware/browser back retains route history without a header chevron.
+      leading: desktop
+          ? null
+          : _roundAction(
+              context,
+              tooltip: 'Open navigation menu',
+              icon: Icons.menu_rounded,
+              onPressed: widget.onMenu!,
+            ),
       title: LayoutBuilder(
         builder: (context, constraints) {
           // The field gets its final geometry immediately; only the popup
           // entrance animates. This also fixes an anchor measured one frame
           // behind nested width animations.
           const duration = Duration.zero;
-          final brandWidth = wide
-              ? constraints.maxWidth * .25
-              : widget.showSearch
-              ? (constraints.maxWidth - 48)
-                    .clamp(0.0, constraints.maxWidth)
-                    .toDouble()
-              : constraints.maxWidth;
+          final brandWidth = !widget.showSearch
+              ? constraints.maxWidth
+              : desktop
+                  ? constraints.maxWidth.clamp(0.0, 244.0).toDouble()
+                  : wide
+                      ? constraints.maxWidth * .25
+                      : (constraints.maxWidth - 56)
+                          .clamp(0.0, constraints.maxWidth)
+                          .toDouble();
           final brand = Row(
             children: [
               if (home) ...[
                 EduFlowLogo(
-                  size: desktop
-                      ? (widget.viewportWidth * .033).clamp(32.0, 52.0)
-                      : 28,
+                  size: desktop ? 30 : 28,
                   color: const Color(0xFF0962CB),
                 ),
                 const SizedBox(width: 8),
@@ -1018,9 +1345,7 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: foreground,
-                    fontSize: desktop
-                        ? (widget.viewportWidth * .021).clamp(23.0, 34.0)
-                        : (home ? 18 : 17),
+                    fontSize: desktop ? (home ? 20 : 18) : (home ? 18 : 17),
                     fontWeight: FontWeight.w700,
                     letterSpacing: -.4,
                   ),
@@ -1049,19 +1374,24 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
                   ),
                 ),
               ),
+              if (widget.showSearch && (wide || !searchVisible))
+                const SizedBox(width: 8),
               if (widget.showSearch)
                 Expanded(
                   key: const ValueKey('header-search-slot'),
                   child: AnimatedAlign(
                     duration: duration,
                     curve: Curves.easeInOutCubic,
-                    alignment: wide && _expanded
+                    alignment: !desktop && wide && _expanded
                         ? Alignment.center
                         : AlignmentDirectional.centerEnd,
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
                         maxWidth: wide
-                            ? (widget.viewportWidth * .31).clamp(280.0, 540.0)
+                            ? (widget.viewportWidth * .31).clamp(
+                                280.0,
+                                desktop ? 420.0 : 540.0,
+                              )
                             : widget.viewportWidth,
                       ),
                       child: EduFlowKeyboardAware(child: search),
@@ -1077,12 +1407,10 @@ class _HomeNavigationBarState extends State<_HomeNavigationBar>
           _roundAction(
             context,
             tooltip: 'Open notice board',
-            icon: Icons.notifications_none_rounded,
+            icon: AppShell.destinations[10].icon,
             onPressed: () => _select(10),
           ),
-        SizedBox(
-          width: desktop ? (widget.viewportWidth * .022).clamp(20.0, 36.0) : 6,
-        ),
+        SizedBox(width: desktop ? 16 : 6),
       ],
     );
   }
@@ -1117,8 +1445,7 @@ class _PhoneTabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final reduced =
-        MediaQuery.disableAnimationsOf(context) ||
+    final reduced = MediaQuery.disableAnimationsOf(context) ||
         MediaQuery.accessibleNavigationOf(context);
     return SafeArea(
       top: false,
@@ -1170,8 +1497,8 @@ class _PhoneTabBar extends StatelessWidget {
                           final hasActive = selectedIndex >= 0;
                           final inactiveWidth = width >= count * 48
                               ? (width / (count + 1.6))
-                                    .clamp(48.0, 62.0)
-                                    .toDouble()
+                                  .clamp(48.0, 62.0)
+                                  .toDouble()
                               : width / count;
                           final activeWidth =
                               (width - inactiveWidth * (count - 1))
@@ -1187,15 +1514,13 @@ class _PhoneTabBar extends StatelessWidget {
                             color: dark ? scheme.onSurface : scheme.primary,
                             height: 1.15,
                           );
-                          final spacing =
-                              ((width -
-                                          activeWidth -
-                                          inactiveWidth * (count - 1)) /
-                                      (count + 1))
-                                  .clamp(0.0, width)
-                                  .toDouble();
-                          final position =
-                              spacing +
+                          final spacing = ((width -
+                                      activeWidth -
+                                      inactiveWidth * (count - 1)) /
+                                  (count + 1))
+                              .clamp(0.0, width)
+                              .toDouble();
+                          final position = spacing +
                               selectedIndex * (inactiveWidth + spacing);
                           return Semantics(
                             explicitChildNodes: true,
@@ -1227,9 +1552,8 @@ class _PhoneTabBar extends StatelessWidget {
                                     // animations and text measurements.
                                     return SizedBox(
                                       key: ValueKey('phone-tab-$label'),
-                                      width: active
-                                          ? activeWidth
-                                          : inactiveWidth,
+                                      width:
+                                          active ? activeWidth : inactiveWidth,
                                       height: 48,
                                       child: Semantics(
                                         key: ValueKey(
@@ -1260,22 +1584,27 @@ class _PhoneTabBar extends StatelessWidget {
                                                     color: active
                                                         ? labelStyle.color
                                                         : (dark
-                                                              ? const Color(
-                                                                  0xFFCBD5E1,
-                                                                )
-                                                              : scheme
-                                                                    .onSurfaceVariant),
+                                                            ? const Color(
+                                                                0xFFCBD5E1,
+                                                              )
+                                                            : scheme
+                                                                .onSurfaceVariant),
                                                   ),
                                                   if (active &&
                                                       activeWidth >= 64) ...[
-                                                    const SizedBox(width: 5),
+                                                    SizedBox(
+                                                      width: activeWidth >= 100
+                                                          ? 8
+                                                          : 6,
+                                                    ),
                                                     Flexible(
                                                       child: Text(
                                                         _displayLabel(
                                                           routes[index],
                                                           label,
                                                           activeWidth,
-                                                          MediaQuery.textScalerOf(
+                                                          MediaQuery
+                                                              .textScalerOf(
                                                             context,
                                                           ),
                                                         ),
@@ -1336,7 +1665,17 @@ class _PhoneTabBar extends StatelessWidget {
       26 => 'Fixes',
       27 => 'Health',
       28 => 'Awards',
-      _ => label,
+      _ => switch (label) {
+          'Saved reports' => 'Reports',
+          'Bells and rotation' => 'Bells',
+          'Campus gate' => 'Gate',
+          'Board result imports' => 'Imports',
+          'Report cards' => 'Cards',
+          'Campus operations' => 'Campus',
+          'Two-factor sign-in' => '2FA',
+          'Push notifications' => 'Push',
+          _ => label,
+        },
     };
   }
 }
@@ -1498,9 +1837,33 @@ class _SidebarViewState extends State<_SidebarView> {
       if (!mounted) return;
       final active = _activeDestination.currentContext;
       if (active == null || !active.mounted) return;
-      // The menu is short and fully mounted: reveal the selected row even when
-      // it starts below the fold, instead of forcing an end user to hunt for it.
-      Scrollable.ensureVisible(active, alignment: .42, duration: Duration.zero);
+      // Desktop selections must not recenter the list on each click and
+      // unnecessarily clip rows under the pinned institution header. Only
+      // reveal an item when it falls outside the current viewport.
+      if (!widget.isDrawer) {
+        final scroll = Scrollable.maybeOf(active);
+        if (widget.selectedIndex == 0 &&
+            scroll?.position.hasContentDimensions == true) {
+          scroll!.position.jumpTo(scroll.position.minScrollExtent);
+        } else {
+          Scrollable.ensureVisible(
+            active,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+            duration: Duration.zero,
+          );
+          Scrollable.ensureVisible(
+            active,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+            duration: Duration.zero,
+          );
+        }
+      } else {
+        Scrollable.ensureVisible(
+          active,
+          alignment: .42,
+          duration: Duration.zero,
+        );
+      }
     });
   }
 
@@ -1514,8 +1877,7 @@ class _SidebarViewState extends State<_SidebarView> {
   void didUpdateWidget(covariant _SidebarView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.selectedIndex != oldWidget.selectedIndex ||
-        widget.isCollapsed != oldWidget.isCollapsed)
-      _revealActive();
+        widget.isCollapsed != oldWidget.isCollapsed) _revealActive();
   }
 
   @override
@@ -1525,6 +1887,9 @@ class _SidebarViewState extends State<_SidebarView> {
     final onDestinationSelected = widget.onDestinationSelected;
     final onToggleCollapse = widget.onToggleCollapse;
     final isDrawer = widget.isDrawer;
+    final desktop = EduFlowResponsive.usesDesktopRail(
+      MediaQuery.sizeOf(context).width,
+    );
     final visibleDestinations = widget.visibleDestinations;
     final auth = context.watch<AuthProvider>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1532,8 +1897,11 @@ class _SidebarViewState extends State<_SidebarView> {
 
     // Group visible destinations by section
     final Map<String, List<NavDestinationItem>> groupedDestinations = {};
-    for (final item in visibleDestinations) {
-      groupedDestinations.putIfAbsent(item.section, () => []).add(item);
+    for (final index in AppShell.sidebarOrder) {
+      final item = AppShell.destinations[index];
+      if (visibleDestinations.contains(item)) {
+        groupedDestinations.putIfAbsent(item.section, () => []).add(item);
+      }
     }
 
     return SafeArea(
@@ -1547,7 +1915,6 @@ class _SidebarViewState extends State<_SidebarView> {
             onToggleCollapse: onToggleCollapse,
             auth: auth,
             isDark: isDark,
-            onOpenSettings: onDestinationSelected,
           ),
 
           // 2. Campus Switcher
@@ -1601,8 +1968,8 @@ class _SidebarViewState extends State<_SidebarView> {
                                   color: isCurrent
                                       ? primaryColor
                                       : (isDark
-                                            ? Colors.grey
-                                            : Colors.grey.shade600),
+                                          ? Colors.grey
+                                          : Colors.grey.shade600),
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
@@ -1707,8 +2074,8 @@ class _SidebarViewState extends State<_SidebarView> {
                 controller: controller,
                 primary: false,
                 padding: EdgeInsets.symmetric(
-                  vertical: 8,
-                  horizontal: isCollapsed ? 6 : 8,
+                  vertical: desktop ? 6 : 12,
+                  horizontal: isCollapsed ? 6 : (desktop ? 8 : 10),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1722,11 +2089,11 @@ class _SidebarViewState extends State<_SidebarView> {
                         children: [
                           if (!isCollapsed)
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(
+                              padding: EdgeInsets.fromLTRB(
                                 12,
-                                14,
+                                desktop ? 14 : 18,
                                 10,
-                                11,
+                                desktop ? 6 : 12,
                               ),
                               child: Semantics(
                                 header: true,
@@ -1734,8 +2101,10 @@ class _SidebarViewState extends State<_SidebarView> {
                                   sectionName,
                                   key: ValueKey('sidebar-group-$sectionName'),
                                   style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: desktop ? 11 : 11.5,
+                                    fontWeight: desktop
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
                                     color: Theme.of(context)
                                         .colorScheme
                                         .onSurfaceVariant,
@@ -1794,7 +2163,6 @@ class _SidebarHeader extends StatelessWidget {
   final VoidCallback? onToggleCollapse;
   final AuthProvider auth;
   final bool isDark;
-  final ValueChanged<int>? onOpenSettings;
 
   const _SidebarHeader({
     required this.isCollapsed,
@@ -1802,15 +2170,23 @@ class _SidebarHeader extends StatelessWidget {
     required this.onToggleCollapse,
     required this.auth,
     required this.isDark,
-    this.onOpenSettings,
   });
 
   @override
   Widget build(BuildContext context) {
+    final desktop = EduFlowResponsive.usesDesktopRail(
+      MediaQuery.sizeOf(context).width,
+    );
+    if (isCollapsed && desktop) {
+      return const SizedBox(
+        height: 60,
+        child: Center(child: EduFlowLogo(size: 26)),
+      );
+    }
     if (isCollapsed) {
       return Container(
-        height: 68,
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        height: desktop ? 58 : 68,
+        padding: EdgeInsets.symmetric(vertical: desktop ? 5 : 8),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: onToggleCollapse,
@@ -1821,7 +2197,7 @@ class _SidebarHeader extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const EduFlowLogo(size: 28),
+                  EduFlowLogo(size: desktop ? 24 : 28),
                   const SizedBox(height: 3),
                   EduFlowIcon(
                     Icons.keyboard_double_arrow_right_rounded,
@@ -1839,20 +2215,26 @@ class _SidebarHeader extends StatelessWidget {
     }
 
     return Container(
-      height: 68,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      alignment: Alignment.centerLeft,
+      // The brand/campus text may occupy two scaled lines. Keep the usual
+      // compact minimum, but allow the header to grow for larger text.
+      constraints: BoxConstraints(minHeight: desktop ? 60 : 68),
+      padding: desktop
+          ? const EdgeInsetsDirectional.fromSTEB(12, 8, 24, 8)
+          : const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      alignment: AlignmentDirectional.centerStart,
       child: Row(
         children: [
-          const EduFlowLogo(size: 34),
-          const SizedBox(width: 12),
+          EduFlowLogo(size: desktop ? 28 : 34),
+          SizedBox(width: desktop ? 10 : 12),
           Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   auth.org?.name ?? AppConstants.appName,
+                  maxLines: desktop ? 2 : 1,
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 14.5,
@@ -1864,6 +2246,7 @@ class _SidebarHeader extends StatelessWidget {
                 const SizedBox(height: 1),
                 Text(
                   auth.currentCampus?.name ?? 'Main Campus',
+                  maxLines: 1,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
@@ -1876,22 +2259,6 @@ class _SidebarHeader extends StatelessWidget {
               ],
             ),
           ),
-          if ((auth.user?.permissions.contains('settings.view') ?? false))
-            IconButton(
-              icon: const EduFlowIcon(Icons.settings_rounded, size: 20),
-              tooltip: 'Institution settings',
-              onPressed: () => onOpenSettings?.call(12),
-              style: IconButton.styleFrom(
-                backgroundColor: isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : const Color(0xFFF1F5F9),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                padding: const EdgeInsets.all(6),
-                minimumSize: const Size(32, 32),
-              ),
-            ),
           if (isDrawer)
             IconButton(
               icon: const EduFlowIcon(Icons.close_rounded, size: 20),
@@ -1951,12 +2318,21 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
     final selected = widget.isSelected;
     final collapsed = widget.isCollapsed;
     final scheme = Theme.of(context).colorScheme;
-    final textColor = selected ? scheme.onSurface : scheme.onSurfaceVariant;
+    final desktop = EduFlowResponsive.usesDesktopRail(
+      MediaQuery.sizeOf(context).width,
+    );
+    final textColor = desktop
+        ? scheme.onSurface
+        : selected
+            ? scheme.onSurface
+            : scheme.onSurfaceVariant;
     final iconColor = selected ? widget.primaryColor : scheme.onSurfaceVariant;
+    final radius = BorderRadius.circular(desktop ? 24 : (selected ? 24 : 12));
     final surface = widget.isDark ? scheme.surfaceContainerHigh : Colors.white;
-    final duration = MediaQuery.disableAnimationsOf(context)
+    final duration = MediaQuery.disableAnimationsOf(context) ||
+            MediaQuery.accessibleNavigationOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 160);
+        : Duration(milliseconds: desktop ? 150 : 340);
     final item = Semantics(
       selected: selected,
       button: true,
@@ -1972,12 +2348,15 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
           curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
             color: selected
-                ? surface
+                ? Color.alphaBlend(
+                    widget.primaryColor.withValues(alpha: .10),
+                    surface,
+                  )
                 : _hovered
-                ? scheme.onSurface.withValues(alpha: 0.045)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            boxShadow: selected && !widget.isDark
+                    ? scheme.onSurface.withValues(alpha: 0.045)
+                    : Colors.transparent,
+            borderRadius: radius,
+            boxShadow: !desktop && selected && !widget.isDark
                 ? const [
                     BoxShadow(
                       color: Color(0x1464748B),
@@ -1989,16 +2368,16 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
           ),
           child: Material(
             color: Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: radius,
             child: InkWell(
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: radius,
               onTap: widget.onTap,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
+                constraints: BoxConstraints(minHeight: desktop ? 40 : 48),
                 child: Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: collapsed ? 0 : 10,
-                    vertical: 8,
+                    vertical: desktop ? 6 : 8,
                   ),
                   child: collapsed
                       ? Center(
@@ -2015,7 +2394,7 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
                               size: 19,
                               color: iconColor,
                             ),
-                            const SizedBox(width: 10),
+                            SizedBox(width: desktop ? 10 : 12),
                             Expanded(
                               child: Text(
                                 widget.item.title,
@@ -2023,7 +2402,9 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
                                   fontSize: 13.5,
                                   fontWeight: selected
                                       ? FontWeight.w600
-                                      : FontWeight.w400,
+                                      : desktop
+                                          ? FontWeight.w500
+                                          : FontWeight.w400,
                                   color: textColor,
                                 ),
                                 maxLines: 2,
@@ -2040,10 +2421,9 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
       ),
     );
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-      child: collapsed
-          ? Tooltip(message: widget.item.title, child: item)
-          : item,
+      padding: EdgeInsets.symmetric(horizontal: 2, vertical: desktop ? 1 : 3),
+      child:
+          collapsed ? Tooltip(message: widget.item.title, child: item) : item,
     );
   }
 }
@@ -2064,30 +2444,33 @@ class _SidebarProfileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final desktop = EduFlowResponsive.usesDesktopRail(
+      MediaQuery.sizeOf(context).width,
+    );
     final user = auth.user;
-    final fullName = user?.fullName.isNotEmpty == true
-        ? user!.fullName
-        : 'User';
-    final roleName = user?.roleName.isNotEmpty == true
-        ? user!.roleName
-        : 'Faculty';
+    final fullName =
+        user?.fullName.isNotEmpty == true ? user!.fullName : 'User';
+    final roleName =
+        user?.roleName.isNotEmpty == true ? user!.roleName : 'Faculty';
     final initial = fullName[0].toUpperCase();
 
     final avatar = Stack(
       children: [
         Container(
-          width: 36,
-          height: 36,
+          width: desktop ? 32 : 36,
+          height: desktop ? 32 : 36,
           decoration: BoxDecoration(
             color: AppConstants.darken(primaryColor, 0.08),
             shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF64748B).withValues(alpha: 0.12),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
+            boxShadow: desktop
+                ? const []
+                : [
+                    BoxShadow(
+                      color: const Color(0xFF64748B).withValues(alpha: 0.12),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
           ),
           alignment: Alignment.center,
           child: Text(
@@ -2110,9 +2493,8 @@ class _SidebarProfileCard extends StatelessWidget {
         decoration: BoxDecoration(
           border: Border(
             top: BorderSide(
-              color: isDark
-                  ? AppConstants.darkBorder
-                  : AppConstants.lightBorder,
+              color:
+                  isDark ? AppConstants.darkBorder : AppConstants.lightBorder,
             ),
           ),
         ),
@@ -2124,9 +2506,8 @@ class _SidebarProfileCard extends StatelessWidget {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
               side: BorderSide(
-                color: isDark
-                    ? AppConstants.darkBorder
-                    : AppConstants.lightBorder,
+                color:
+                    isDark ? AppConstants.darkBorder : AppConstants.lightBorder,
               ),
             ),
             itemBuilder: (ctx) => [
@@ -2227,8 +2608,8 @@ class _SidebarProfileCard extends StatelessWidget {
 
     // Expanded Profile Card
     return Container(
-      margin: const EdgeInsets.all(10),
-      padding: const EdgeInsets.all(10),
+      margin: EdgeInsets.all(desktop ? 8 : 10),
+      padding: EdgeInsets.all(desktop ? 8 : 10),
       decoration: BoxDecoration(
         color: isDark
             ? Colors.white.withValues(alpha: 0.04)
@@ -2342,6 +2723,9 @@ class _SidebarProfileCard extends StatelessWidget {
   }) {
     final scheme = Theme.of(context).colorScheme;
     final color = danger ? scheme.error : scheme.onSurfaceVariant;
+    final desktop = EduFlowResponsive.usesDesktopRail(
+      MediaQuery.sizeOf(context).width,
+    );
     return SizedBox(
       width: double.infinity,
       child: TextButton.icon(
@@ -2351,8 +2735,12 @@ class _SidebarProfileCard extends StatelessWidget {
         style: TextButton.styleFrom(
           foregroundColor: color,
           alignment: Alignment.centerLeft,
-          minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          minimumSize: Size(0, desktop ? 36 : 44),
+          tapTargetSize: desktop ? MaterialTapTargetSize.shrinkWrap : null,
+          padding: EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: desktop ? 4 : 6,
+          ),
         ),
       ),
     );

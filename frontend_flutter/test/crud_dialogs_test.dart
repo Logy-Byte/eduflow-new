@@ -80,7 +80,7 @@ void main() {
     Map<String, dynamic>? result;
     await _host(tester, (c) async => result = await showClassForm(c));
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Class name'), 'Test class');
+        find.widgetWithText(TextFormField, 'Class name *'), 'Test class');
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
     expect(result, {'name': 'Test class', 'section': 'A', 'capacity': 45});
@@ -89,8 +89,9 @@ void main() {
   testWidgets('class capacity outside 1-1000 is refused', (tester) async {
     await _host(tester, (c) async => showClassForm(c));
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Class name'), 'Test class');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Capacity'), '0');
+        find.widgetWithText(TextFormField, 'Class name *'), 'Test class');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Capacity *'), '0');
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a number from 1 to 1000'), findsOneWidget);
@@ -111,8 +112,12 @@ void main() {
 
   testWidgets('add subject: empty name is refused', (tester) async {
     await _host(tester, (c) async => showSubjectForm(c));
-    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    final add = find.widgetWithText(FilledButton, 'Add');
+    expect(tester.widget<FilledButton>(add).onPressed, isNull);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Subject name *'), ' ');
     await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(add).onPressed, isNull);
     expect(find.text('Enter a subject name'), findsOneWidget);
   });
 
@@ -121,7 +126,8 @@ void main() {
     Map<String, dynamic>? result;
     await _host(tester, (c) async => result = await showSubjectForm(c));
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Subject name'), 'Test subject');
+        find.widgetWithText(TextFormField, 'Subject name *'), 'Test subject');
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
     expect(result, {
@@ -144,7 +150,7 @@ void main() {
               {'user_id': 9, 'full_name': 'Teacher B'},
             ]));
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Subject name'), 'S1');
+        find.widgetWithText(TextFormField, 'Subject name *'), 'S1');
     await tester.tap(
         find.widgetWithText(EduFlowSearchSelect<int?>, 'Teacher (optional)'));
     await tester.pumpAndSettle();
@@ -183,7 +189,7 @@ void main() {
     await _host(tester,
         (c) async => result = await showSubjectForm(c, classes: classes));
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Subject name'), 'S3');
+        find.widgetWithText(TextFormField, 'Subject name *'), 'S3');
     await tester.tap(find.widgetWithText(
         EduFlowSearchSelect<String?>, 'Grade / class (optional)'));
     await tester.pumpAndSettle();

@@ -33,7 +33,7 @@ void main() {
           find.byKey(const ValueKey('eduflow-form-surface')));
       final box = surface.decoration as BoxDecoration;
       expect(box.borderRadius,
-          width < 640 ? BorderRadius.zero : BorderRadius.circular(24));
+          width < 640 ? BorderRadius.zero : BorderRadius.circular(10));
       if (width < 640) expect(box.boxShadow, isEmpty);
       final scrollbar = t.widget<RawScrollbar>(find.byType(RawScrollbar));
       expect(scrollbar.thickness, 2);

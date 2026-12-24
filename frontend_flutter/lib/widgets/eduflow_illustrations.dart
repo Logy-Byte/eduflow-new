@@ -48,7 +48,8 @@ class _WalletPainter extends CustomPainter {
       ..color = const Color(0x33000000)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(w * 0.5, h * 0.86), width: w * 0.75, height: h * 0.2),
+      Rect.fromCenter(
+          center: Offset(w * 0.5, h * 0.86), width: w * 0.75, height: h * 0.2),
       shadowPaint,
     );
 
@@ -76,7 +77,8 @@ class _WalletPainter extends CustomPainter {
     // Gold buckle clasp
     final bucklePaint = Paint()..color = const Color(0xFFFEF3C7);
     canvas.drawCircle(Offset(w * 0.5, h * 0.60), w * 0.07, bucklePaint);
-    canvas.drawCircle(Offset(w * 0.5, h * 0.60), w * 0.04, Paint()..color = const Color(0xFFB45309));
+    canvas.drawCircle(Offset(w * 0.5, h * 0.60), w * 0.04,
+        Paint()..color = const Color(0xFFB45309));
 
     // Floating Coins behind/above
     final coinPaint = Paint()..color = const Color(0xFFFBBF24);
@@ -123,7 +125,8 @@ class _NotebookPainter extends CustomPainter {
       ..color = const Color(0x221E1B4B)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(w * 0.5, h * 0.86), width: w * 0.7, height: h * 0.18),
+      Rect.fromCenter(
+          center: Offset(w * 0.5, h * 0.86), width: w * 0.7, height: h * 0.18),
       shadowPaint,
     );
 
@@ -153,9 +156,12 @@ class _NotebookPainter extends CustomPainter {
       ..color = const Color(0xFFCBD5E1)
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(w * 0.38, h * 0.32), Offset(w * 0.68, h * 0.29), linePaint);
-    canvas.drawLine(Offset(w * 0.39, h * 0.42), Offset(w * 0.69, h * 0.39), linePaint);
-    canvas.drawLine(Offset(w * 0.40, h * 0.52), Offset(w * 0.70, h * 0.49), linePaint);
+    canvas.drawLine(
+        Offset(w * 0.38, h * 0.32), Offset(w * 0.68, h * 0.29), linePaint);
+    canvas.drawLine(
+        Offset(w * 0.39, h * 0.42), Offset(w * 0.69, h * 0.39), linePaint);
+    canvas.drawLine(
+        Offset(w * 0.40, h * 0.52), Offset(w * 0.70, h * 0.49), linePaint);
 
     // Checkmark on page
     final checkPaint = Paint()
@@ -196,17 +202,20 @@ class CircularAttendanceGauge extends StatelessWidget {
         children: [
           CustomPaint(
             size: Size(size, size),
-            painter: _GaugePainter(percentage: percentage),
+            painter: _GaugePainter(
+                percentage: percentage,
+                trackColor:
+                    Theme.of(context).colorScheme.surfaceContainerHighest),
           ),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 '${percentage.toStringAsFixed(0)}%',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF111820),
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
             ],
@@ -219,7 +228,8 @@ class CircularAttendanceGauge extends StatelessWidget {
 
 class _GaugePainter extends CustomPainter {
   final double percentage;
-  _GaugePainter({required this.percentage});
+  final Color trackColor;
+  _GaugePainter({required this.percentage, required this.trackColor});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -229,7 +239,7 @@ class _GaugePainter extends CustomPainter {
 
     // Track
     final trackPaint = Paint()
-      ..color = const Color(0xFFEEF2F6)
+      ..color = trackColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
@@ -257,7 +267,8 @@ class _GaugePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _GaugePainter oldDelegate) => oldDelegate.percentage != percentage;
+  bool shouldRepaint(covariant _GaugePainter oldDelegate) =>
+      oldDelegate.percentage != percentage || oldDelegate.trackColor != trackColor;
 }
 
 /// Smooth Sparkline Curve for Attendance Trend.

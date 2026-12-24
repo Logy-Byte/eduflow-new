@@ -29,7 +29,7 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.byType(EduFlowMonthPickerButton));
         await t.pumpAndSettle();
-        await t.tap(find.widgetWithText(DropdownButtonFormField<int>, 'Year'));
+        await t.tap(find.byKey(const ValueKey('eduflow-year-select')));
         await t.pumpAndSettle();
         await t.tap(find.text('2025').last);
         await t.pumpAndSettle();

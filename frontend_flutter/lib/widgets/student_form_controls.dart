@@ -35,7 +35,11 @@ class StudentFormField extends StatefulWidget {
   final IconData icon;
   final String? glyphName;
   final bool required, enabled, obscure;
-  final String? hint, helperText;
+  final String? hint, helperText, suffixText;
+  final TextInputAction? textInputAction;
+  final Iterable<String>? autofillHints;
+  final ValueChanged<String>? onSubmitted;
+  final bool showValidation;
   final TextInputType? keyboardType;
   final TextCapitalization capitalization;
   final String? Function(String)? validate;
@@ -53,6 +57,11 @@ class StudentFormField extends StatefulWidget {
       this.obscure = false,
       this.hint,
       this.helperText,
+      this.suffixText,
+      this.textInputAction,
+      this.autofillHints,
+      this.onSubmitted,
+      this.showValidation = false,
       this.keyboardType,
       this.capitalization = TextCapitalization.none,
       this.validate,
@@ -94,6 +103,9 @@ class _StudentFormFieldState extends State<StudentFormField> {
       enabled: widget.enabled,
       obscureText: widget.obscure,
       keyboardType: widget.keyboardType,
+      textInputAction: widget.textInputAction,
+      autofillHints: widget.autofillHints,
+      onFieldSubmitted: widget.onSubmitted,
       textCapitalization: widget.capitalization,
       autocorrect:
           widget.keyboardType != TextInputType.emailAddress && !isPassword,
@@ -103,8 +115,10 @@ class _StudentFormFieldState extends State<StudentFormField> {
         hintText: widget.hint,
         helperText: widget.helperText,
         helperMaxLines: 3,
-        errorText:
-            _touched ? widget.validate?.call(widget.controller.text) : null,
+        suffixText: widget.suffixText,
+        errorText: _touched || widget.showValidation
+            ? widget.validate?.call(widget.controller.text)
+            : null,
         errorMaxLines: 3,
         // Bare, transparent stroke icon. The input reserves a standard
         // prefix slot, while the actual artwork stays 22 logical pixels.

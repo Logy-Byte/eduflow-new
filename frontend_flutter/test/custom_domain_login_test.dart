@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/student_form_controls.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -50,13 +51,20 @@ void main() {
       expect(find.text('portal.stxaviers.edu'), findsOneWidget);
 
       final emailField = find.byWidgetPredicate(
-        (w) => w is TextField && w.decoration?.labelText == 'Email Address',
+        (w) =>
+            w is TextField &&
+            w.decoration?.label is StudentFormLabel &&
+            (w.decoration!.label as StudentFormLabel).text == 'Email Address',
       );
       final passwordField = find.byWidgetPredicate(
-        (w) => w is TextField && w.decoration?.labelText == 'Password',
+        (w) =>
+            w is TextField &&
+            w.decoration?.label is StudentFormLabel &&
+            (w.decoration!.label as StudentFormLabel).text == 'Password',
       );
       await tester.enterText(emailField, 'principal@stxaviers.edu');
       await tester.enterText(passwordField, 'secret123');
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Sign In to Campus  ›'));
       await tester.pumpAndSettle();
 
@@ -123,7 +131,8 @@ void main() {
         }
         if (req.url.path.endsWith('/dashboard/overview')) {
           return http.Response(
-            jsonEncode({'kpis': {}, 'recent_notices': [], 'upcoming_exams': []}),
+            jsonEncode(
+                {'kpis': {}, 'recent_notices': [], 'upcoming_exams': []}),
             200,
             headers: {'content-type': 'application/json'},
           );
@@ -157,13 +166,20 @@ void main() {
       expect(find.text('greenwood.eduflow.logybyte.in'), findsOneWidget);
 
       final emailField = find.byWidgetPredicate(
-        (w) => w is TextField && w.decoration?.labelText == 'Email Address',
+        (w) =>
+            w is TextField &&
+            w.decoration?.label is StudentFormLabel &&
+            (w.decoration!.label as StudentFormLabel).text == 'Email Address',
       );
       final passwordField = find.byWidgetPredicate(
-        (w) => w is TextField && w.decoration?.labelText == 'Password',
+        (w) =>
+            w is TextField &&
+            w.decoration?.label is StudentFormLabel &&
+            (w.decoration!.label as StudentFormLabel).text == 'Password',
       );
       await tester.enterText(emailField, 'teacher@greenwood.edu');
       await tester.enterText(passwordField, 'secret123');
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Sign In to Campus  ›'));
       await tester.pumpAndSettle();
 

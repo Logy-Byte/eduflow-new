@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/core/responsive_layout.dart';
 
 void main() {
   const search = ValueKey('eduflow-select-search');
@@ -58,13 +59,21 @@ void main() {
         await t.pumpAndSettle();
         final finder = find.byKey(search);
         expect(finder, findsOneWidget);
-        expect(
-            t
-                .widget<EditableText>(find.descendant(
-                    of: finder, matching: find.byType(EditableText)))
-                .focusNode
-                .hasFocus,
-            isTrue);
+        final mobile = !EduFlowResponsive.usesCenteredModal(width);
+        final editable =
+            find.descendant(of: finder, matching: find.byType(EditableText));
+        bool hasSearchFocus() =>
+            t.widget<EditableText>(editable).focusNode.hasFocus;
+        // Mobile opens with its choices unobscured; desktop long lists
+        // remain keyboard-first. Both must accept focus on an explicit tap.
+        expect(hasSearchFocus(), !mobile);
+        if (mobile) {
+          expect(t.testTextInput.isVisible, isFalse);
+          await t.tap(finder);
+          await t.pumpAndSettle();
+        }
+        expect(hasSearchFocus(), isTrue);
+        expect(t.testTextInput.isVisible, isTrue);
         final list = find.byKey(results);
         expect(list, findsOneWidget);
         // List virtualization: only visible children, not all 2,002 records.
@@ -85,6 +94,13 @@ void main() {
         expect(find.text('Student 1999'), findsOneWidget);
         await t.tap(field);
         await t.pumpAndSettle();
+        expect(hasSearchFocus(), !mobile);
+        if (mobile) {
+          expect(t.testTextInput.isVisible, isFalse);
+          await t.tap(finder);
+          await t.pumpAndSettle();
+          expect(hasSearchFocus(), isTrue);
+        }
         await t.enterText(finder, 'disabled person');
         await t.pump();
         await t.tap(find.text('Disabled Person'));

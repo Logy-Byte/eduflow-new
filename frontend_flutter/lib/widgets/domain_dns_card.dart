@@ -29,12 +29,14 @@ Future<String?> showCustomDomainForm(BuildContext context, {String? current}) {
           decoration: const InputDecoration(
             labelText: 'Custom Domain',
             hintText: 'e.g. portal.myschool.edu',
-            helperText: 'Leave blank to remove the custom domain.',
+            helperText:
+                'To remove a configured domain, use Remove in DNS settings.',
             prefixIcon: EduFlowIcon(Icons.language_outlined, size: 20),
           ),
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           validator: (v) {
             final t = (v ?? '').trim().toLowerCase();
-            if (t.isEmpty) return null;
+            if (t.isEmpty) return 'Enter a custom domain';
             final cleaned = t
                 .replaceFirst(RegExp(r'^https?://'), '')
                 .split('/')
@@ -58,12 +60,13 @@ Future<String?> showCustomDomainForm(BuildContext context, {String? current}) {
           child: const Text('Cancel'),
         ),
         const SizedBox(width: 8),
-        FilledButton(
+        FilledButton.icon(
           onPressed: () {
             if (!key.currentState!.validate()) return;
             Navigator.pop(ctx, ctrl.text.trim().toLowerCase());
           },
-          child: const Text('Save'),
+          icon: const EduFlowIcon(Icons.save_outlined),
+          label: const Text('Save'),
         ),
       ],
     ),
@@ -110,14 +113,17 @@ class _DomainDnsCardState extends State<DomainDnsCard> {
   Future<void> _configureDomain(
       AuthProvider auth, String? currentDomain) async {
     final domain = await showCustomDomainForm(context, current: currentDomain);
-    if (domain == null) return;
+    if (domain == null ||
+        domain.trim().isEmpty ||
+        !mounted ||
+        !auth.hasPermission('settings.manage')) return;
     setState(() {
       _saving = true;
       _verificationNote = null;
     });
     try {
       final res = await ApiService().put('/organization/dns', {
-        'custom_domain': domain.isEmpty ? null : domain,
+        'custom_domain': domain,
       });
       if (!mounted) return;
       if (res is Map) {
@@ -127,9 +133,7 @@ class _DomainDnsCardState extends State<DomainDnsCard> {
       if (!mounted) return;
       EduFlowToast.show(
         context,
-        domain.isEmpty
-            ? 'Custom domain removed.'
-            : 'Custom domain saved. Add the DNS records below and verify.',
+        'Custom domain saved. Add the DNS records below and verify.',
       );
     } catch (e) {
       if (!mounted) return;
@@ -140,6 +144,7 @@ class _DomainDnsCardState extends State<DomainDnsCard> {
   }
 
   Future<void> _verifyDns(AuthProvider auth) async {
+    if (!auth.hasPermission('settings.manage')) return;
     setState(() {
       _verifying = true;
       _verificationNote = null;
@@ -378,60 +383,107 @@ class _DomainDnsCardState extends State<DomainDnsCard> {
                     ],
                     if (canManage) ...[
                       const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.icon(
-                            onPressed:
-                                _verifying ? null : () => _verifyDns(auth),
-                            icon: _verifying
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  )
-                                : const EduFlowIcon(Icons.verified_outlined, size: 16),
-                            label: Text(
-                                _verifying ? 'Verifying...' : 'Verify DNS'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _saving
-                                ? null
-                                : () async {
-                                    setState(() => _saving = true);
-                                    try {
-                                      final res = await ApiService()
-                                          .put('/organization/dns', {
-                                        'custom_domain': null,
-                                      });
-                                      if (!mounted) return;
-                                      if (res is Map) {
-                                        setState(() {
-                                          _dnsInfo =
-                                              Map<String, dynamic>.from(res);
-                                          _verificationNote = null;
-                                        });
-                                      }
-                                      await auth.refreshOrgProfile();
-                                      if (!mounted) return;
-                                      EduFlowToast.show(
-                                          context, 'Custom domain removed.');
-                                    } catch (e) {
-                                      if (!mounted) return;
-                                      EduFlowToast.showError(
-                                          context, friendlyError(e));
-                                    } finally {
-                                      if (mounted)
-                                        setState(() => _saving = false);
-                                    }
-                                  },
-                            icon: const EduFlowIcon(Icons.delete_outline, size: 16),
-                            label: const Text('Remove'),
-                          ),
-                        ],
-                      ),
+                      Align(
+                          alignment: Alignment.centerRight,
+                          child: Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.icon(
+                                onPressed:
+                                    _verifying ? null : () => _verifyDns(auth),
+                                icon: _verifying
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                      )
+                                    : const EduFlowIcon(Icons.verified_outlined,
+                                        size: 16),
+                                label: Text(
+                                    _verifying ? 'Verifying...' : 'Verify DNS'),
+                              ),
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                    backgroundColor:
+                                        Theme.of(context).colorScheme.error,
+                                    foregroundColor:
+                                        Theme.of(context).colorScheme.onError),
+                                onPressed: _saving || _verifying
+                                    ? null
+                                    : () async {
+                                        final confirmed =
+                                            await showDialog<bool>(
+                                          context: context,
+                                          builder: (ctx) => AlertDialog(
+                                            title: const Text(
+                                                'Remove custom domain?'),
+                                            content: Text(
+                                                'Remove $customDomain? Users will need to use the EduFlow subdomain until another custom domain is configured.'),
+                                            actions: [
+                                              TextButton(
+                                                  onPressed: () =>
+                                                      Navigator.pop(ctx, false),
+                                                  child: const Text('Cancel')),
+                                              FilledButton.icon(
+                                                  style: FilledButton.styleFrom(
+                                                      backgroundColor:
+                                                          Theme.of(ctx)
+                                                              .colorScheme
+                                                              .error,
+                                                      foregroundColor:
+                                                          Theme.of(ctx)
+                                                              .colorScheme
+                                                              .onError),
+                                                  onPressed: () =>
+                                                      Navigator.pop(ctx, true),
+                                                  icon: const EduFlowIcon(
+                                                      Icons.delete_outline),
+                                                  label: const Text(
+                                                      'Remove domain')),
+                                            ],
+                                          ),
+                                        );
+                                        if (confirmed != true ||
+                                            !mounted ||
+                                            !auth.hasPermission(
+                                                'settings.manage')) return;
+                                        setState(() => _saving = true);
+                                        try {
+                                          final res = await ApiService()
+                                              .put('/organization/dns', {
+                                            'custom_domain': null,
+                                          });
+                                          if (!mounted) return;
+                                          if (res is Map) {
+                                            setState(() {
+                                              _dnsInfo =
+                                                  Map<String, dynamic>.from(
+                                                      res);
+                                              _verificationNote = null;
+                                            });
+                                          }
+                                          await auth.refreshOrgProfile();
+                                          if (!mounted) return;
+                                          EduFlowToast.show(context,
+                                              'Custom domain removed.');
+                                        } catch (e) {
+                                          if (!mounted) return;
+                                          EduFlowToast.showError(
+                                              context, friendlyError(e));
+                                        } finally {
+                                          if (mounted)
+                                            setState(() => _saving = false);
+                                        }
+                                      },
+                                icon: const EduFlowIcon(Icons.delete_outline,
+                                    size: 16),
+                                label: const Text('Remove'),
+                              ),
+                            ],
+                          )),
                     ],
                   ],
                 ),

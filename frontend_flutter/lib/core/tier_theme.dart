@@ -327,8 +327,20 @@ class EduFlowColorHelper {
     Color(0xFF9333EA), // Purple
   ];
 
-  static Color subjectColor(dynamic subjectIdOrName, {bool isLeisure = false}) {
+  static const subjectColorChoices = <String, Color>{
+    'blue': Color(0xFF2563EB),
+    'teal': Color(0xFF0D9488),
+    'green': Color(0xFF16A34A),
+    'amber': Color(0xFFD97706),
+    'rose': Color(0xFFDB2777),
+    'violet': Color(0xFF7C3AED),
+    'slate': Color(0xFF64748B),
+  };
+  static Color subjectColor(dynamic subjectIdOrName,
+      {bool isLeisure = false, Object? colorKey}) {
     if (isLeisure) return const Color(0xFF64748B);
+    if (subjectColorChoices.containsKey(colorKey))
+      return subjectColorChoices[colorKey]!;
     final raw = (subjectIdOrName ?? 'subject').toString();
     final numId = int.tryParse(raw);
     final idx = numId != null

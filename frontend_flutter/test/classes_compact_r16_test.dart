@@ -45,7 +45,7 @@ void main() {
       expect(find.byType(GridView), findsNothing);
       expect(t.getSize(find.byKey(const ValueKey('class:1'))).height,
           lessThan(104));
-      expect(find.byTooltip('Edit class'), findsNothing);
+      expect(find.byTooltip('Class actions'), findsNothing);
       expect(find.byType(EduFlowPaginator), findsNothing);
       await t.scrollUntilVisible(find.byType(EduFlowPaginator), 300,
           scrollable: find.byType(Scrollable).last);
@@ -86,7 +86,7 @@ void main() {
             }));
   });
   testWidgets(
-      'explicit edit full page prompts before losing draft, never PUT on discard',
+      'explicit edit bottom sheet prompts before losing draft, never PUT on discard',
       (t) async {
     t.view.physicalSize = const Size(390, 844);
     t.view.devicePixelRatio = 1;
@@ -103,14 +103,14 @@ void main() {
           create: (_) => _ClassAuth(true),
           child: const MaterialApp(home: ClassesScreen())));
       await t.pumpAndSettle();
-      expect(find.byTooltip('Edit class'), findsOneWidget);
+      expect(find.byTooltip('Class actions'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('class:1')));
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Edit class record'));
       await t.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(BottomSheet), findsOneWidget);
       await t.enterText(
-          find.widgetWithText(TextFormField, 'Class name'), 'Draft name');
+          find.widgetWithText(TextFormField, 'Class name *'), 'Draft name');
       // Flutter field onChanged marks the parent dirty on the next frame.
       // Rebuild PopScope before simulating a separate user tap.
       await t.pump();

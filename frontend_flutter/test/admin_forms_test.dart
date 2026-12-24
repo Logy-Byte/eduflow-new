@@ -114,6 +114,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(result, isNull);
       await tester.enterText(find.byType(TextFormField).first, 'North');
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(result!['name'], 'North');
@@ -142,12 +143,21 @@ void main() {
         expect(f.obscureText, true);
       }
       final fields = find.byType(TextField);
+      expect(fields, findsOneWidget);
       await tester.enterText(fields.at(0), 'old-pass-1');
-      await tester.enterText(fields.at(1), 'new-pass-22');
-      await tester.enterText(fields.at(2), 'new-pass-23');
-      await tester.tap(find.text('Change password').last);
+      await tester.pumpAndSettle();
+      final next = find.widgetWithText(FilledButton, 'Continue');
+      expect(tester.widget<FilledButton>(next).onPressed, isNotNull);
+      await tester.ensureVisible(next);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(fields, findsNWidgets(2));
+      await tester.enterText(fields.at(0), 'new-pass-22');
+      await tester.enterText(fields.at(1), 'new-pass-23');
       await tester.pumpAndSettle();
       expect(find.text('The two new passwords do not match'), findsOneWidget);
+      final save = find.widgetWithText(FilledButton, 'Change password');
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
     });
   });
 }

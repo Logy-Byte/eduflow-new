@@ -49,7 +49,7 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
 
   late int _sourceDay;
   late Set<int> _targetDays;
-  bool _replaceExisting = true;
+  bool _replaceExisting = false;
   bool _saving = false;
   String? _error;
 
@@ -57,10 +57,7 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
   void initState() {
     super.initState();
     _sourceDay = widget.initialSourceDay.clamp(0, 6);
-    _targetDays = {
-      for (int i = 0; i < 5; i++)
-        if (i != _sourceDay) i,
-    };
+    _targetDays = <int>{};
   }
 
   Future<void> _submit() async {
@@ -68,6 +65,25 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
       setState(() => _error = 'Select at least one target day.');
       return;
     }
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_replaceExisting
+            ? 'Replace existing periods?'
+            : 'Confirm timetable copy'),
+        content: Text(
+            'Copy ${_days[_sourceDay]} to ${_targetDays.map((i) => _days[i]).join(', ')}. ${_replaceExisting ? 'Existing periods may be replaced.' : 'Existing periods are kept.'} The server checks for faculty and room clashes.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Confirm copy')),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -132,8 +148,8 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
             },
           ),
           const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const Text(
                 'Repeat On (Target Days)',
@@ -203,7 +219,7 @@ class _RepeatDayDialogState extends State<_RepeatDayDialog> {
         ),
         const SizedBox(width: 8),
         FilledButton.icon(
-          onPressed: _saving ? null : _submit,
+          onPressed: _saving || _targetDays.isEmpty ? null : _submit,
           icon: _saving
               ? const SizedBox(
                   width: 16,

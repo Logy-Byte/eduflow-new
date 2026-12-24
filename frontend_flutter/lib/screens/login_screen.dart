@@ -32,16 +32,57 @@ class _LoginScreenState extends State<LoginScreen>
   final _passwordController = TextEditingController();
   final _slugController = TextEditingController();
   bool _obscurePassword = true;
+  bool _emailTouched = false, _passwordTouched = false;
+  bool get _loginValid =>
+      studentEmailError(_emailController.text, required: true) == null &&
+      _passwordController.text.trim().isNotEmpty;
 
   // Register controllers
   final _regSchoolNameController = TextEditingController();
   final _regAdminNameController = TextEditingController();
   final _regEmailController = TextEditingController();
+  final _regPhoneController = TextEditingController();
   final _regPasswordController = TextEditingController();
+  final _regConfirmPasswordController = TextEditingController();
   final _regSubdomainController = TextEditingController();
   final _regCustomDomainController = TextEditingController();
   final _regBoardController = TextEditingController();
   bool _obscureRegPassword = true;
+  bool _obscureRegConfirmPassword = true;
+  bool _regPasswordTouched = false, _regConfirmTouched = false;
+
+  String? get _regPasswordError {
+    final password = _regPasswordController.text.trim();
+    if (password.isEmpty) return 'Enter a password';
+    if (password.length < 6) return 'Password must be at least 6 characters';
+    return null;
+  }
+
+  String? get _regConfirmError {
+    if (_regConfirmPasswordController.text.trim().isEmpty)
+      return 'Confirm your password';
+    if (_regConfirmPasswordController.text != _regPasswordController.text)
+      return 'Passwords do not match';
+    return null;
+  }
+
+  String? _registrationNameError(String value, String label, int max) {
+    final length = value.trim().runes.length;
+    if (length < 2) return 'Enter at least 2 characters for $label';
+    if (length > max) return '$label must be at most $max characters';
+    return null;
+  }
+
+  bool get _registerValid =>
+      _registrationNameError(
+              _regSchoolNameController.text, 'Institution name', 150) ==
+          null &&
+      _registrationNameError(
+              _regAdminNameController.text, 'Administrator name', 100) ==
+          null &&
+      studentEmailError(_regEmailController.text, required: true) == null &&
+      _regPasswordError == null &&
+      _regConfirmError == null;
   bool _showCustomDnsField = false;
   bool _checkingSubdomain = false;
   bool? _subdomainAvailable;
@@ -78,7 +119,9 @@ class _LoginScreenState extends State<LoginScreen>
     _regSchoolNameController.dispose();
     _regAdminNameController.dispose();
     _regEmailController.dispose();
+    _regPhoneController.dispose();
     _regPasswordController.dispose();
+    _regConfirmPasswordController.dispose();
     _regSubdomainController.dispose();
     _regCustomDomainController.dispose();
     _regBoardController.dispose();
@@ -91,7 +134,11 @@ class _LoginScreenState extends State<LoginScreen>
     final slug =
         AppConstants.isTenantScopedDomain ? '' : _slugController.text.trim();
 
-    if (email.isEmpty || password.isEmpty) {
+    if (!_loginValid) {
+      setState(() {
+        _emailTouched = true;
+        _passwordTouched = true;
+      });
       EduFlowToast.showError(
         context,
         'Please enter your email and password.',
@@ -100,6 +147,7 @@ class _LoginScreenState extends State<LoginScreen>
     }
 
     final auth = context.read<AuthProvider>();
+    if (auth.isLoading) return;
     final success =
         await auth.login(email, password, slug.isNotEmpty ? slug : null);
     if (success && mounted && Navigator.of(context).canPop()) {
@@ -107,7 +155,9 @@ class _LoginScreenState extends State<LoginScreen>
     } else if (!success && mounted) {
       EduFlowToast.showError(
         context,
-        auth.errorMessage ?? 'Login failed. Please check your credentials.',
+        (auth.errorMessage?.trim().isNotEmpty ?? false)
+            ? auth.errorMessage!
+            : 'Login failed. Please check your credentials.',
       );
     }
   }
@@ -126,7 +176,7 @@ class _LoginScreenState extends State<LoginScreen>
           title: 'Find Your Institution',
           icon: Icons.search_rounded,
           body: SizedBox(
-            width: 380,
+            width: double.infinity,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -252,21 +302,16 @@ class _LoginScreenState extends State<LoginScreen>
     final desiredSubdomain = _regSubdomainController.text.trim().toLowerCase();
     final customDomain = _regCustomDomainController.text.trim().toLowerCase();
 
-    if (schoolName.isEmpty ||
-        adminName.isEmpty ||
-        email.isEmpty ||
-        password.isEmpty) {
+    if (!_registerValid) {
+      setState(() {
+        _regPasswordTouched = true;
+        _regConfirmTouched = true;
+      });
       EduFlowToast.showError(
         context,
-        'Please fill in all required registration fields.',
-      );
-      return;
-    }
-
-    if (password.length < 6) {
-      EduFlowToast.showError(
-        context,
-        'Password must be at least 6 characters.',
+        _regPasswordError ??
+            _regConfirmError ??
+            'Please fill in all required registration fields.',
       );
       return;
     }
@@ -283,6 +328,8 @@ class _LoginScreenState extends State<LoginScreen>
     }
 
     final auth = context.read<AuthProvider>();
+    if (auth.isLoading) return;
+    FocusScope.of(context).unfocus();
     final success = await auth.registerSchool(
       schoolName: schoolName,
       adminName: adminName,
@@ -291,6 +338,9 @@ class _LoginScreenState extends State<LoginScreen>
       desiredSubdomain: desiredSubdomain.isNotEmpty ? desiredSubdomain : null,
       customDomain: customDomain.isNotEmpty ? customDomain : null,
       institutionType: _selectedInstitutionType,
+      phone: _regPhoneController.text.trim().isEmpty
+          ? null
+          : _regPhoneController.text.trim(),
       boardAffiliation: _regBoardController.text.trim().isEmpty
           ? null
           : _regBoardController.text.trim(),
@@ -547,8 +597,12 @@ class _LoginScreenState extends State<LoginScreen>
                     key: const ValueKey('fill-preview-credentials'),
                     onPressed: () {
                       final credentials = widget.previewCredentials!;
-                      _emailController.text = credentials.email;
-                      _passwordController.text = credentials.password;
+                      setState(() {
+                        _emailController.text = credentials.email;
+                        _passwordController.text = credentials.password;
+                        _emailTouched = false;
+                        _passwordTouched = false;
+                      });
                     },
                     child: const Text('Fill sample credentials'),
                   ),
@@ -626,18 +680,14 @@ class _LoginScreenState extends State<LoginScreen>
             ),
             const SizedBox(height: 14),
           ] else ...[
-            TextField(
+            StudentFormField(
               controller: _slugController,
-              decoration: InputDecoration(
-                labelText: 'Institution Subdomain (Optional)',
-                hintText: 'e.g. greenwood',
-                prefixIcon: const EduFlowIcon(Icons.domain_outlined, size: 20),
-                suffixText: '.${AppConstants.baseDomain}',
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              ),
+              label: 'Institution Subdomain (Optional)',
+              hint: 'e.g. greenwood',
+              icon: Icons.domain_outlined,
+              suffixText: '.${AppConstants.baseDomain}',
+              textInputAction: TextInputAction.next,
+              onChanged: () {},
             ),
             Align(
               alignment: Alignment.centerRight,
@@ -650,39 +700,38 @@ class _LoginScreenState extends State<LoginScreen>
             ),
             const SizedBox(height: 4),
           ],
-          TextField(
+          StudentFormField(
             controller: _emailController,
+            label: 'Email Address',
+            required: true,
+            icon: Icons.email_outlined,
+            hint: 'you@institution.edu',
             keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.email],
-            decoration: InputDecoration(
-              labelText: 'Email Address',
-              hintText: 'you@institution.edu',
-              prefixIcon: const EduFlowIcon(Icons.email_outlined, size: 20),
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            ),
+            showValidation: _emailTouched,
+            validate: (v) => studentEmailError(v, required: true),
+            onChanged: () => setState(() => _emailTouched = true),
           ),
           const SizedBox(height: 14),
-          TextField(
+          StudentFormField(
             controller: _passwordController,
-            obscureText: _obscurePassword,
+            label: 'Password',
+            required: true,
+            icon: Icons.lock_outline,
+            obscure: _obscurePassword,
+            keyboardType: TextInputType.visiblePassword,
+            textInputAction: TextInputAction.done,
             autofillHints: const [AutofillHints.password],
-            decoration: InputDecoration(
-              labelText: 'Password',
-              prefixIcon: const EduFlowIcon(Icons.lock_outline, size: 20),
-              suffixIcon: StudentPasswordEye(
-                  hidden: _obscurePassword,
-                  enabled: true,
-                  toggle: () =>
-                      setState(() => _obscurePassword = !_obscurePassword)),
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            ),
+            showValidation: _passwordTouched,
+            validate: (v) => v.trim().isEmpty ? 'Enter your password' : null,
+            onChanged: () => setState(() => _passwordTouched = true),
             onSubmitted: (_) => _submitLogin(),
+            suffix: StudentPasswordEye(
+                hidden: _obscurePassword,
+                enabled: true,
+                toggle: () =>
+                    setState(() => _obscurePassword = !_obscurePassword)),
           ),
           Align(
             alignment: Alignment.centerRight,
@@ -695,7 +744,7 @@ class _LoginScreenState extends State<LoginScreen>
           EduFlowPillButton(
             label: auth.isLoading ? 'Signing In...' : 'Sign In to Campus  ›',
             isFullWidth: true,
-            onPressed: auth.isLoading ? null : _submitLogin,
+            onPressed: auth.isLoading || !_loginValid ? null : _submitLogin,
           ),
         ],
       ),
@@ -770,16 +819,16 @@ class _LoginScreenState extends State<LoginScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
+        StudentFormField(
+          key: const ValueKey('school-register-name'),
           controller: _regSchoolNameController,
-          decoration: InputDecoration(
-            labelText: 'Institution Name *',
-            hintText: 'e.g. Greenwood International Academy',
-            prefixIcon: const EduFlowIcon(Icons.school_outlined, size: 20),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          ),
+          required: true,
+          label: 'Institution Name',
+          icon: Icons.school_outlined,
+          hint: 'e.g. Greenwood International Academy',
+          validate: (v) => _registrationNameError(v, 'Institution name', 150),
+          onChanged: () => setState(() {}),
+          textInputAction: TextInputAction.next,
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
@@ -807,63 +856,102 @@ class _LoginScreenState extends State<LoginScreen>
           },
         ),
         const SizedBox(height: 12),
-        TextField(
+        StudentFormField(
           controller: _regBoardController,
-          decoration: InputDecoration(
-            labelText: 'Board / Affiliation (optional)',
-            prefixIcon: const EduFlowIcon(Icons.verified_outlined, size: 20),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          ),
+          label: 'Board / Affiliation (optional)',
+          icon: Icons.verified_outlined,
+          onChanged: () {},
+          textInputAction: TextInputAction.next,
         ),
         const SizedBox(height: 12),
-        TextField(
+        StudentFormField(
+          key: const ValueKey('school-register-admin-name'),
           controller: _regAdminNameController,
-          decoration: InputDecoration(
-            labelText: 'Administrator Name *',
-            hintText: 'e.g. Dr. Vikramaditya Rao',
-            prefixIcon: const EduFlowIcon(Icons.person_outline, size: 20),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          ),
+          label: 'Administrator Name',
+          required: true,
+          hint: 'e.g. Dr. Vikramaditya Rao',
+          icon: Icons.person_outline,
+          validate: (v) => _registrationNameError(v, 'Administrator name', 100),
+          onChanged: () => setState(() {}),
+          textInputAction: TextInputAction.next,
         ),
         const SizedBox(height: 12),
-        TextField(
+        StudentFormField(
+          key: const ValueKey('school-register-email'),
           controller: _regEmailController,
+          label: 'Administrator Work Email',
+          required: true,
+          hint: 'admin@school.edu',
+          icon: Icons.email_outlined,
+          validate: (v) => studentEmailError(v, required: true),
+          onChanged: () => setState(() {}),
+          textInputAction: TextInputAction.next,
           keyboardType: TextInputType.emailAddress,
-          decoration: InputDecoration(
-            labelText: 'Administrator Work Email *',
-            hintText: 'admin@school.edu',
-            prefixIcon: const EduFlowIcon(Icons.email_outlined, size: 20),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          ),
+          autofillHints: const [AutofillHints.email],
         ),
         const SizedBox(height: 12),
-        TextField(
+        StudentFormField(
+          key: const ValueKey('school-register-phone'),
+          controller: _regPhoneController,
+          label: 'Administrator Phone (Optional)',
+          icon: Icons.phone_outlined,
+          hint: 'e.g. +91 98765 43210',
+          keyboardType: TextInputType.phone,
+          textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.telephoneNumber],
+          onChanged: () {},
+        ),
+        const SizedBox(height: 12),
+        StudentFormField(
+          key: const ValueKey('school-register-password'),
           controller: _regPasswordController,
-          obscureText: _obscureRegPassword,
-          decoration: InputDecoration(
-            labelText: 'Password *',
-            hintText: 'Min 6 characters',
-            prefixIcon: const EduFlowIcon(Icons.lock_outline, size: 20),
-            suffixIcon: StudentPasswordEye(
-                hidden: _obscureRegPassword,
-                enabled: true,
-                toggle: () =>
-                    setState(() => _obscureRegPassword = !_obscureRegPassword)),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          ),
+          required: true,
+          label: 'Password',
+          icon: Icons.lock_outline,
+          hint: 'Min 6 characters',
+          obscure: _obscureRegPassword,
+          keyboardType: TextInputType.visiblePassword,
+          textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.newPassword],
+          showValidation: _regPasswordTouched,
+          validate: (_) => _regPasswordError,
+          onChanged: () => setState(() => _regPasswordTouched = true),
+          suffix: StudentPasswordEye(
+              hidden: _obscureRegPassword,
+              enabled: true,
+              toggle: () =>
+                  setState(() => _obscureRegPassword = !_obscureRegPassword)),
         ),
         const SizedBox(height: 12),
-        TextField(
+        StudentFormField(
+          key: const ValueKey('school-register-confirm-password'),
+          controller: _regConfirmPasswordController,
+          required: true,
+          label: 'Confirm Password',
+          icon: Icons.lock_outline,
+          hint: 'Re-enter your password',
+          obscure: _obscureRegConfirmPassword,
+          keyboardType: TextInputType.visiblePassword,
+          textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.newPassword],
+          showValidation: _regConfirmTouched,
+          validate: (_) => _regConfirmError,
+          onChanged: () => setState(() => _regConfirmTouched = true),
+          suffix: StudentPasswordEye(
+              hidden: _obscureRegConfirmPassword,
+              enabled: true,
+              toggle: () => setState(() =>
+                  _obscureRegConfirmPassword = !_obscureRegConfirmPassword)),
+        ),
+        const SizedBox(height: 12),
+        StudentFormField(
           controller: _regSubdomainController,
-          onChanged: (_) {
+          label: 'Custom Subdomain (Optional)',
+          icon: Icons.link,
+          hint: 'e.g. greenwood',
+          suffixText: '.${AppConstants.baseDomain}',
+          textInputAction: TextInputAction.next,
+          onChanged: () {
             if (_subdomainAvailable != null || _subdomainStatusText != null) {
               setState(() {
                 _subdomainAvailable = null;
@@ -871,28 +959,19 @@ class _LoginScreenState extends State<LoginScreen>
               });
             }
           },
-          decoration: InputDecoration(
-            labelText: 'Custom Subdomain (Optional)',
-            hintText: 'e.g. greenwood',
-            prefixIcon: const EduFlowIcon(Icons.link, size: 20),
-            suffixText: '.${AppConstants.baseDomain}',
-            suffixIcon: _checkingSubdomain
-                ? const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : TextButton(
-                    onPressed: _checkSubdomainAvailability,
-                    child: const Text('Check', style: TextStyle(fontSize: 12)),
+          suffix: _checkingSubdomain
+              ? const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          ),
+                )
+              : TextButton(
+                  onPressed: _checkSubdomainAvailability,
+                  child: const Text('Check', style: TextStyle(fontSize: 12)),
+                ),
         ),
         if (_subdomainStatusText != null) ...[
           const SizedBox(height: 6),
@@ -953,28 +1032,23 @@ class _LoginScreenState extends State<LoginScreen>
         ),
         if (_showCustomDnsField) ...[
           const SizedBox(height: 8),
-          TextField(
+          StudentFormField(
             controller: _regCustomDomainController,
+            label: 'Custom Domain (Optional)',
+            icon: Icons.dns_outlined,
+            hint: 'e.g. portal.myschool.edu',
+            helperText:
+                'You can verify CNAME & TXT DNS records in Settings after registration.',
             keyboardType: TextInputType.url,
-            decoration: InputDecoration(
-              labelText: 'Custom Domain (Optional)',
-              hintText: 'e.g. portal.myschool.edu',
-              helperText:
-                  'You can verify CNAME & TXT DNS records in Settings after registration.',
-              helperMaxLines: 2,
-              prefixIcon: const EduFlowIcon(Icons.dns_outlined, size: 20),
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            ),
+            textInputAction: TextInputAction.done,
+            onChanged: () {},
           ),
         ],
         const SizedBox(height: 20),
         EduFlowPillButton(
           label: auth.isLoading ? 'Registering...' : 'Register Institution  ›',
           isFullWidth: true,
-          onPressed: auth.isLoading ? null : _submitRegister,
+          onPressed: auth.isLoading || !_registerValid ? null : _submitRegister,
         ),
       ],
     );

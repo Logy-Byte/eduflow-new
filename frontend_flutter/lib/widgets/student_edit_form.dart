@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
 import 'eduflow_edit_guard.dart';
 import 'student_form_controls.dart';
+import 'student_personal_fields.dart';
 import '../core/friendly_error.dart';
+import '../core/hierarchy_adapter.dart';
 
 /// Edit an existing student. Returns the changed values to send with PUT,
 /// or null if cancelled. Status is not editable here.
@@ -12,21 +14,26 @@ Future<Map<String, dynamic>?> showStudentEditForm(
   BuildContext context, {
   required Map<String, dynamic> student,
   required List<dynamic> classes,
+  List<dynamic> shifts = const [],
   Future<void> Function(Map<String, dynamic>)? onSubmit,
 }) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _StudentEditForm(
-        student: student, classes: classes, onSubmit: onSubmit),
+        student: student, classes: classes, shifts: shifts, onSubmit: onSubmit),
   );
 }
 
 class _StudentEditForm extends StatefulWidget {
   final Map<String, dynamic> student;
   final List<dynamic> classes;
+  final List<dynamic> shifts;
   final Future<void> Function(Map<String, dynamic>)? onSubmit;
   const _StudentEditForm(
-      {required this.student, required this.classes, this.onSubmit});
+      {required this.student,
+      required this.classes,
+      required this.shifts,
+      this.onSubmit});
 
   @override
   State<_StudentEditForm> createState() => _StudentEditFormState();
@@ -34,6 +41,11 @@ class _StudentEditForm extends StatefulWidget {
 
 class _StudentEditFormState extends State<_StudentEditForm> {
   late final TextEditingController _name;
+  late final TextEditingController _address;
+  int? _shiftId, _initialShift;
+  bool get _addressKnown => widget.student.containsKey('address');
+  late DateTime? _birthDate, _initialBirthDate;
+  String? _gender, _bloodGroup, _initialGender, _initialBloodGroup;
   late final TextEditingController _roll;
   late final TextEditingController _phone;
   late final TextEditingController _parent;
@@ -42,7 +54,12 @@ class _StudentEditFormState extends State<_StudentEditForm> {
   int? _classId;
   int? _initialClass;
   bool get _dirty =>
+      _birthDate != _initialBirthDate ||
+      _gender != _initialGender ||
+      _bloodGroup != _initialBloodGroup ||
       _classId != _initialClass ||
+      _shiftId != _initialShift ||
+      (_addressKnown && _address.text != _s('address')) ||
       _name.text != _s('full_name') ||
       _roll.text != _s('roll_number') ||
       _phone.text != _s('phone') ||
@@ -63,6 +80,15 @@ class _StudentEditFormState extends State<_StudentEditForm> {
   void initState() {
     super.initState();
     _name = TextEditingController(text: _s('full_name'));
+    _address = TextEditingController(text: _s('address'));
+    _shiftId =
+        _initialShift = HierarchyAdapter.asInt(widget.student['shift_id']);
+    _birthDate = _initialBirthDate = studentBirthDate(
+        widget.student['dob'] ?? widget.student['date_of_birth']);
+    _gender = _initialGender =
+        _s('gender').trim().isEmpty ? null : _s('gender').toLowerCase();
+    _bloodGroup = _initialBloodGroup =
+        _s('blood_group').trim().isEmpty ? null : _s('blood_group');
     _roll = TextEditingController(text: _s('roll_number'));
     _phone = TextEditingController(text: _s('phone'));
     _parent = TextEditingController(text: _s('parent_name'));
@@ -77,6 +103,7 @@ class _StudentEditFormState extends State<_StudentEditForm> {
   void dispose() {
     for (final c in [
       _name,
+      _address,
       _roll,
       _phone,
       _parent,
@@ -96,7 +123,15 @@ class _StudentEditFormState extends State<_StudentEditForm> {
     if (_saving || !_valid) return;
     final values = <String, dynamic>{
       'full_name': _name.text.trim(),
+      if (_birthDate != _initialBirthDate && _birthDate != null)
+        'dob': studentDateValue(_birthDate!),
+      if (_gender != _initialGender && _gender != null) 'gender': _gender,
+      if (_bloodGroup != _initialBloodGroup && _bloodGroup != null)
+        'blood_group': _bloodGroup,
       if (_classId != null) 'class_id': _classId,
+      if (_shiftId != null && _shiftId != _initialShift) 'shift_id': _shiftId,
+      if (_addressKnown && _address.text.trim() != _s('address').trim())
+        'address': _address.text.trim(),
       'roll_number': _roll.text.trim(),
       'phone': _phone.text.trim(),
       'parent_name': _parent.text.trim(),
@@ -178,11 +213,55 @@ class _StudentEditFormState extends State<_StudentEditForm> {
                       child: Text('${c['name']} - ${c['section']}',
                           overflow: TextOverflow.ellipsis)))
                   .toList(),
-              onChanged: _saving ? null : (v) => setState(() => _classId = v),
+              onChanged: _saving
+                  ? null
+                  : (v) => setState(() {
+                        _classId = v;
+                        final cls = widget.classes
+                            .whereType<Map>()
+                            .where((c) => HierarchyAdapter.asInt(c['id']) == v)
+                            .firstOrNull;
+                        final shift = HierarchyAdapter.asInt(cls?['shift_id']);
+                        if (shift != null) _shiftId = shift;
+                      }),
             ),
             const SizedBox(height: 14),
+            if (widget.shifts.isNotEmpty) ...[
+              EduFlowSearchSelect<int>(
+                value: widget.shifts
+                        .any((v) => HierarchyAdapter.asInt(v['id']) == _shiftId)
+                    ? _shiftId
+                    : null,
+                decoration: const InputDecoration(
+                    labelText: 'Shift (optional)',
+                    prefixIcon: EduFlowIcon(Icons.schedule_outlined)),
+                items: [
+                  for (final v in widget.shifts.whereType<Map>())
+                    if (HierarchyAdapter.asInt(v['id']) != null)
+                      DropdownMenuItem(
+                          value: HierarchyAdapter.asInt(v['id']),
+                          child: Text(v['name']?.toString() ?? 'Shift'))
+                ],
+                onChanged: _saving ? null : (v) => setState(() => _shiftId = v),
+              ),
+              const SizedBox(height: 14),
+            ],
             _field(_roll, 'Roll number', Icons.badge_outlined),
             const SizedBox(height: 14),
+            StudentPersonalFields(
+                birthDate: _birthDate,
+                gender: _gender,
+                bloodGroup: _bloodGroup,
+                enabled: !_saving,
+                onBirthDate: (v) => setState(() => _birthDate = v),
+                onGender: (v) => setState(() => _gender = v),
+                onBloodGroup: (v) => setState(() => _bloodGroup = v)),
+            const SizedBox(height: 14),
+            if (_addressKnown) ...[
+              _field(
+                  _address, 'Address (optional)', Icons.location_on_outlined),
+              const SizedBox(height: 14),
+            ],
             _field(_phone, 'Phone', Icons.phone_outlined,
                 glyphName: 'StudentPhone', keyboard: TextInputType.phone),
             const SizedBox(height: 14),
@@ -204,15 +283,16 @@ class _StudentEditFormState extends State<_StudentEditForm> {
                 onPressed: _saving ? null : _close,
                 child: const Text('Cancel')),
             const SizedBox(width: 8),
-            FilledButton(
+            FilledButton.icon(
               style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: _saving || !_valid ? null : _save,
-              child: _saving
+              icon: _saving
                   ? const SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Save'),
+                  : const EduFlowIcon(Icons.save_outlined),
+              label: const Text('Save'),
             ),
           ],
         ));

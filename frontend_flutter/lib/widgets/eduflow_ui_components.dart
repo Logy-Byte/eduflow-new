@@ -60,12 +60,15 @@ class EduFlowPillButton extends StatelessWidget {
   }
 }
 
-/// Horizontal scrollable pill filter tabs (e.g. All, Class 1, Class 2 or All, Pending, Completed).
-class EduFlowFilterTabs<T> extends StatelessWidget {
+/// Related views use a single secondary tab rail (not multiple outlined
+/// action buttons). Flutter's TabBar supplies selection and focus semantics,
+/// scroll-to-selected behavior and a continuous indicator transition.
+class EduFlowFilterTabs<T> extends StatefulWidget {
   final List<T> items;
   final T selectedItem;
   final String Function(T) labelBuilder;
   final ValueChanged<T> onSelected;
+  final IconData Function(T)? iconBuilder;
 
   const EduFlowFilterTabs({
     super.key,
@@ -73,54 +76,245 @@ class EduFlowFilterTabs<T> extends StatelessWidget {
     required this.selectedItem,
     required this.labelBuilder,
     required this.onSelected,
+    this.iconBuilder,
   });
+
+  @override
+  State<EduFlowFilterTabs<T>> createState() => _EduFlowFilterTabsState<T>();
+}
+
+class _EduFlowFilterTabsState<T> extends State<EduFlowFilterTabs<T>>
+    with TickerProviderStateMixin {
+  TabController? _controller;
+  int get _selectedIndex {
+    final index = widget.items.indexOf(widget.selectedItem);
+    return index < 0 ? 0 : index;
+  }
+
+  void _syncController() {
+    final duration = _controlDuration(context);
+    if (_controller == null ||
+        _controller!.length != widget.items.length ||
+        _controller!.animationDuration != duration) {
+      _controller?.dispose();
+      _controller = TabController(
+          length: widget.items.length,
+          initialIndex: _selectedIndex,
+          animationDuration: duration,
+          vsync: this);
+    } else if (_controller!.index != _selectedIndex) {
+      _controller!.index = _selectedIndex;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncController();
+  }
+
+  @override
+  void didUpdateWidget(covariant EduFlowFilterTabs<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncController();
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.items.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    final style = Theme.of(context).textTheme.labelLarge?.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ) ??
+        const TextStyle(fontSize: 13, fontWeight: FontWeight.w600);
+    return LayoutBuilder(builder: (context, bounds) {
+      // Measure the real labels at the current text scale. Use equal widths
+      // only when every label fits the actual parent, otherwise scroll.
+      var widest = 48.0;
+      var height = 48.0;
+      final scaler = MediaQuery.textScalerOf(context);
+      for (final item in widget.items) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.labelBuilder(item), style: style),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        final needed =
+            painter.width + 28 + (widget.iconBuilder == null ? 0 : 26);
+        if (needed > widest) widest = needed;
+        if (painter.height + 20 > height) height = painter.height + 20;
+        painter.dispose();
+      }
+      final scrollable = !bounds.hasBoundedWidth ||
+          bounds.maxWidth > 560 ||
+          widest * widget.items.length > bounds.maxWidth;
+      return TabBar.secondary(
+        controller: _controller,
+        isScrollable: scrollable,
+        tabAlignment: scrollable ? TabAlignment.start : TabAlignment.fill,
+        indicatorSize: TabBarIndicatorSize.tab,
+        indicator: UnderlineTabIndicator(
+          borderSide: BorderSide(width: 3, color: scheme.primary),
+          insets: const EdgeInsets.symmetric(horizontal: 10),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
+        ),
+        dividerColor: scheme.outlineVariant.withValues(alpha: .7),
+        dividerHeight: 1,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+        labelStyle: style,
+        unselectedLabelStyle: style.copyWith(fontWeight: FontWeight.w500),
+        labelColor: scheme.primary,
+        unselectedLabelColor: scheme.onSurfaceVariant,
+        splashBorderRadius: BorderRadius.circular(8),
+        physics: const ClampingScrollPhysics(),
+        onTap: (index) {
+          widget.onSelected(widget.items[index]);
+        },
+        tabs: [
+          for (final item in widget.items)
+            Tab(
+              height: height,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.iconBuilder != null) ...[
+                    EduFlowIcon(widget.iconBuilder!(item),
+                        size: 18,
+                        color: item == widget.selectedItem
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant),
+                    const SizedBox(width: 8),
+                  ],
+                  Text(widget.labelBuilder(item)),
+                ],
+              ),
+            ),
+        ],
+      );
+    });
+  }
+}
+
+Duration _controlDuration(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context) ||
+            MediaQuery.accessibleNavigationOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+
+/// A single motion policy for the directory filter popup.
+AnimationStyle eduFlowFilterPopupAnimation(BuildContext context) =>
+    _controlDuration(context) == Duration.zero
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: Duration(milliseconds: 180),
+            reverseDuration: Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+
+ChipAnimationStyle _selectionMotion(BuildContext context) {
+  final duration = _controlDuration(context);
+  final style = AnimationStyle(duration: duration, reverseDuration: duration);
+  return ChipAnimationStyle(
+    enableAnimation: style,
+    selectAnimation: style,
+    avatarDrawerAnimation: style,
+    deleteDrawerAnimation: style,
+  );
+}
+
+/// A consistent single-selection chip for channels or attendance status.
+/// Native ChoiceChip semantics, keyboard access, and disabled behavior remain
+/// intact; the optional tint preserves a status color's meaning.
+class EduFlowChoiceChip extends StatelessWidget {
+  const EduFlowChoiceChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+    this.icon,
+    this.tint,
+  });
+
+  final String label;
+  final bool selected;
+  final ValueChanged<bool>? onSelected;
+  final IconData? icon;
+  final Color? tint;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: const BouncingScrollPhysics(),
-      child: Row(
-        children: items.map((item) {
-          final isSelected = item == selectedItem;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => onSelected(item),
-                borderRadius: BorderRadius.circular(10),
-                child: AnimatedContainer(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  constraints: const BoxConstraints(minHeight: 44),
-                  alignment: Alignment.center,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? scheme.primary.withValues(alpha: 0.12)
-                        : scheme.surface,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    labelBuilder(item),
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight:
-                          isSelected ? FontWeight.w600 : FontWeight.w500,
-                      color:
-                          isSelected ? scheme.primary : scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        }).toList(),
+    final color = tint ?? scheme.primary;
+    return ChoiceChip(
+      label: Text(label),
+      avatar: icon == null ? null : EduFlowIcon(icon!, size: 18, color: color),
+      selected: selected,
+      onSelected: onSelected,
+      showCheckmark: true,
+      checkmarkColor: scheme.onSurface,
+      labelStyle: Theme.of(context)
+          .textTheme
+          .labelLarge
+          ?.copyWith(fontWeight: selected ? FontWeight.w600 : FontWeight.w500),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      side: BorderSide(
+        color: selected ? color.withValues(alpha: .50) : scheme.outlineVariant,
       ),
+      selectedColor: color.withValues(alpha: .16),
+      backgroundColor: scheme.surface,
+      disabledColor: scheme.surfaceContainerLow,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      chipAnimationStyle: _selectionMotion(context),
+    );
+  }
+}
+
+/// The multi-selection cousin of the shared single-selection chip.
+class EduFlowMultiChoiceChip extends StatelessWidget {
+  const EduFlowMultiChoiceChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String label;
+  final bool selected;
+  final ValueChanged<bool>? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FilterChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: onSelected,
+      showCheckmark: true,
+      checkmarkColor: scheme.onSurface,
+      labelStyle: Theme.of(context)
+          .textTheme
+          .labelLarge
+          ?.copyWith(fontWeight: selected ? FontWeight.w600 : FontWeight.w500),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      side: BorderSide(
+        color: selected
+            ? scheme.primary.withValues(alpha: .50)
+            : scheme.outlineVariant,
+      ),
+      selectedColor: scheme.primary.withValues(alpha: .16),
+      backgroundColor: scheme.surface,
+      disabledColor: scheme.surfaceContainerLow,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      chipAnimationStyle: _selectionMotion(context),
     );
   }
 }
@@ -217,12 +411,16 @@ class EduFlowStatusBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: ink,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: ink,
+              ),
             ),
           ),
           if (showArrow) ...[
@@ -295,9 +493,13 @@ class EduFlowCard extends StatelessWidget {
 /// The approved Student filter visual, shared by all directory filters.
 class EduFlowFilterFace extends StatelessWidget {
   const EduFlowFilterFace(
-      {super.key, required this.label, this.icon = Icons.tune_rounded});
+      {super.key,
+      required this.label,
+      this.icon = Icons.tune_rounded,
+      this.enabled = true});
   final String label;
   final IconData icon;
+  final bool enabled;
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -305,20 +507,21 @@ class EduFlowFilterFace extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 44, maxWidth: 360),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         decoration: BoxDecoration(
-            color: cs.surface,
+            color: enabled ? cs.surface : cs.surfaceContainerLow,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(color: cs.outlineVariant)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          EduFlowIcon(icon, size: 18, color: cs.primary),
+          EduFlowIcon(icon,
+              size: 18, color: enabled ? cs.primary : cs.onSurfaceVariant),
           const SizedBox(width: 6),
           Flexible(
               child: Text(label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelMedium
-                      ?.copyWith(fontWeight: FontWeight.w600))),
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: enabled ? cs.onSurface : cs.onSurfaceVariant,
+                      ))),
           const SizedBox(width: 6),
           EduFlowIcon(Icons.expand_more_rounded,
               size: 18, color: cs.onSurfaceVariant),
@@ -334,27 +537,88 @@ class EduFlowFilterMenu<T> extends StatelessWidget {
       required this.labelBuilder,
       required this.onSelected,
       this.icon = Icons.tune_rounded,
-      this.prefix});
+      this.prefix,
+      this.enabled = true});
   final List<T> items;
   final T selectedItem;
   final String Function(T) labelBuilder;
   final ValueChanged<T> onSelected;
   final IconData icon;
   final String? prefix;
+  final bool enabled;
   @override
-  Widget build(BuildContext context) => PopupMenuButton<T>(
-        tooltip: prefix == null ? 'Change filter' : 'Filter by $prefix',
-        initialValue: selectedItem,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+  Widget build(BuildContext context) {
+    final active = enabled && items.isNotEmpty;
+    final tooltip = prefix == null ? 'Change filter' : 'Filter by $prefix';
+    final shape =
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
+    final face = EduFlowFilterFace(
+      icon: icon,
+      enabled: active,
+      label: prefix == null
+          ? labelBuilder(selectedItem)
+          : '$prefix: ${labelBuilder(selectedItem)}',
+    );
+    // PopupMenuButton uses null to represent dismissal. For nullable domain
+    // filters, encode the choice by index so "All" remains a real selection
+    // and cancellation never changes the filtered list.
+    if (items.any((item) => item == null)) {
+      final selectedIndex = items.indexOf(selectedItem);
+      return PopupMenuButton<int>(
+        enabled: active,
+        popUpAnimationStyle: eduFlowFilterPopupAnimation(context),
+        tooltip: tooltip,
+        initialValue: selectedIndex < 0 ? null : selectedIndex,
+        shape: shape,
         itemBuilder: (_) => [
-          for (final item in items)
-            PopupMenuItem<T>(value: item, child: Text(labelBuilder(item)))
+          for (var i = 0; i < items.length; i++)
+            PopupMenuItem<int>(value: i, child: Text(labelBuilder(items[i])))
         ],
-        onSelected: onSelected,
-        child: EduFlowFilterFace(
-            icon: icon,
-            label: prefix == null
-                ? labelBuilder(selectedItem)
-                : '$prefix: ${labelBuilder(selectedItem)}'),
+        onSelected: (i) {
+          if (i >= 0 && i < items.length) onSelected(items[i]);
+        },
+        child: face,
+      );
+    }
+    return PopupMenuButton<T>(
+      enabled: active,
+      popUpAnimationStyle: eduFlowFilterPopupAnimation(context),
+      tooltip: tooltip,
+      initialValue: selectedItem,
+      shape: shape,
+      itemBuilder: (_) => [
+        for (final item in items)
+          PopupMenuItem<T>(value: item, child: Text(labelBuilder(item)))
+      ],
+      onSelected: onSelected,
+      child: face,
+    );
+  }
+}
+
+/// Common label for menu actions: identical icon size, spacing and text
+/// wrapping for create/edit/delete actions across every module.
+class EduFlowActionLabel extends StatelessWidget {
+  const EduFlowActionLabel({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          EduFlowIcon(icon, size: 18, color: color),
+          const SizedBox(width: 10),
+          Flexible(
+              child: Text(label,
+                  style: color == null ? null : TextStyle(color: color))),
+        ],
       );
 }

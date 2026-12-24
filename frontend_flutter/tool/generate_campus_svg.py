@@ -6,7 +6,7 @@ import math, random, xml.etree.ElementTree as ET
 OUT=Path(__file__).resolve().parents[1]/'assets/illustrations/campus'
 OUT.mkdir(parents=True,exist_ok=True)
 PHASES=['morning','afternoon','evening','night']
-def create(phase,dark):
+def create(phase,dark,split=False):
     shade=0.46 if phase=='night' else .30 if dark else 0
     def col(h,amt=shade):
         h=h.strip('#'); c=[int(h[i:i+2],16) for i in range(0,6,2)]
@@ -114,6 +114,7 @@ def create(phase,dark):
     b.append(path('M432 347 C615 359 654 371 618 382 C570 390 350 415 199 440','none',col('f4dfba'),2.4))
     b.append(path('M515 333 C790 331 946 344 1000 366','none',col('eddbb9'),2))
     b.append(path('M585 340 C756 339 915 353 994 375','none',col('c9ad70'),.8))
+    terrain_cut = len(b)
     # Architecture: exact R10 projection planes, cream facades and central brick.
     def proj(p,u,v):
         return tuple((1-v)*((1-u)*p[0][i]+u*p[1][i])+v*((1-u)*p[3][i]+u*p[2][i]) for i in range(2))
@@ -207,13 +208,16 @@ def create(phase,dark):
     # cropped edge leaf clusters, never positioned above the greeting.
     for i,(x,y,sc) in enumerate([(10,441,1.4),(43,447,1.8),(89,451,1.5),(915,449,1.5),(955,449,1.8),(995,443,1.8)]):
         b.append(use(f'leafCluster{i%3}',x,y,sc))
-    svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1000" height="493" viewBox="0 0 1000 493"><defs>'+''.join(defs)+'</defs><g transform="scale(1 1.120454545)">'+''.join(b)+'</g></svg>'
-    # xlink:href works across SVG compilers.
-    svg=svg.replace(' href="#',' xlink:href="#')
-    ET.fromstring(svg)
-    return svg
-for phase in PHASES:
-    for dark in (False,True):
-        name=f'{phase}{"-dark" if dark else ""}.svg'
-        (OUT/name).write_text(create(phase,dark),encoding='utf-8')
-        print(name,(OUT/name).stat().st_size)
+    def render(items):
+        svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1000" height="493" viewBox="0 0 1000 493"><defs>'+''.join(defs)+'</defs><g transform="scale(1 1.120454545)">'+''.join(items)+'</g></svg>'
+        svg=svg.replace(' href="#',' xlink:href="#')
+        ET.fromstring(svg)
+        return svg
+    return (render(b[:terrain_cut]), render(b[terrain_cut:])) if split else render(b)
+
+if __name__ == '__main__':
+    for phase in PHASES:
+        for dark in (False,True):
+            name=f'{phase}{"-dark" if dark else ""}.svg'
+            (OUT/name).write_text(create(phase,dark),encoding='utf-8')
+            print(name,(OUT/name).stat().st_size)

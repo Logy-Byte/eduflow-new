@@ -1,4 +1,5 @@
 import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/student_form_controls.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,13 +72,15 @@ void main() {
         expect(find.byType(EduFlowFormSheet), findsOneWidget);
         if (width < 640) expect(find.byType(BottomSheet), findsOneWidget);
         final field = find.widgetWithText(TextField, 'EduFlow subdomain');
-        final dropdown =
-            find.widgetWithText(EduFlowSearchSelect<String>, 'Event');
+        final dropdown = find.byWidgetPredicate((w) =>
+            w is EduFlowSearchSelect<String> &&
+            w.decoration.label is StudentFormLabel &&
+            (w.decoration.label as StudentFormLabel).text == 'Event');
         expect(t.getRect(field).top - t.getRect(dropdown).bottom,
             greaterThanOrEqualTo(12));
         await t.tap(dropdown);
         await t.pumpAndSettle();
-        await t.tap(find.text('Sports meeting').last);
+        await t.tap(find.textContaining('Sports meeting').last);
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);
         await t.enterText(field, 'test-school');

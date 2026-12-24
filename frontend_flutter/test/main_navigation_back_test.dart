@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import 'package:eduflow_app/main.dart';
 import 'package:eduflow_app/state/auth_provider.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 
 Future<void> _pumpHub(WidgetTester tester) async {
   tester.view.physicalSize = const Size(600, 1000);
@@ -46,24 +47,24 @@ String? _currentPageTitle(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const ValueKey('shell-page-title'))).data;
 
 void main() {
-  testWidgets('system back returns one screen at a time', (tester) async {
+  testWidgets('system back from a peer module returns Home directly',
+      (tester) async {
     await _pumpHub(tester);
 
     await _tapDestination(tester, 'Students');
     await _tapDestination(tester, 'Faculty');
     expect(_currentPageTitle(tester), 'Faculty');
-
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(_currentPageTitle(tester), 'Students');
+    expect(find.byType(EduFlowBackButton), findsNothing);
+    expect(find.byTooltip('Open navigation menu'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(_currentPageTitle(tester), 'EduFlow');
+    expect(find.byType(EduFlowBackButton), findsNothing);
 
     final rootPopScope =
-        tester.widget<PopScope<Object?>>(find.byType(PopScope<Object?>));
-    expect(rootPopScope.canPop, isTrue);
+        tester.widget<PopScope<Object?>>(find.byType(PopScope<Object?>).first);
+    expect(rootPopScope.canPop, isFalse);
   });
 
   testWidgets('back closes the root drawer without exiting Home',
@@ -80,8 +81,8 @@ void main() {
     expect(_currentPageTitle(tester), 'EduFlow');
 
     final rootPopScope =
-        tester.widget<PopScope<Object?>>(find.byType(PopScope<Object?>));
-    expect(rootPopScope.canPop, isTrue);
+        tester.widget<PopScope<Object?>>(find.byType(PopScope<Object?>).first);
+    expect(rootPopScope.canPop, isFalse);
   });
 
   testWidgets('drawer closes before the next back pops one screen',
@@ -101,7 +102,7 @@ void main() {
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(_currentPageTitle(tester), 'Students');
+    expect(_currentPageTitle(tester), 'EduFlow');
   });
 
   testWidgets('drawer, dialog, and nested route close before app screens pop',
@@ -141,18 +142,20 @@ void main() {
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(_currentPageTitle(tester), 'Students');
+    expect(_currentPageTitle(tester), 'EduFlow');
   });
 
-  testWidgets('back from a Home tab pushed on top returns to its predecessor',
+  testWidgets('selecting Home clears module history; back stays at Home',
       (tester) async {
     await _pumpHub(tester);
     await _tapDestination(tester, 'Students');
     await _tapDestination(tester, 'Dashboard');
     expect(_currentPageTitle(tester), 'EduFlow');
-
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(_currentPageTitle(tester), 'Students');
+    expect(_currentPageTitle(tester), 'EduFlow');
+    expect(find.text('Press back again to exit'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   });
 }

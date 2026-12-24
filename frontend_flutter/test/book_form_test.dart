@@ -26,11 +26,13 @@ void main() {
   testWidgets('empty title, author and copies are refused', (tester) async {
     Map<String, dynamic>? result;
     await _open(tester, (c) async => result = await showBookForm(c));
-    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    final submit = find.widgetWithText(FilledButton, 'Add');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Total copies *'), '-1');
     await tester.pumpAndSettle();
-    expect(find.text('Enter a title'), findsOneWidget);
-    expect(find.text('Enter an author'), findsOneWidget);
     expect(find.text('Enter a whole number from 0 to 100000'), findsOneWidget);
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
     expect(result, isNull);
   });
 
@@ -39,11 +41,12 @@ void main() {
     Map<String, dynamic>? result;
     await _open(tester, (c) async => result = await showBookForm(c));
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Title'), 'Test title');
+        find.widgetWithText(TextFormField, 'Title *'), 'Test title');
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Author'), 'Test author');
+        find.widgetWithText(TextFormField, 'Author *'), 'Test author');
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Total copies'), '3');
+        find.widgetWithText(TextFormField, 'Total copies *'), '3');
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
     expect(result, {
@@ -57,10 +60,11 @@ void main() {
 
   testWidgets('copies must be a whole number', (tester) async {
     await _open(tester, (c) async => showBookForm(c));
-    await tester.enterText(find.widgetWithText(TextFormField, 'Title'), 'T');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Author'), 'A');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Title *'), 'T');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Author *'), 'A');
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Total copies'), '2.5');
+        find.widgetWithText(TextFormField, 'Total copies *'), '2.5');
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a whole number from 0 to 100000'), findsOneWidget);

@@ -1,3 +1,9 @@
+import '../core/responsive_layout.dart';
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_paginator.dart';
+import '../widgets/service_directory_controls.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
@@ -35,7 +41,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
   AcademicWing _selectedWing = AcademicWing.general;
   int? _selectedClassId;
   int? _selectedShiftId;
-  int _selectedDay = 0; // 0=Mon ... 5=Sat
+  int _selectedDay = DateTime.now().weekday - 1; // 0=Mon ... 6=Sun
   bool _preferMatrixView = true;
   bool _isLoading = true;
   int _slotRequest = 0;
@@ -232,7 +238,8 @@ class _TimetableScreenState extends State<TimetableScreen> {
               child: const Text('Cancel')),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Remove')),
+              child: const EduFlowActionLabel(
+                  icon: Icons.delete_outline, label: 'Remove')),
         ],
       ),
     );
@@ -283,11 +290,11 @@ class _TimetableScreenState extends State<TimetableScreen> {
             HierarchyAdapter.asInt(s['day_of_week']) == _selectedDay &&
             (showMatrix || _matches(s)))
         .toList();
-    final activeAlert = HierarchyAdapter.findActiveOrNextPeriod(_allClassSlots);
 
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      floatingActionButtonLocation: const EduFlowBoundedFabLocation(1120),
       floatingActionButton: canManage && _selectedClassId != null
           ? EduFlowAdaptiveFab(
               onPressed: _addSlot,
@@ -295,307 +302,336 @@ class _TimetableScreenState extends State<TimetableScreen> {
               label: const Text('Add session'),
             )
           : null,
-      body: EduFlowThinScrollbar(
-          builder: (context, controller) => SingleChildScrollView(
-                controller: controller,
-                primary: false,
-                padding: EdgeInsets.fromLTRB(
-                    16,
-                    14,
-                    16,
-                    AppShell.floatingFabPadding(context,
-                        hasFab: canManage && _selectedClassId != null)),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      runSpacing: 8,
-                      children: [
-                        Column(
+      body: EduFlowPullRefresh(
+        onRefresh: _loadInitial,
+        child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: EduFlowResponsive.directoryMaxWidth),
+              child: EduFlowThinScrollbar(
+                  builder: (context, controller) => SingleChildScrollView(
+                        controller: controller,
+                        primary: false,
+                        padding: EdgeInsets.fromLTRB(
+                            16,
+                            14,
+                            16,
+                            AppShell.floatingFabPadding(context,
+                                hasFab: canManage && _selectedClassId != null)),
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Timetable',
-                              style: TextStyle(
-                                fontSize: 16.5,
-                                fontWeight: FontWeight.w800,
-                                color: TierPalette.textPrimary(isDark),
-                              ),
-                            ),
-                            Text(
-                              "${daySlots.length} scheduled sessions on selected day",
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: TierPalette.textSecondary(isDark),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            SegmentedButton<bool>(
-                              segments: const [
-                                ButtonSegment(
-                                  value: true,
-                                  icon: EduFlowIcon(Icons.grid_on_rounded,
-                                      size: 16),
-                                  label: Text('Week'),
+                            ...[
+                              RoundedExpandableSearch(
+                                  controller: _sessionSearch,
+                                  hintText: 'Search sessions…',
+                                  initiallyExpanded: true,
+                                  onChanged: (q) => setState(
+                                      () => _query = q.trim().toLowerCase())),
+                              const SizedBox(height: 10),
+                            ],
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 12,
+                              runSpacing: 8,
+                              children: [
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      "${daySlots.length} scheduled sessions on selected day",
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color:
+                                            TierPalette.textSecondary(isDark),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                ButtonSegment(
-                                  value: false,
-                                  icon: EduFlowIcon(Icons.view_agenda_rounded,
-                                      size: 16),
-                                  label: Text('Day'),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    EduFlowFilterTabs<bool>(
+                                      items: const [true, false],
+                                      selectedItem: _preferMatrixView,
+                                      labelBuilder: (week) =>
+                                          week ? 'Week' : 'Day',
+                                      iconBuilder: (week) => week
+                                          ? Icons.grid_on_rounded
+                                          : Icons.view_agenda_rounded,
+                                      onSelected: (v) =>
+                                          setState(() => _preferMatrixView = v),
+                                    ),
+                                    if (canManage && _selectedClassId != null)
+                                      OutlinedButton.icon(
+                                        onPressed: () =>
+                                            _addSlot(breakSlot: true),
+                                        icon: const EduFlowIcon(
+                                            Icons.free_breakfast_outlined,
+                                            size: 17),
+                                        label: const Text('Add break'),
+                                      ),
+                                    if (canManage && _selectedClassId != null)
+                                      OutlinedButton.icon(
+                                        onPressed: () async {
+                                          final ok =
+                                              await showRepeatDayTimetableDialog(
+                                            context,
+                                            classId: _selectedClassId!,
+                                            initialSourceDay: _selectedDay,
+                                          );
+                                          if (ok && mounted) await _loadSlots();
+                                        },
+                                        icon: const EduFlowIcon(
+                                            Icons.copy_all_rounded,
+                                            size: 17),
+                                        label: const Text('Repeat Day'),
+                                      ),
+                                    if (canManage)
+                                      OutlinedButton.icon(
+                                        onPressed: _showWorkloadDialog,
+                                        icon: const EduFlowIcon(
+                                            Icons.analytics_outlined,
+                                            size: 17),
+                                        label: const Text('Workload'),
+                                      ),
+                                  ],
                                 ),
                               ],
-                              selected: {_preferMatrixView},
-                              onSelectionChanged: (v) =>
-                                  setState(() => _preferMatrixView = v.first),
                             ),
-                            if (canManage && _selectedClassId != null)
-                              OutlinedButton.icon(
-                                onPressed: () => _addSlot(breakSlot: true),
-                                icon: const EduFlowIcon(
-                                    Icons.free_breakfast_outlined,
-                                    size: 17),
-                                label: const Text('Add break'),
+                            const SizedBox(height: 12),
+                            EduFlowFilterMenu<AcademicWing>(
+                              prefix: 'Wing',
+                              items: [
+                                AcademicWing.general,
+                                ...AcademicWing.operationalWings,
+                              ],
+                              selectedItem: _selectedWing,
+                              labelBuilder: (w) => w.shortLabel,
+                              onSelected: (w) {
+                                setState(() {
+                                  _selectedWing = w;
+                                  _syncSelectedClassForWing(
+                                      auth.org?.institutionType);
+                                });
+                                _loadSlots();
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            if (visibleClasses.isNotEmpty || _shifts.isNotEmpty)
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                children: [
+                                  if (visibleClasses.isNotEmpty)
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minWidth: 200,
+                                        maxWidth: canUseMatrix
+                                            ? 300
+                                            : double.infinity,
+                                      ),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              TierPalette.surfaceCard(isDark),
+                                          borderRadius:
+                                              BorderRadius.circular(24),
+                                          border: Border.all(
+                                              color: TierPalette.hairlineBorder(
+                                                  isDark)),
+                                        ),
+                                        child: DropdownButtonHideUnderline(
+                                          child: EduFlowSearchSelect<int?>(
+                                            searchTitle: 'Select Class / Batch',
+                                            decoration: const InputDecoration(
+                                              border: InputBorder.none,
+                                              enabledBorder: InputBorder.none,
+                                              focusedBorder: InputBorder.none,
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                      vertical: 8),
+                                              filled: false,
+                                            ),
+                                            value: visibleClasses.any((c) =>
+                                                    HierarchyAdapter.asInt(
+                                                        c['id']) ==
+                                                    _selectedClassId)
+                                                ? _selectedClassId
+                                                : null,
+                                            isExpanded: true,
+                                            hint: const Text(
+                                                'Select Class / Batch'),
+                                            items: visibleClasses.map((c) {
+                                              return DropdownMenuItem<int?>(
+                                                value: HierarchyAdapter.asInt(
+                                                    c['id']),
+                                                child: Text(
+                                                  '${c['name']} - ${c['section']}',
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      fontSize: 13),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              );
+                                            }).toList(),
+                                            onChanged: (id) {
+                                              setState(
+                                                  () => _selectedClassId = id);
+                                              _loadSlots();
+                                            },
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (_shifts.isNotEmpty)
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minWidth: 160,
+                                        maxWidth: canUseMatrix
+                                            ? 240
+                                            : double.infinity,
+                                      ),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              TierPalette.surfaceCard(isDark),
+                                          borderRadius:
+                                              BorderRadius.circular(24),
+                                          border: Border.all(
+                                              color: TierPalette.hairlineBorder(
+                                                  isDark)),
+                                        ),
+                                        child: DropdownButtonHideUnderline(
+                                          child: EduFlowSearchSelect<int?>(
+                                            searchTitle: 'Select shift',
+                                            decoration: const InputDecoration(
+                                              border: InputBorder.none,
+                                              enabledBorder: InputBorder.none,
+                                              focusedBorder: InputBorder.none,
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                      vertical: 8),
+                                              filled: false,
+                                            ),
+                                            value: _shifts.any((s) =>
+                                                    HierarchyAdapter.asInt(
+                                                        s['id']) ==
+                                                    _selectedShiftId)
+                                                ? _selectedShiftId
+                                                : null,
+                                            isExpanded: true,
+                                            hint: const Text('All Shifts'),
+                                            items: [
+                                              const DropdownMenuItem<int?>(
+                                                value: null,
+                                                child: Text('All Shifts',
+                                                    style: TextStyle(
+                                                        fontSize: 13)),
+                                              ),
+                                              ..._shifts.map((s) =>
+                                                  DropdownMenuItem<int?>(
+                                                    value:
+                                                        HierarchyAdapter.asInt(
+                                                            s['id']),
+                                                    child: Text(
+                                                      '${s['name']}',
+                                                      style: const TextStyle(
+                                                          fontSize: 13),
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                  )),
+                                            ],
+                                            onChanged: (id) {
+                                              setState(
+                                                  () => _selectedShiftId = id);
+                                              _loadSlots();
+                                            },
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
-                            if (canManage && _selectedClassId != null)
-                              OutlinedButton.icon(
-                                onPressed: () async {
-                                  final ok = await showRepeatDayTimetableDialog(
-                                    context,
-                                    classId: _selectedClassId!,
-                                    initialSourceDay: _selectedDay,
-                                  );
-                                  if (ok && mounted) await _loadSlots();
-                                },
-                                icon: const EduFlowIcon(Icons.copy_all_rounded,
-                                    size: 17),
-                                label: const Text('Repeat Day'),
+                            const SizedBox(height: 12),
+                            if (!showMatrix) ...[
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                physics: const BouncingScrollPhysics(),
+                                child: Row(
+                                  children: List.generate(dayCount, (idx) {
+                                    final isSelected = _selectedDay == idx;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: Material(
+                                        color: Colors.transparent,
+                                        child: InkWell(
+                                          onTap: () => setState(
+                                              () => _selectedDay = idx),
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                          child: AnimatedContainer(
+                                            duration: const Duration(
+                                                milliseconds: 200),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 18, vertical: 8),
+                                            decoration: BoxDecoration(
+                                              color: isSelected
+                                                  ? (isDark
+                                                      ? Theme.of(context)
+                                                          .colorScheme
+                                                          .primary
+                                                      : const Color(0xFF1B4DA5))
+                                                  : TierPalette.pillSurface(
+                                                      isDark),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                            ),
+                                            child: Text(
+                                              _daysShort[idx],
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: isSelected
+                                                    ? FontWeight.w600
+                                                    : FontWeight.w500,
+                                                color: isSelected
+                                                    ? Colors.white
+                                                    : TierPalette.textSecondary(
+                                                        isDark),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                                ),
                               ),
-                            if (canManage)
-                              OutlinedButton.icon(
-                                onPressed: _showWorkloadDialog,
-                                icon: const EduFlowIcon(
-                                    Icons.analytics_outlined,
-                                    size: 17),
-                                label: const Text('Workload'),
-                              ),
+                              const SizedBox(height: 14),
+                            ],
+                            if (_isLoading)
+                              const Padding(
+                                  padding: EdgeInsets.all(24),
+                                  child:
+                                      Center(child: EduFlowLoadingIndicator()))
+                            else if (showMatrix)
+                              _buildWeeklyMatrix(isDark, canManage, dayCount)
+                            else
+                              _buildDayTimeline(daySlots, isDark, canManage),
                           ],
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ...[
-                      RoundedExpandableSearch(
-                          controller: _sessionSearch,
-                          hintText: 'Search sessions…',
-                          initiallyExpanded: true,
-                          onChanged: (q) =>
-                              setState(() => _query = q.trim().toLowerCase())),
-                      const SizedBox(height: 10),
-                    ],
-                    if (activeAlert != null) ...[
-                      LivePeriodAlertBanner(alert: activeAlert),
-                      const SizedBox(height: 12),
-                    ],
-                    EduFlowFilterMenu<AcademicWing>(
-                      prefix: 'Wing',
-                      items: [
-                        AcademicWing.general,
-                        ...AcademicWing.operationalWings,
-                      ],
-                      selectedItem: _selectedWing,
-                      labelBuilder: (w) => w.shortLabel,
-                      onSelected: (w) {
-                        setState(() {
-                          _selectedWing = w;
-                          _syncSelectedClassForWing(auth.org?.institutionType);
-                        });
-                        _loadSlots();
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    if (visibleClasses.isNotEmpty || _shifts.isNotEmpty)
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          if (visibleClasses.isNotEmpty)
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minWidth: 200,
-                                maxWidth: canUseMatrix ? 300 : double.infinity,
-                              ),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: TierPalette.surfaceCard(isDark),
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                      color:
-                                          TierPalette.hairlineBorder(isDark)),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: EduFlowSearchSelect<int?>(
-                                    searchTitle: 'Select Class / Batch',
-                                    decoration: const InputDecoration(
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      contentPadding:
-                                          EdgeInsets.symmetric(vertical: 8),
-                                      filled: false,
-                                    ),
-                                    value: visibleClasses.any((c) =>
-                                            HierarchyAdapter.asInt(c['id']) ==
-                                            _selectedClassId)
-                                        ? _selectedClassId
-                                        : null,
-                                    isExpanded: true,
-                                    hint: const Text('Select Class / Batch'),
-                                    items: visibleClasses.map((c) {
-                                      return DropdownMenuItem<int?>(
-                                        value: HierarchyAdapter.asInt(c['id']),
-                                        child: Text(
-                                          '${c['name']} - ${c['section']}',
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 13),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      );
-                                    }).toList(),
-                                    onChanged: (id) {
-                                      setState(() => _selectedClassId = id);
-                                      _loadSlots();
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                          if (_shifts.isNotEmpty)
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minWidth: 160,
-                                maxWidth: canUseMatrix ? 240 : double.infinity,
-                              ),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: TierPalette.surfaceCard(isDark),
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                      color:
-                                          TierPalette.hairlineBorder(isDark)),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<int?>(
-                                    value: _shifts.any((s) =>
-                                            HierarchyAdapter.asInt(s['id']) ==
-                                            _selectedShiftId)
-                                        ? _selectedShiftId
-                                        : null,
-                                    isExpanded: true,
-                                    hint: const Text('All Shifts'),
-                                    items: [
-                                      const DropdownMenuItem<int?>(
-                                        value: null,
-                                        child: Text('All Shifts',
-                                            style: TextStyle(fontSize: 13)),
-                                      ),
-                                      ..._shifts.map((s) =>
-                                          DropdownMenuItem<int?>(
-                                            value:
-                                                HierarchyAdapter.asInt(s['id']),
-                                            child: Text(
-                                              '${s['name']}',
-                                              style:
-                                                  const TextStyle(fontSize: 13),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          )),
-                                    ],
-                                    onChanged: (id) {
-                                      setState(() => _selectedShiftId = id);
-                                      _loadSlots();
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    const SizedBox(height: 12),
-                    if (!showMatrix) ...[
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          children: List.generate(dayCount, (idx) {
-                            final isSelected = _selectedDay == idx;
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () =>
-                                      setState(() => _selectedDay = idx),
-                                  borderRadius: BorderRadius.circular(20),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 200),
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 18, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: isSelected
-                                          ? (isDark
-                                              ? Theme.of(context)
-                                                  .colorScheme
-                                                  .primary
-                                              : const Color(0xFF1B4DA5))
-                                          : TierPalette.pillSurface(isDark),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      _daysShort[idx],
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: isSelected
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
-                                        color: isSelected
-                                            ? Colors.white
-                                            : TierPalette.textSecondary(isDark),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          }),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                    ],
-                    if (_isLoading)
-                      const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Center(child: CircularProgressIndicator()))
-                    else if (showMatrix)
-                      _buildWeeklyMatrix(isDark, canManage, dayCount)
-                    else
-                      _buildDayTimeline(daySlots, isDark, canManage),
-                  ],
-                ),
-              )),
+                      )),
+            )),
+      ),
     );
   }
 
@@ -770,7 +806,8 @@ class _TimetableScreenState extends State<TimetableScreen> {
                 color: TierPalette.softTint(
                     EduFlowColorHelper.subjectColor(
                         slot['subject_id'] ?? slot['subject_name'],
-                        isLeisure: slot['slot_type'] == 'leisure'),
+                        isLeisure: slot['slot_type'] == 'leisure',
+                        colorKey: slot['subject_color_key']),
                     isDark),
                 borderRadius: BorderRadius.circular(10),
                 child: InkWell(
@@ -922,6 +959,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                         final subColor = EduFlowColorHelper.subjectColor(
                           slot['subject_id'] ?? subjectName,
                           isLeisure: isLeisure,
+                          colorKey: slot['subject_color_key'],
                         );
                         return EduFlowCard(
                           padding: const EdgeInsets.symmetric(
@@ -953,7 +991,9 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                             style: TextStyle(
                                               fontWeight: FontWeight.bold,
                                               fontSize: 14,
-                                              color: subColor,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurface,
                                             ),
                                           ),
                                         ),
@@ -976,7 +1016,9 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                       isLeisure ? 'Free / Self-study' : teacher,
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: subColor,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
@@ -1014,6 +1056,8 @@ class _WorkloadDialogState extends State<_WorkloadDialog> {
   bool _loading = true;
   List<dynamic> _teachers = [];
   List<dynamic> _conflicts = [];
+  String _query = '';
+  int _page = 0, _pageSize = 20;
 
   @override
   void initState() {
@@ -1048,14 +1092,26 @@ class _WorkloadDialogState extends State<_WorkloadDialog> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final rows = filterServiceDirectory(
+        _teachers, _query, ['full_name', 'name', 'department']);
+    final page = _page
+        .clamp(0, rows.isEmpty ? 0 : (rows.length - 1) ~/ _pageSize)
+        .toInt();
     return EduFlowDataPage(
       title: const Text('Faculty Workload & Utilization',
           style: TextStyle(fontWeight: FontWeight.bold)),
       body: SizedBox.expand(
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(child: EduFlowLoadingIndicator())
             : ListView(
                 children: [
+                  ServiceDirectorySearch(
+                      hint: 'Search faculty workload…',
+                      onChanged: (q) => setState(() {
+                            _query = q;
+                            _page = 0;
+                          })),
+                  const SizedBox(height: 12),
                   if (_conflicts.isNotEmpty) ...[
                     const Text('Schedule Conflicts Detected',
                         style: TextStyle(
@@ -1074,18 +1130,18 @@ class _WorkloadDialogState extends State<_WorkloadDialog> {
                   const Text('Weekly Hours & Cross-Wing Capacity',
                       style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
-                  if (_teachers.isEmpty)
+                  if (rows.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 20),
-                      child: Text('No faculty workload records yet.'),
+                      child: Text('No matching faculty workload records.'),
                     )
                   else
-                    ..._teachers.map((t) {
+                    ...rows.skip(page * _pageSize).take(_pageSize).map((t) {
                       final name = t['full_name'] ?? t['name'] ?? 'Faculty';
                       final hrs = t['weekly_hours_scheduled'];
                       final maxHrs = t['max_weekly_hours'];
                       final lectures =
-                          t['lectures_per_week'] ?? t['weekly_periods'] ?? 0;
+                          t['lectures_per_week'] ?? t['weekly_periods'];
                       final overloaded = t['is_overloaded'] == true;
                       return ListTile(
                         dense: true,
@@ -1107,12 +1163,14 @@ class _WorkloadDialogState extends State<_WorkloadDialog> {
                         title: Text('$name'),
                         subtitle: hrs != null
                             ? Text(
-                                '$lectures lectures/wk · ${t['department'] ?? 'General'}')
+                                '${lectures == null ? 'Lecture count unavailable' : '$lectures lectures/wk'} · ${t['department'] ?? 'General'}')
                             : null,
                         trailing: Text(
                           hrs != null
-                              ? '$hrs / ${maxHrs ?? 24} hrs'
-                              : '$lectures periods/wk',
+                              ? '$hrs${maxHrs == null ? '' : ' / $maxHrs'} hrs/wk'
+                              : lectures == null
+                                  ? 'Not available'
+                                  : '$lectures periods/wk',
                           style: TierPalette.tabular(
                             TextStyle(
                               fontWeight: FontWeight.bold,
@@ -1122,6 +1180,16 @@ class _WorkloadDialogState extends State<_WorkloadDialog> {
                         ),
                       );
                     }),
+                  if (rows.isNotEmpty)
+                    EduFlowPaginator(
+                        totalItems: rows.length,
+                        page: page,
+                        pageSize: _pageSize,
+                        onPageChanged: (p) => setState(() => _page = p),
+                        onPageSizeChanged: (n) => setState(() {
+                              _pageSize = n;
+                              _page = 0;
+                            })),
                 ],
               ),
       ),

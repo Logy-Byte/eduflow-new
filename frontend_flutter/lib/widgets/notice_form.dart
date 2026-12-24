@@ -1,3 +1,4 @@
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
@@ -7,7 +8,7 @@ import 'eduflow_edit_guard.dart';
 /// or null if cancelled.
 Future<Map<String, dynamic>?> showNoticeForm(BuildContext context,
     {Map<String, dynamic>? initial}) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _NoticeForm(initial: initial),
   );
@@ -62,17 +63,18 @@ class _NoticeFormState extends State<_NoticeForm> {
           icon: Icons.campaign_rounded,
           body: Form(
             key: _key,
-            autovalidateMode: AutovalidateMode.onUserInteraction,
+            autovalidateMode: AutovalidateMode.onUnfocus,
             onChanged: () => setState(() {}),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   controller: _title,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(
-                    labelText: 'Circular Title',
+                    label: StudentFormLabel('Circular Title', required: true),
                     hintText: 'e.g. Sports Day Schedule Announced',
                     prefixIcon: EduFlowIcon(Icons.title_rounded, size: 20),
                   ),
@@ -81,12 +83,15 @@ class _NoticeFormState extends State<_NoticeForm> {
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   controller: _content,
                   maxLines: 4,
                   decoration: const InputDecoration(
-                    labelText: 'Circular Details / Message',
+                    label: StudentFormLabel('Circular Details / Message',
+                        required: true),
                     hintText: 'Type notice description here...',
-                    prefixIcon: EduFlowIcon(Icons.description_outlined, size: 20),
+                    prefixIcon:
+                        EduFlowIcon(Icons.description_outlined, size: 20),
                   ),
                   validator: (v) => (v == null || v.trim().isEmpty)
                       ? 'Enter the message'
@@ -139,17 +144,22 @@ class _NoticeFormState extends State<_NoticeForm> {
               child: const Text('Cancel'),
             ),
             const SizedBox(width: 8),
-            FilledButton(
-              onPressed: () {
-                if (!_key.currentState!.validate()) return;
-                Navigator.pop(context, {
-                  'title': _title.text.trim(),
-                  'content': _content.text.trim(),
-                  'priority': _priority,
-                  'target_audience': _audience,
-                });
-              },
-              child: Text(editing ? 'Save' : 'Publish Circular'),
+            FilledButton.icon(
+              icon: EduFlowIcon(
+                  editing ? Icons.save_outlined : Icons.campaign_outlined),
+              onPressed:
+                  _title.text.trim().isEmpty || _content.text.trim().isEmpty
+                      ? null
+                      : () {
+                          if (!_key.currentState!.validate()) return;
+                          Navigator.pop(context, {
+                            'title': _title.text.trim(),
+                            'content': _content.text.trim(),
+                            'priority': _priority,
+                            'target_audience': _audience,
+                          });
+                        },
+              label: Text(editing ? 'Save' : 'Publish Circular'),
             ),
           ],
         ));

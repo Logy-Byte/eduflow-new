@@ -1,3 +1,5 @@
+import '../core/tier_theme.dart';
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
@@ -14,22 +16,30 @@ Future<bool> confirmDelete(
 }) async {
   final theme = Theme.of(context);
   final isDark = theme.brightness == Brightness.dark;
+  final restoring = confirmLabel.toLowerCase() == 'reactivate';
+  final ink = restoring ? theme.colorScheme.primary : theme.colorScheme.error;
+  final actionIcon = switch (confirmLabel.toLowerCase()) {
+    'reactivate' => Icons.check_circle_outline_rounded,
+    'suspend' || 'deactivate' => Icons.lock_outline_rounded,
+    _ => Icons.delete_outline_rounded,
+  };
 
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      scrollable: true,
+      constraints: const BoxConstraints(maxWidth: 420, minWidth: 280),
       title: Row(
         children: [
           Container(
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: Colors.red.withOpacity(isDark ? 0.2 : 0.1),
+              color: ink.withValues(alpha: isDark ? 0.2 : 0.1),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: EduFlowIcon(Icons.delete_outline_rounded,
-                color: Colors.red.shade700, size: 22),
+            child: EduFlowIcon(actionIcon, color: ink, size: 22),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -47,19 +57,23 @@ Future<bool> confirmDelete(
       ),
       actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       actions: [
-        TextButton(
+        TextButton.icon(
           onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Cancel'),
+          icon: const EduFlowIcon(Icons.close_rounded, size: 18),
+          label: const Text('Cancel'),
         ),
-        const SizedBox(width: 6),
-        FilledButton(
+        FilledButton.icon(
           style: FilledButton.styleFrom(
-            backgroundColor: Colors.red.shade700,
+            backgroundColor: ink,
+            foregroundColor: restoring
+                ? theme.colorScheme.onPrimary
+                : theme.colorScheme.onError,
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
           onPressed: () => Navigator.pop(ctx, true),
-          child: Text(confirmLabel),
+          icon: EduFlowIcon(actionIcon, size: 18),
+          label: Text(confirmLabel),
         ),
       ],
     ),
@@ -70,7 +84,7 @@ Future<bool> confirmDelete(
 /// Add or edit a class. Pass [initial] to edit. Returns the values to send, or null if cancelled.
 Future<Map<String, dynamic>?> showClassForm(BuildContext context,
     {Map<String, dynamic>? initial}) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _ClassForm(initial: initial),
   );
@@ -127,10 +141,11 @@ class _ClassFormState extends State<_ClassForm> {
                   onChanged: (_) => setState(() {}),
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Class name',
+                    label: StudentFormLabel('Class name', required: true),
                     hintText: 'e.g. Grade 10 or Class 5',
                     prefixIcon: EduFlowIcon(Icons.class_outlined, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) => (v == null || v.trim().isEmpty)
                       ? 'Enter a class name'
                       : null,
@@ -141,10 +156,11 @@ class _ClassFormState extends State<_ClassForm> {
                   onChanged: (_) => setState(() {}),
                   textCapitalization: TextCapitalization.characters,
                   decoration: const InputDecoration(
-                    labelText: 'Section',
+                    label: StudentFormLabel('Section', required: true),
                     hintText: 'e.g. A, B, or C',
                     prefixIcon: EduFlowIcon(Icons.grid_view_rounded, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) => (v == null || v.trim().isEmpty)
                       ? 'Enter a section'
                       : null,
@@ -155,10 +171,11 @@ class _ClassFormState extends State<_ClassForm> {
                   onChanged: (_) => setState(() {}),
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: 'Capacity',
+                    label: StudentFormLabel('Capacity', required: true),
                     hintText: 'Max students (e.g. 45)',
                     prefixIcon: EduFlowIcon(Icons.groups_outlined, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) {
                     final n = int.tryParse((v ?? '').trim());
                     return (n == null || n < 1 || n > 1000)
@@ -199,11 +216,17 @@ Future<Map<String, dynamic>?> showSubjectForm(
   Map<String, dynamic>? initial,
   List<dynamic> classes = const [],
   List<dynamic> teachers = const [],
+  int? fixedClassId,
+  bool supportsColor = false,
 }) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
-    builder: (ctx) =>
-        _SubjectForm(initial: initial, classes: classes, teachers: teachers),
+    builder: (ctx) => _SubjectForm(
+        initial: initial,
+        classes: classes,
+        teachers: teachers,
+        fixedClassId: fixedClassId,
+        supportsColor: supportsColor),
   );
 }
 
@@ -211,8 +234,14 @@ class _SubjectForm extends StatefulWidget {
   final Map<String, dynamic>? initial;
   final List<dynamic> classes;
   final List<dynamic> teachers;
+  final int? fixedClassId;
+  final bool supportsColor;
   const _SubjectForm(
-      {this.initial, required this.classes, this.teachers = const []});
+      {this.initial,
+      required this.classes,
+      this.teachers = const [],
+      this.fixedClassId,
+      this.supportsColor = false});
 
   @override
   State<_SubjectForm> createState() => _SubjectFormState();
@@ -228,18 +257,22 @@ class _SubjectFormState extends State<_SubjectForm> {
       text: widget.initial?['credits']?.toString() ?? '1');
   late final TextEditingController _syllabus = TextEditingController(
       text: widget.initial?['syllabus_description']?.toString() ?? '');
+  String? _colorKey;
+  bool get _supportsColor =>
+      widget.supportsColor || widget.initial?.containsKey('color_key') == true;
   int? _classId;
   int? _teacherId;
   String? _grade;
   Set<int> _sectionIds = {};
 
   bool get _dirty =>
+      (_supportsColor && _colorKey != widget.initial?['color_key']) ||
       _name.text != (widget.initial?['name']?.toString() ?? '') ||
       _code.text != (widget.initial?['code']?.toString() ?? '') ||
       _credits.text != (widget.initial?['credits']?.toString() ?? '1') ||
       _syllabus.text !=
           (widget.initial?['syllabus_description']?.toString() ?? '') ||
-      _classId != widget.initial?['class_id'] ||
+      _classId != (widget.fixedClassId ?? widget.initial?['class_id']) ||
       _teacherId != widget.initial?['teacher_id'] ||
       _grade != null ||
       _sectionIds.isNotEmpty;
@@ -261,7 +294,10 @@ class _SubjectFormState extends State<_SubjectForm> {
   @override
   void initState() {
     super.initState();
-    final id = widget.initial?['class_id'];
+    final selected = widget.initial?['color_key'];
+    if (EduFlowColorHelper.subjectColorChoices.containsKey(selected))
+      _colorKey = selected as String;
+    final id = widget.fixedClassId ?? widget.initial?['class_id'];
     if (id is int) _classId = id;
     final tid = widget.initial?['teacher_id'];
     if (tid is int) _teacherId = tid;
@@ -274,6 +310,11 @@ class _SubjectFormState extends State<_SubjectForm> {
     _credits.dispose();
     _syllabus.dispose();
     super.dispose();
+  }
+
+  bool get _validCredits {
+    final n = double.tryParse(_credits.text.trim());
+    return n != null && n.isFinite && n >= 0 && n <= 100;
   }
 
   @override
@@ -297,17 +338,24 @@ class _SubjectFormState extends State<_SubjectForm> {
                   onChanged: (_) => setState(() {}),
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Subject name',
+                    label: StudentFormLabel('Subject name', required: true),
                     hintText: 'e.g. Mathematics or Physics',
                     prefixIcon: EduFlowIcon(Icons.book_outlined, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) => (v == null || v.trim().isEmpty)
                       ? 'Enter a subject name'
-                      : null,
+                      : v.trim().length > 100
+                          ? 'Use at most 100 characters'
+                          : null,
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
                   controller: _code,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  validator: (v) => (v ?? '').trim().length > 30
+                      ? 'Use at most 30 characters'
+                      : null,
                   onChanged: (_) => setState(() {}),
                   textCapitalization: TextCapitalization.characters,
                   decoration: const InputDecoration(
@@ -323,18 +371,51 @@ class _SubjectFormState extends State<_SubjectForm> {
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                    labelText: 'Credits',
+                    label: StudentFormLabel('Credits', required: true),
                     hintText: 'e.g. 1.0 or 3.0',
                     prefixIcon: EduFlowIcon(Icons.grade_outlined, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) {
                     final n = double.tryParse((v ?? '').trim());
-                    return (n == null || n < 0 || n > 100)
+                    return (n == null || !n.isFinite || n < 0 || n > 100)
                         ? 'Enter a number from 0 to 100'
                         : null;
                   },
                 ),
-                if (editing) ...[
+                if (_supportsColor) ...[
+                  const SizedBox(height: 14),
+                  Text('Subject color',
+                      style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 8, runSpacing: 6, children: [
+                    ChoiceChip(
+                        label: const Text('Automatic'),
+                        selected: _colorKey == null,
+                        onSelected: (_) => setState(() => _colorKey = null)),
+                    for (final entry
+                        in EduFlowColorHelper.subjectColorChoices.entries)
+                      ChoiceChip(
+                        avatar: CircleAvatar(
+                            backgroundColor: entry.value, radius: 8),
+                        label: Text(entry.key[0].toUpperCase() +
+                            entry.key.substring(1)),
+                        selected: _colorKey == entry.key,
+                        onSelected: (_) =>
+                            setState(() => _colorKey = entry.key),
+                      ),
+                  ]),
+                ],
+                if (widget.fixedClassId != null) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                      'Class: ${widget.classes.where((c) => c['id'] == widget.fixedClassId).map((c) => [
+                            c['name'],
+                            c['section']
+                          ].where((v) => v != null).join(' · ')).firstOrNull ?? 'Selected class'}',
+                      style: Theme.of(context).textTheme.titleSmall),
+                ],
+                if (editing && widget.fixedClassId == null) ...[
                   const SizedBox(height: 14),
                   EduFlowSearchSelect<int?>(
                     value: _classId,
@@ -362,7 +443,7 @@ class _SubjectFormState extends State<_SubjectForm> {
                     onChanged: (v) => setState(() => _classId = v),
                   ),
                 ],
-                if (!editing) ...[
+                if (!editing && widget.fixedClassId == null) ...[
                   const SizedBox(height: 14),
                   EduFlowSearchSelect<String?>(
                     value: _grade,
@@ -467,31 +548,50 @@ class _SubjectFormState extends State<_SubjectForm> {
             ),
             const SizedBox(width: 8),
             FilledButton(
-              onPressed: () {
-                if (!_key.currentState!.validate()) return;
-                if (!editing && _grade != null && _sectionIds.isEmpty) {
-                  EduFlowToast.showWarning(
-                      context, 'Select at least one section');
-                  return;
-                }
-                final ids = [
-                  for (final c in _sectionsOf(_grade))
-                    if (_sectionIds.contains(c['id'])) c['id'] as int
-                ];
-                Navigator.pop(context, {
-                  if (!editing && _grade != null) 'class_ids': ids,
-                  'name': _name.text.trim(),
-                  'code': _code.text.trim().isEmpty ? null : _code.text.trim(),
-                  'credits': double.parse(_credits.text.trim()),
-                  'class_id':
-                      editing ? _classId : (ids.length == 1 ? ids.first : null),
-                  'teacher_id': _teacherId,
-                  'syllabus_description': _syllabus.text.trim().isEmpty
-                      ? null
-                      : _syllabus.text.trim(),
-                });
-              },
-              child: Text(editing ? 'Save' : 'Add'),
+              onPressed: _name.text.trim().isEmpty ||
+                      _name.text.trim().length > 100 ||
+                      _code.text.trim().length > 30 ||
+                      !_validCredits ||
+                      (!editing && _grade != null && _sectionIds.isEmpty)
+                  ? null
+                  : () {
+                      if (!_key.currentState!.validate()) return;
+                      if (!editing && _grade != null && _sectionIds.isEmpty) {
+                        EduFlowToast.showWarning(
+                            context, 'Select at least one section');
+                        return;
+                      }
+                      final ids = [
+                        for (final c in _sectionsOf(_grade))
+                          if (_sectionIds.contains(c['id'])) c['id'] as int
+                      ];
+                      Navigator.pop(context, {
+                        if (!editing &&
+                            widget.fixedClassId == null &&
+                            _grade != null)
+                          'class_ids': ids,
+                        'name': _name.text.trim(),
+                        'code': _code.text.trim().isEmpty
+                            ? null
+                            : _code.text.trim(),
+                        'credits': double.parse(_credits.text.trim()),
+                        'class_id': widget.fixedClassId ??
+                            (editing
+                                ? _classId
+                                : (ids.length == 1 ? ids.first : null)),
+                        if (_supportsColor) 'color_key': _colorKey,
+                        'teacher_id': _teacherId,
+                        'syllabus_description': _syllabus.text.trim().isEmpty
+                            ? null
+                            : _syllabus.text.trim(),
+                      });
+                    },
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                EduFlowIcon(editing ? Icons.save_outlined : Icons.add,
+                    size: 18),
+                const SizedBox(width: 8),
+                Flexible(child: Text(editing ? 'Save' : 'Add'))
+              ]),
             ),
           ],
         ));

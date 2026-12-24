@@ -1,3 +1,4 @@
+import 'helpers/audited_shell_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -36,6 +37,60 @@ class _Owner extends AuthProvider {
   bool hasPermission(String _) => true;
 }
 
+const _screenTypes = <String, String>{
+  'Dashboard': 'DashboardScreen',
+  'Students': 'StudentsScreen',
+  'Faculty': 'TeachersScreen',
+  'Classes': 'ClassesScreen',
+  'Timetable': 'TimetableScreen',
+  'Attendance': 'AttendanceScreen',
+  'LMS Homework': 'AssignmentsScreen',
+  'Exams & Grades': 'ExamsScreen',
+  'Fees & Billing': 'FeesScreen',
+  'Library': 'LibraryScreen',
+  'Notice Board': 'NoticesScreen',
+  'Campus Chat': 'ChatScreen',
+  'Settings': 'SettingsScreen',
+  'Staff Ops': 'StaffOperationsScreen',
+  'Student Services': 'StudentServicesScreen',
+  'Platform Governance': 'PlatformGovernanceScreen',
+  'Communications': 'CommunicationsScreen',
+  'Promotions': 'PromotionsScreen',
+  'Holidays': 'HolidaysEventsScreen',
+  'Events': 'HolidaysEventsScreen',
+  'Inter-school events': 'InterSchoolEventsScreen',
+  'Transport': 'TransportScreen',
+  'Hostel': 'HostelScreen',
+  'Grade scales': 'GradeScalesScreen',
+  'Revaluations': 'RevaluationsScreen',
+  'Transcripts': 'TranscriptScreen',
+  'Attendance fixes': 'AttendanceCorrectionsScreen',
+  'Health records': 'HealthRecordsScreen',
+  'Awards and matches': 'AchievementsScreen',
+  'Inventory': 'InventoryScreen',
+  'Saved reports': 'SavedReportsScreen',
+  'Programmes': 'ProgrammesScreen',
+  'Bells and rotation': 'BellsScreen',
+  'API keys': 'ApiKeysScreen',
+  'Two-factor sign-in': 'MfaScreen',
+  'Push notifications': 'PushScreen',
+  'Campus gate': 'CampusGateScreen',
+  'Campus operations': 'CampusOpsScreen',
+  'Compliance': 'ComplianceScreen',
+  'Report cards': 'ReportCardsScreen',
+  'Board result imports': 'BoardImportScreen',
+  'Teacher substitution': 'SubstitutionScreen',
+  'Concessions': 'ConcessionsScreen',
+  'Accounting export': 'AccountingScreen',
+  'Staff documents': 'StaffDocumentsScreen',
+  'Recruitment': 'RecruitmentScreen',
+  'Library scan desk': 'LibraryScanScreen',
+  'Guardians': 'GuardiansScreen',
+  'Admissions': 'AdmissionsScreen',
+  'ID cards': 'IdCardsScreen',
+  'Backups': 'BackupsScreen',
+};
+
 void main() {
   testWidgets(
       'actual MainNavigationHub mobile drawer navigates every visible route and returns home',
@@ -56,23 +111,22 @@ void main() {
                   child: child!),
               home: const MainNavigationHub())));
       await t.pumpAndSettle();
+      expect(AppShell.destinations.map((d) => d.title).toSet(),
+          _screenTypes.keys.toSet());
       for (final i in [
         ...List.generate(AppShell.destinations.length - 1, (i) => i + 1),
         0
       ]) {
-        await t.tap(find.byTooltip('Open navigation menu'));
-        await t.pumpAndSettle();
-        final target = find.byKey(ValueKey('sidebar-destination-$i'));
-        await t.ensureVisible(target);
-        await t.pumpAndSettle();
-        expect(target.hitTestable(), findsOneWidget, reason: 'Drawer item $i');
-        await t.tap(target);
-        await t.pump(const Duration(milliseconds: 500));
-        await t.pump(const Duration(milliseconds: 500));
+        await openAuditedShellRoute(t, i);
         expect(t.widget<AppShell>(find.byType(AppShell)).selectedIndex, i,
             reason: AppShell.destinations[i].title);
-        expect(t.takeException(), isNull,
-            reason: AppShell.destinations[i].title);
+        final title = AppShell.destinations[i].title;
+        final expected = _screenTypes[title];
+        expect(
+            find.byWidgetPredicate((w) => w.runtimeType.toString() == expected),
+            findsOneWidget,
+            reason: '$title must render $expected, not another module');
+        expect(t.takeException(), isNull, reason: title);
       }
       await t.pumpWidget(const SizedBox.shrink());
       await t.pump(const Duration(seconds: 1));

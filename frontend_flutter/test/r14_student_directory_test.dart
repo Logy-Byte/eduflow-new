@@ -49,7 +49,7 @@ PlatformFile _file(String csv, {String name = 'students.csv', int? size}) {
 }
 
 const csv =
-    'full_name,email,class_name\r\n"Sample, Student",student@example.invalid,Class 1\r\n';
+    'full_name,email,class_name,password\r\n"Sample, Student",student@example.invalid,Class 1,SampleOnly123!\r\n';
 http.Response _json(Object? value) => http.Response(jsonEncode(value), 200,
     headers: {'content-type': 'application/json'});
 void main() {
@@ -63,6 +63,7 @@ void main() {
       _file(''),
       _file('full_name\nSample'),
       _file('full_name,email\n'),
+      _file('full_name,email,class_name\nSample,a@example.invalid,Class 1'),
       _file('full_name,email\nA,\u0000')
     ]) {
       expect(() => decodeStudentCsv(bad), throwsFormatException);

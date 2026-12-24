@@ -176,6 +176,11 @@ async def template(user: User = Depends(require_permission("exams.manage"))):
     )
 
 
+def _board_exam_name(data: BoardImportIn) -> str:
+    """Canonical, tenant-local exam title used by both dry run and commit."""
+    return f"{data.board} results - {data.exam_name}".strip()
+
+
 @router.post("/preview")
 async def preview(
     data: BoardImportIn,
@@ -189,7 +194,7 @@ async def preview(
         await db.execute(
             select(Exam.id).where(
                 Exam.organization_id == user.organization_id,
-                func.lower(Exam.name) == data.exam_name.strip().lower(),
+                func.lower(Exam.name) == _board_exam_name(data).lower(),
             )
         )
     ).scalar_one_or_none()
@@ -226,7 +231,7 @@ async def import_results(
     if not resolved["rows"]:
         raise HTTPException(status_code=422, detail="There is nothing to import")
 
-    name = f"{data.board} results - {data.exam_name}".strip()
+    name = _board_exam_name(data)
     clash = (
         await db.execute(
             select(Exam.id).where(

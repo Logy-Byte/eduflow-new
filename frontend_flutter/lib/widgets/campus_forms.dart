@@ -1,6 +1,7 @@
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
+import 'student_form_controls.dart';
 import 'eduflow_edit_guard.dart';
 
 /// Lists campuses. Returns true when the user taps "Add campus".
@@ -11,7 +12,7 @@ Future<bool> showCampusesDialog(BuildContext context,
     builder: (ctx) => EduFlowDataPage(
       title: const Text('Campuses'),
       body: SizedBox(
-        width: 420,
+        width: double.infinity,
         child: campuses.isEmpty
             ? const Text('No campuses yet.')
             : SingleChildScrollView(
@@ -48,7 +49,7 @@ Future<bool> showCampusesDialog(BuildContext context,
 
 /// Add a campus. Returns the request body, or null if cancelled.
 Future<Map<String, dynamic>?> showCampusForm(BuildContext context) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (_) => const _CampusForm(),
   );
@@ -87,11 +88,12 @@ class _CampusFormState extends State<_CampusForm> {
           key: formKey,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             TextFormField(
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               controller: name,
               onChanged: (_) => setState(() {}),
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
-                labelText: 'Campus name *',
+                label: StudentFormLabel('Campus name', required: true),
                 hintText: 'e.g. North Campus',
                 prefixIcon: EduFlowIcon(Icons.business_outlined, size: 20),
               ),
@@ -137,20 +139,23 @@ class _CampusFormState extends State<_CampusForm> {
               onPressed: () => Navigator.of(ctx).maybePop(),
               child: const Text('Cancel')),
           const SizedBox(width: 8),
-          FilledButton(
-            onPressed: () {
-              if (!formKey.currentState!.validate()) return;
-              String? opt(TextEditingController c) =>
-                  c.text.trim().isEmpty ? null : c.text.trim();
-              Navigator.pop(ctx, {
-                'name': name.text.trim(),
-                if (opt(code) != null) 'code': opt(code),
-                if (opt(address) != null) 'address': opt(address),
-                if (opt(phone) != null) 'phone': opt(phone),
-                'is_main': false,
-              });
-            },
-            child: const Text('Save'),
+          FilledButton.icon(
+            icon: const EduFlowIcon(Icons.save_outlined),
+            onPressed: name.text.trim().isEmpty
+                ? null
+                : () {
+                    if (!formKey.currentState!.validate()) return;
+                    String? opt(TextEditingController c) =>
+                        c.text.trim().isEmpty ? null : c.text.trim();
+                    Navigator.pop(ctx, {
+                      'name': name.text.trim(),
+                      if (opt(code) != null) 'code': opt(code),
+                      if (opt(address) != null) 'address': opt(address),
+                      if (opt(phone) != null) 'phone': opt(phone),
+                      'is_main': false,
+                    });
+                  },
+            label: const Text('Save'),
           ),
         ],
       ));

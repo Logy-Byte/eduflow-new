@@ -171,6 +171,10 @@ async def admit_student(
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered in this institution")
 
+    if data.dob is not None and data.dob > date.today():
+        raise HTTPException(status_code=422, detail="Date of birth cannot be in the future")
+    if data.gender is not None and data.gender not in ("male", "female", "other"):
+        raise HTTPException(status_code=422, detail="gender must be male, female or other")
     await _check_class_and_shift(db, user.organization_id, data.class_id, data.shift_id)
 
     # If class has a shift and shift_id wasn't passed, inherit from class
@@ -258,6 +262,7 @@ async def admit_student(
         "dob": profile.dob,
         "gender": profile.gender,
         "blood_group": profile.blood_group,
+        "address": profile.address,
         "phone": profile.emergency_contact,
         "parent_name": profile.parent_name,
         "parent_phone": profile.parent_phone,
@@ -288,6 +293,8 @@ async def update_student(
     if data.full_name:
         profile.user.full_name = data.full_name
     if data.dob is not None:
+        if data.dob > date.today():
+            raise HTTPException(status_code=422, detail="Date of birth cannot be in the future")
         profile.dob = data.dob
     if data.gender is not None:
         if data.gender not in ("male", "female", "other"):
@@ -295,6 +302,8 @@ async def update_student(
         profile.gender = data.gender
     if data.blood_group is not None:
         profile.blood_group = data.blood_group
+    if data.address is not None:
+        profile.address = data.address
     if data.class_id is not None:
         profile.class_id = data.class_id
     if data.shift_id is not None:
@@ -341,6 +350,7 @@ async def update_student(
         "dob": profile.dob,
         "gender": profile.gender,
         "blood_group": profile.blood_group,
+        "address": profile.address,
         "phone": profile.emergency_contact,
         "parent_name": profile.parent_name,
         "parent_phone": profile.parent_phone,
@@ -407,6 +417,7 @@ async def enroll_student(
         "dob": profile.dob,
         "gender": profile.gender,
         "blood_group": profile.blood_group,
+        "address": profile.address,
         "phone": profile.emergency_contact,
         "parent_name": profile.parent_name,
         "parent_phone": profile.parent_phone,
@@ -711,7 +722,31 @@ async def bulk_import_students(
     for idx, row in enumerate(rows, start=1):
         full_name = (row.get("full_name") or "").strip()
         email = (row.get("email") or "").strip().lower()
-        password = (row.get("password") or "Welcome@123").strip()
+        password = row.get("password") or ""
+        if not isinstance(password, str) or not password.strip() or not 8 <= len(password) <= 128:
+            skipped += 1
+            errors.append(f"Row {idx}: provide an explicit 8–128 character password")
+            continue
+        dob_raw = (row.get("dob") or "").strip()
+        try:
+            dob = date.fromisoformat(dob_raw) if dob_raw else None
+            if dob is not None and (dob.isoformat() != dob_raw or dob > date.today()):
+                raise ValueError("invalid date of birth")
+        except ValueError:
+            skipped += 1
+            errors.append(f"Row {idx}: invalid date of birth; use YYYY-MM-DD")
+            continue
+        gender = (row.get("gender") or "other").strip().lower() or "other"
+        if gender not in ("male", "female", "other"):
+            skipped += 1
+            errors.append(f"Row {idx}: gender must be male, female or other")
+            continue
+        blood_group = (row.get("blood_group") or "").strip().upper() or None
+        if blood_group is not None and blood_group not in ("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"):
+            skipped += 1
+            errors.append(f"Row {idx}: invalid blood group")
+            continue
+        address = (row.get("address") or "").strip() or None
         if not full_name or not email:
             skipped += 1
             errors.append(f"Row {idx}: missing full_name or email")
@@ -735,7 +770,7 @@ async def bulk_import_students(
             campus_id=user.campus_id,
             role_id=student_role.id,
             email=email,
-            hashed_password=get_password_hash(password if len(password) >= 6 else "Welcome@123"),
+            hashed_password=get_password_hash(password),
             full_name=full_name,
             phone=(row.get("phone") or "").strip() or None,
             user_type="student",
@@ -767,6 +802,10 @@ async def bulk_import_students(
                 shift_id=matched_cls.shift_id if matched_cls else None,
                 roll_number=(row.get("roll_number") or "").strip() or None,
                 admission_number=f"ADM-{new_user.id:04d}",
+                dob=dob,
+                gender=gender,
+                blood_group=blood_group,
+                address=address,
                 emergency_contact=(row.get("phone") or "").strip() or None,
                 parent_user_id=parent_uid,
                 parent_name=p_name,

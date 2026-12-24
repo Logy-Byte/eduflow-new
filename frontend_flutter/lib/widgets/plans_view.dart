@@ -20,7 +20,7 @@ Future<void> showPlansDialog(BuildContext context,
     builder: (ctx) => EduFlowDataPage(
       title: const Text('Subscription plans'),
       body: SizedBox(
-        width: 460,
+        width: double.infinity,
         child: plans.isEmpty
             ? const Text('No plans are listed.')
             : SingleChildScrollView(

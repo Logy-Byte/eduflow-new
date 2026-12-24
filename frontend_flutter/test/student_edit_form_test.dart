@@ -39,6 +39,7 @@ Future<void> _open(
   ));
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
+  expect(find.byType(BottomSheet), findsOneWidget);
 }
 
 void main() {
@@ -115,7 +116,7 @@ void main() {
     expect(result?['full_name'], 'Old Name');
     expect(calls, 1);
   });
-  testWidgets('changed full-page edit keeps or discards draft on close',
+  testWidgets('changed bottom-sheet edit keeps or discards draft on close',
       (tester) async {
     var closed = false;
     await _open(tester, (_) => closed = true);

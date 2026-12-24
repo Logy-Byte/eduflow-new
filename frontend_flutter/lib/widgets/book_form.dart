@@ -1,3 +1,4 @@
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
@@ -7,7 +8,7 @@ import 'eduflow_edit_guard.dart';
 /// or null if cancelled.
 Future<Map<String, dynamic>?> showBookForm(BuildContext context,
     {Map<String, dynamic>? initial}) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _BookForm(initial: initial),
   );
@@ -56,6 +57,27 @@ class _BookFormState extends State<_BookForm> {
         'rack_number': _rack.text,
       }.entries.any((entry) =>
           entry.value != (widget.initial?[entry.key]?.toString() ?? ''));
+  int get _minimumCopies {
+    final total = int.tryParse('${widget.initial?['total_copies']}');
+    final available = int.tryParse('${widget.initial?['available_copies']}');
+    return total != null && available != null && total > available
+        ? total - available
+        : 0;
+  }
+
+  String? _validateCopies(String? value) {
+    final n = int.tryParse((value ?? '').trim());
+    if (n == null || n < 0 || n > 100000)
+      return 'Enter a whole number from 0 to 100000';
+    if (n < _minimumCopies)
+      return 'At least $_minimumCopies copies currently on loan';
+    return null;
+  }
+
+  bool get _valid =>
+      _title.text.trim().isNotEmpty &&
+      _author.text.trim().isNotEmpty &&
+      _validateCopies(_copies.text) == null;
   @override
   Widget build(BuildContext context) {
     final editing = widget.initial != null;
@@ -67,17 +89,18 @@ class _BookFormState extends State<_BookForm> {
           icon: Icons.menu_book_rounded,
           body: Form(
             key: _key,
-            autovalidateMode: AutovalidateMode.onUserInteraction,
+            autovalidateMode: AutovalidateMode.onUnfocus,
             onChanged: () => setState(() {}),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   controller: _title,
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Title',
+                    label: StudentFormLabel('Title', required: true),
                     hintText: 'e.g. Clean Code',
                     prefixIcon: EduFlowIcon(Icons.book_outlined, size: 20),
                   ),
@@ -85,12 +108,14 @@ class _BookFormState extends State<_BookForm> {
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   controller: _author,
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Author',
+                    label: StudentFormLabel('Author', required: true),
                     hintText: 'e.g. Robert C. Martin',
-                    prefixIcon: EduFlowIcon(Icons.person_outline_rounded, size: 20),
+                    prefixIcon:
+                        EduFlowIcon(Icons.person_outline_rounded, size: 20),
                   ),
                   validator: (v) => _required(v, 'Enter an author'),
                 ),
@@ -114,19 +139,15 @@ class _BookFormState extends State<_BookForm> {
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   controller: _copies,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: 'Total copies',
+                    label: StudentFormLabel('Total copies', required: true),
                     hintText: 'e.g. 5',
                     prefixIcon: EduFlowIcon(Icons.copy_rounded, size: 20),
                   ),
-                  validator: (v) {
-                    final n = int.tryParse((v ?? '').trim());
-                    return (n == null || n < 0 || n > 100000)
-                        ? 'Enter a whole number from 0 to 100000'
-                        : null;
-                  },
+                  validator: _validateCopies,
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
@@ -134,7 +155,8 @@ class _BookFormState extends State<_BookForm> {
                   decoration: const InputDecoration(
                     labelText: 'Rack (optional)',
                     hintText: 'e.g. CS-04',
-                    prefixIcon: EduFlowIcon(Icons.inventory_2_outlined, size: 20),
+                    prefixIcon:
+                        EduFlowIcon(Icons.inventory_2_outlined, size: 20),
                   ),
                 ),
               ],
@@ -146,21 +168,25 @@ class _BookFormState extends State<_BookForm> {
               child: const Text('Cancel'),
             ),
             const SizedBox(width: 8),
-            FilledButton(
-              onPressed: () {
-                if (!_key.currentState!.validate()) return;
-                String? opt(TextEditingController c) =>
-                    c.text.trim().isEmpty ? null : c.text.trim();
-                Navigator.pop(context, {
-                  'title': _title.text.trim(),
-                  'author': _author.text.trim(),
-                  'isbn': opt(_isbn),
-                  if (opt(_category) != null) 'category': opt(_category),
-                  'total_copies': int.parse(_copies.text.trim()),
-                  'rack_number': opt(_rack),
-                });
-              },
-              child: Text(editing ? 'Save' : 'Add'),
+            FilledButton.icon(
+              icon: EduFlowIcon(
+                  editing ? Icons.save_outlined : Icons.add_rounded),
+              onPressed: !_valid
+                  ? null
+                  : () {
+                      if (!_key.currentState!.validate()) return;
+                      String? opt(TextEditingController c) =>
+                          c.text.trim().isEmpty ? null : c.text.trim();
+                      Navigator.pop(context, {
+                        'title': _title.text.trim(),
+                        'author': _author.text.trim(),
+                        'isbn': opt(_isbn),
+                        if (opt(_category) != null) 'category': opt(_category),
+                        'total_copies': int.parse(_copies.text.trim()),
+                        'rack_number': opt(_rack),
+                      });
+                    },
+              label: Text(editing ? 'Save' : 'Add'),
             ),
           ],
         ));

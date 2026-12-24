@@ -1,6 +1,12 @@
+import '../core/responsive_layout.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/eduflow_ui_components.dart';
+import '../widgets/eduflow_icon.dart';
+import '../widgets/eduflow_form_sheet.dart';
 import '../widgets/eduflow_module_scaffold.dart';
 
 import 'package:flutter/material.dart';
+import '../widgets/student_form_controls.dart';
 import 'package:flutter/services.dart';
 
 import '../core/api_service.dart';
@@ -10,7 +16,8 @@ import '../widgets/eduflow_toast.dart';
 /// Two-factor sign-in for your own login: turn it on with an authenticator app,
 /// keep recovery codes, or turn it off with a live code.
 class MfaScreen extends StatefulWidget {
-  const MfaScreen({super.key});
+  const MfaScreen({super.key, this.detailRoute = false});
+  final bool detailRoute;
 
   @override
   State<MfaScreen> createState() => _MfaScreenState();
@@ -63,16 +70,15 @@ class _MfaScreenState extends State<MfaScreen> {
         _toast('The server did not return a secret.');
         return;
       }
-      final code = await showDialog<String>(
+      final code = await showEduFlowModal<String>(
         context: context,
         builder: (ctx) => _SetupDialog(secret: secret, otpauthUrl: url),
       );
       if (code == null) return;
       final done = await ApiService().post('/mfa/enable', {'code': code});
       if (!mounted) return;
-      final codes = done is Map<String, dynamic>
-          ? done['recovery_codes']
-          : null;
+      final codes =
+          done is Map<String, dynamic> ? done['recovery_codes'] : null;
       if (codes is List && codes.isNotEmpty) {
         await showDialog<void>(
           context: context,
@@ -89,11 +95,12 @@ class _MfaScreenState extends State<MfaScreen> {
   }
 
   Future<void> _disable() async {
-    final code = await showDialog<String>(
+    final code = await showEduFlowModal<String>(
       context: context,
       builder: (ctx) => const _CodeDialog(
         title: 'Turn off two-factor sign-in',
-        body: 'Enter a code from your authenticator app, or one of your recovery codes.',
+        body:
+            'Enter a code from your authenticator app, or one of your recovery codes.',
         action: 'Turn off',
       ),
     );
@@ -108,11 +115,12 @@ class _MfaScreenState extends State<MfaScreen> {
   }
 
   Future<void> _regenerate() async {
-    final code = await showDialog<String>(
+    final code = await showEduFlowModal<String>(
       context: context,
       builder: (ctx) => const _CodeDialog(
         title: 'New recovery codes',
-        body: 'Enter a live code from your authenticator app. The old recovery codes stop working.',
+        body:
+            'Enter a live code from your authenticator app. The old recovery codes stop working.',
         action: 'Create codes',
       ),
     );
@@ -141,24 +149,27 @@ class _MfaScreenState extends State<MfaScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return EduFlowModuleScaffold(
+      detailRoute: widget.detailRoute,
+      maxContentWidth: EduFlowResponsive.focusedMaxWidth,
       title: 'Two-factor sign-in',
       subtitle: 'Protect your account and manage recovery codes',
       icon: Icons.shield_outlined,
       onReload: _load,
+      refreshEnabled: !_isLoading,
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: EduFlowLoadingIndicator())
           : ListView(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(16),
               children: [
                 EduFlowModuleCard(
                   child: Padding(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            Icon(
+                            EduFlowIcon(
                               _enabled
                                   ? Icons.verified_user_rounded
                                   : Icons.shield_outlined,
@@ -180,16 +191,25 @@ class _MfaScreenState extends State<MfaScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 12),
+                        EduFlowStatusBadge(
+                          label: _enabled
+                              ? 'Authenticator active'
+                              : 'Password only',
+                          textColor: _enabled
+                              ? Colors.green
+                              : Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 12),
                         Text(
                           _enabled
                               ? 'Your sign-in asks for a code from your authenticator app'
-                                    '${_enabledAt == null ? '' : ' since ${_enabledAt!.split('T').first}'}. '
-                                    'You have $_codesLeft recovery code(s) left.'
+                                  '${_enabledAt == null ? '' : ' since ${_enabledAt!.split('T').first}'}. '
+                                  'You have $_codesLeft recovery code(s) left.'
                               : 'Your login is protected by your password only. A code from an authenticator app makes it much harder for someone else to sign in as you.',
                           style: TextStyle(
                             fontSize: 13,
-                            color: isDark ? Colors.white70 : Colors.black87,
+                            color: Theme.of(context).colorScheme.onSurface,
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -198,20 +218,22 @@ class _MfaScreenState extends State<MfaScreen> {
                           runSpacing: 10,
                           children: [
                             if (!_enabled)
-                              FilledButton.icon(
+                              EduFlowPillButton(
                                 onPressed: _startSetup,
-                                icon: const Icon(Icons.qr_code_2_rounded),
-                                label: const Text('Set it up'),
+                                icon: Icons.qr_code_2_rounded,
+                                label: 'Set it up',
                               )
                             else ...[
                               OutlinedButton.icon(
                                 onPressed: _regenerate,
-                                icon: const Icon(Icons.password_rounded),
+                                icon: const EduFlowIcon(Icons.password_rounded),
                                 label: const Text('New recovery codes'),
                               ),
                               TextButton.icon(
                                 onPressed: _disable,
-                                icon: const Icon(Icons.lock_open_rounded),
+                                icon: const EduFlowIcon(
+                                  Icons.lock_open_rounded,
+                                ),
                                 label: const Text('Turn it off'),
                               ),
                             ],
@@ -257,80 +279,80 @@ class _SetupDialogState extends State<_SetupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      title: const Text('Set up two-factor sign-in'),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'In your authenticator app choose "Add account", then "Enter a setup key", and paste this:',
-                  style: TextStyle(fontSize: 13),
+    return EduFlowFormSheet(
+      title: 'Set up two-factor sign-in',
+      icon: Icons.security_outlined,
+      body: Form(
+        key: _key,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'In your authenticator app choose "Add account", then "Enter a setup key", and paste this:',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primary
+                      .withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary
-                        .withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: SelectableText(
-                          widget.secret,
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 13,
-                          ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        widget.secret,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
                         ),
                       ),
-                      IconButton(
-                        tooltip: 'Copy the key',
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: widget.secret));
-                        },
-                      ),
-                    ],
-                  ),
+                    ),
+                    IconButton(
+                      tooltip: 'Copy the key',
+                      icon: const EduFlowIcon(Icons.copy_rounded, size: 18),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: widget.secret));
+                      },
+                    ),
+                  ],
                 ),
-                if (widget.otpauthUrl != null) ...[
-                  const SizedBox(height: 10),
-                  SelectableText(
-                    'Or paste this link into the app: ${widget.otpauthUrl}',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _code,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Code from the app',
-                    hintText: '123456',
-                  ),
-                  validator: (v) {
-                    final text = (v ?? '').trim();
-                    if (text.length < 6) return 'Enter the six-digit code';
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Nothing changes until this code is confirmed, so a mistake here cannot lock you out.',
-                  style: TextStyle(fontSize: 11),
+              ),
+              if (widget.otpauthUrl != null) ...[
+                const SizedBox(height: 10),
+                SelectableText(
+                  'Or paste this link into the app: ${widget.otpauthUrl}',
+                  style: const TextStyle(fontSize: 11),
                 ),
               ],
-            ),
+              const SizedBox(height: 16),
+              TextFormField(
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                controller: _code,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  label: StudentFormLabel('Code from the app', required: true),
+                  hintText: '123456',
+                ),
+                validator: (v) {
+                  final text = (v ?? '').trim();
+                  if (text.length < 6) return 'Enter the six-digit code';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Nothing changes until this code is confirmed, so a mistake here cannot lock you out.',
+                style: TextStyle(fontSize: 11),
+              ),
+            ],
           ),
         ),
       ),
@@ -378,27 +400,26 @@ class _CodeDialogState extends State<_CodeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 400,
-        child: Form(
-          key: _key,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(widget.body, style: const TextStyle(fontSize: 13)),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _code,
-                decoration: const InputDecoration(labelText: 'Code'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Enter a code' : null,
-              ),
-            ],
-          ),
+    return EduFlowFormSheet(
+      title: widget.title,
+      icon: Icons.security_outlined,
+      body: Form(
+        key: _key,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.body, style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: 12),
+            TextFormField(
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              controller: _code,
+              decoration: const InputDecoration(
+                  label: StudentFormLabel('Code', required: true)),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Enter a code' : null,
+            ),
+          ],
         ),
       ),
       actions: [

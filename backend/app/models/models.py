@@ -358,6 +358,7 @@ class Subject(Base):
     credits = Column(Float, default=1.0)
     teacher_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     syllabus_description = Column(Text, nullable=True)
+    color_key = Column(String(16), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     teacher = relationship("User", foreign_keys=[teacher_id])

@@ -1,5 +1,5 @@
 from datetime import datetime, date
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -250,6 +250,7 @@ class StudentUpdate(BaseModel):
     dob: Optional[date] = None
     gender: Optional[str] = None
     blood_group: Optional[str] = None
+    address: Optional[str] = None
     class_id: Optional[int] = None
     shift_id: Optional[int] = None
     roll_number: Optional[str] = None
@@ -275,6 +276,7 @@ class StudentOut(BaseModel):
     dob: Optional[date]
     gender: Optional[str]
     blood_group: Optional[str]
+    address: Optional[str] = None
     phone: Optional[str]
     parent_name: Optional[str]
     parent_phone: Optional[str]
@@ -299,8 +301,8 @@ class TeacherCreate(BaseModel):
     specialization: Optional[str] = None
     designation: Optional[str] = "Senior Faculty"
     employment_type: Optional[str] = "permanent"  # permanent, visiting_lecturer, adjunct, tutor
-    max_weekly_hours: Optional[float] = 24.0
-    hourly_rate: Optional[float] = 0.0
+    max_weekly_hours: Optional[float] = Field(default=24.0, ge=0, le=168)
+    hourly_rate: Optional[float] = Field(default=0.0, ge=0)
 
 
 class TeacherUpdate(BaseModel):
@@ -340,6 +342,9 @@ class TeacherOut(BaseModel):
 
 
 # ---------------- Subjects & Timetable ----------------
+SubjectColorKey = Literal["blue", "teal", "green", "amber", "rose", "violet", "slate"]
+
+
 class SubjectCreate(BaseModel):
     name: str
     code: Optional[str] = None
@@ -347,6 +352,7 @@ class SubjectCreate(BaseModel):
     credits: float = 1.0
     teacher_id: Optional[int] = None
     syllabus_description: Optional[str] = None
+    color_key: Optional[SubjectColorKey] = None
 
 
 class SubjectOut(BaseModel):
@@ -359,6 +365,7 @@ class SubjectOut(BaseModel):
     teacher_id: Optional[int]
     teacher_name: Optional[str] = None
     syllabus_description: Optional[str]
+    color_key: Optional[SubjectColorKey] = None
 
     class Config:
         from_attributes = True
@@ -383,6 +390,8 @@ class TimetableSlotOut(BaseModel):
     class_name: Optional[str] = None
     subject_id: Optional[int] = None
     subject_name: Optional[str] = None
+    subject_color_key: Optional[SubjectColorKey] = None
+    supports_update: bool = False
     shift_id: Optional[int] = None
     shift_name: Optional[str] = None
     teacher_id: Optional[int] = None

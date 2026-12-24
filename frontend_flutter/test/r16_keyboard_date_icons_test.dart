@@ -8,7 +8,8 @@ import 'package:eduflow_app/widgets/eduflow_icon_map.dart';
 import 'package:eduflow_app/widgets/eduflow_canvas_glyphs.dart';
 
 void main() {
-  testWidgets('keyboard keeps last form field above inset at 320', (t) async {
+  testWidgets('keyboard keeps last bottom-sheet form field above inset at 320',
+      (t) async {
     t.view.physicalSize = const Size(320, 800);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -17,7 +18,7 @@ void main() {
         home: Scaffold(
             body: Builder(
                 builder: (ctx) => TextButton(
-                    onPressed: () => showEduFlowPage(
+                    onPressed: () => showEduFlowForm(
                         context: ctx,
                         builder: (_) => EduFlowFormSheet(
                                 title: 'Edit',
@@ -39,6 +40,7 @@ void main() {
                     child: const Text('Open'))))));
     await t.tap(find.text('Open'));
     await t.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
     final field = find.byKey(const ValueKey('field-12'));
     await t.ensureVisible(field);
     await t.tap(field);
@@ -78,7 +80,7 @@ void main() {
     await t.tap(find.text('Date'));
     await t.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
-    await t.tap(find.widgetWithText(DropdownButtonFormField<int>, 'Year'));
+    await t.tap(find.byKey(const ValueKey('eduflow-year-select')));
     await t.pumpAndSettle();
     await t.tap(find.text('2025').last);
     await t.pumpAndSettle();

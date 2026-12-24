@@ -9,7 +9,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('repeated tabs keep one mounted route and integer back history',
+  testWidgets('repeated peers retain one instance but Back returns to Home',
       (t) async {
     t.view.physicalSize = const Size(390, 840);
     t.view.devicePixelRatio = 1;
@@ -33,10 +33,12 @@ void main() {
       expect(find.byType(TeachersScreen, skipOffstage: false), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      expect(find.byType(StudentsScreen), findsOneWidget);
-      await t.binding.handlePopRoute();
-      await t.pumpAndSettle();
-      expect(find.byType(TeachersScreen), findsOneWidget);
+      expect(find.byType(StudentsScreen), findsNothing);
+      expect(find.byType(TeachersScreen), findsNothing);
+      expect(find.byKey(const ValueKey('shell-page-title')), findsOneWidget);
+      expect(
+          t.widget<Text>(find.byKey(const ValueKey('shell-page-title'))).data,
+          'EduFlow');
       expect(t.takeException(), isNull);
     },
         () => MockClient((r) async => http.Response(

@@ -23,6 +23,7 @@ Future<void> _open(
   ));
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
+  expect(find.byType(BottomSheet), findsOneWidget);
 }
 
 Finder _field(String label) => find.descendant(

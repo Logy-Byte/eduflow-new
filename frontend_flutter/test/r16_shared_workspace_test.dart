@@ -60,10 +60,11 @@ void main() {
     });
   }
   testWidgets(
-      'unsaved page: safe back, keep editing, discard and return result',
+      'unsaved sheet: safe back, keep editing, discard and return result',
       (t) async {
-    await t.binding.setSurfaceSize(const Size(320, 800));
-    addTearDown(() => t.binding.setSurfaceSize(null));
+    t.view.physicalSize = const Size(320, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
     String? result;
     await t.pumpWidget(MaterialApp(
         theme: AppConstants.lightTheme,
@@ -72,7 +73,7 @@ void main() {
                 builder: (context) => TextButton(
                     child: const Text('Open'),
                     onPressed: () async {
-                      result = await showEduFlowPage<String>(
+                      result = await showEduFlowForm<String>(
                           context: context,
                           builder: (ctx) => EduFlowDirtyGuard(
                               dirty: true,
@@ -88,6 +89,7 @@ void main() {
                     })))));
     await t.tap(find.text('Open'));
     await t.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
     await t.tap(find.text('Cancel draft'));
     await t.pumpAndSettle();
     expect(find.text('Unsaved changes'), findsOneWidget);

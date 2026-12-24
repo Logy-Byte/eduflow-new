@@ -1,4 +1,17 @@
+import '../widgets/eduflow_date_picker.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/service_directory_controls.dart';
+import '../widgets/module_directory_row.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/eduflow_scroll_fab.dart';
+import '../widgets/eduflow_search_select.dart';
+import '../widgets/eduflow_icon.dart';
+import '../widgets/eduflow_form_sheet.dart';
+import '../widgets/eduflow_edit_guard.dart';
+
 import 'package:flutter/material.dart';
+import '../widgets/student_form_controls.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_service.dart';
@@ -21,6 +34,43 @@ class _CampusOpsScreenState extends State<CampusOpsScreen> {
   static const _severities = ['minor', 'moderate', 'serious'];
 
   String _tab = 'Incidents';
+  String _query = '';
+  final _searchController = TextEditingController();
+  final _searchKey = GlobalKey<RoundedExpandableSearchState>();
+  List<dynamic> get _shownIncidents => _incidents
+      .where((r) =>
+          _query.trim().isEmpty ||
+          (r is Map &&
+              [r['student_name'], r['class_name'], r['category'], r['severity']]
+                  .any((v) =>
+                      v
+                          ?.toString()
+                          .toLowerCase()
+                          .contains(_query.trim().toLowerCase()) ==
+                      true)))
+      .toList();
+  List<dynamic> get _shownSlots => _slots
+      .where((r) =>
+          _query.trim().isEmpty ||
+          (r is Map &&
+              [r['student_name'], r['teacher_name'], r['status']].any((v) =>
+                  v
+                      ?.toString()
+                      .toLowerCase()
+                      .contains(_query.trim().toLowerCase()) ==
+                  true)))
+      .toList();
+  List<dynamic> get _shownSurveys => _surveys
+      .where((r) =>
+          _query.trim().isEmpty ||
+          (r is Map &&
+              [r['title'], r['audience']].any((v) =>
+                  v
+                      ?.toString()
+                      .toLowerCase()
+                      .contains(_query.trim().toLowerCase()) ==
+                  true)))
+      .toList();
   bool _isLoading = true;
   String _statusFilter = 'All';
   List<dynamic> _incidents = [];
@@ -35,13 +85,22 @@ class _CampusOpsScreenState extends State<CampusOpsScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     setState(() => _isLoading = true);
     try {
       if (_tab == 'Incidents') {
-        final res = await ApiService().get('/campus/incidents', queryParams: {
-          if (_statusFilter != 'All') 'status': _statusFilter.toLowerCase(),
-        });
+        final res = await ApiService().get(
+          '/campus/incidents',
+          queryParams: {
+            if (_statusFilter != 'All') 'status': _statusFilter.toLowerCase(),
+          },
+        );
         if (!mounted) return;
         setState(() {
           _incidents = res is List ? res : [];
@@ -100,12 +159,10 @@ class _CampusOpsScreenState extends State<CampusOpsScreen> {
   Future<void> _reportIncident() async {
     await _loadPeople();
     if (!mounted) return;
-    final values = await showDialog<Map<String, dynamic>>(
+    final values = await showEduFlowForm<Map<String, dynamic>>(
       context: context,
-      builder: (ctx) => _IncidentDialog(
-        students: _students,
-        severities: _severities,
-      ),
+      builder: (ctx) =>
+          _IncidentDialog(students: _students, severities: _severities),
     );
     if (values == null) return;
     try {
@@ -117,30 +174,33 @@ class _CampusOpsScreenState extends State<CampusOpsScreen> {
     }
   }
 
-  Future<void> _resolveIncident(Map<String, dynamic> incident) async {
+  Future<bool> _resolveIncident(Map<String, dynamic> incident) async {
     final closing = incident['status'] != 'closed';
-    final values = await showDialog<Map<String, dynamic>>(
+    final values = await showEduFlowForm<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => _ResolveIncidentDialog(
         closing: closing,
         actionTaken: incident['action_taken']?.toString() ?? '',
+        studentName: incident['student_name']?.toString() ?? 'Student',
+        incidentDate: _day(incident['incident_date']),
       ),
     );
-    if (values == null) return;
+    if (values == null) return false;
     try {
-      await ApiService().put(
-          '/campus/incidents/${incident['id']}', values);
+      await ApiService().put('/campus/incidents/${incident['id']}', values);
       _toast(closing ? 'Incident closed' : 'Incident reopened');
       await _load();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
   Future<void> _requestSlot() async {
     await _loadPeople();
     if (!mounted) return;
-    final values = await showDialog<Map<String, dynamic>>(
+    final values = await showEduFlowForm<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => _SlotDialog(students: _students, staff: _staff),
     );
@@ -154,18 +214,22 @@ class _CampusOpsScreenState extends State<CampusOpsScreen> {
     }
   }
 
-  Future<void> _decideSlot(Map<String, dynamic> slot, String status) async {
+  Future<bool> _decideSlot(Map<String, dynamic> slot, String status) async {
     try {
-      await ApiService().put('/campus/ptm/slots/${slot['id']}', {'status': status});
+      await ApiService().put('/campus/ptm/slots/${slot['id']}', {
+        'status': status,
+      });
       _toast('Slot $status');
       await _load();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
   Future<void> _newSurvey() async {
-    final values = await showDialog<Map<String, dynamic>>(
+    final values = await showEduFlowForm<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => const _SurveyDialog(),
     );
@@ -181,7 +245,9 @@ class _CampusOpsScreenState extends State<CampusOpsScreen> {
 
   Future<void> _surveySummary(Map<String, dynamic> survey) async {
     try {
-      final res = await ApiService().get('/campus/surveys/${survey['id']}/summary');
+      final res = await ApiService().get(
+        '/campus/surveys/${survey['id']}/summary',
+      );
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -197,17 +263,6 @@ class _CampusOpsScreenState extends State<CampusOpsScreen> {
     return value.toString().split('T').first;
   }
 
-  static Color _severityColour(String severity) {
-    switch (severity) {
-      case 'serious':
-        return Colors.red;
-      case 'moderate':
-        return Colors.orange;
-      default:
-        return Colors.blueGrey;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -219,283 +274,323 @@ class _CampusOpsScreenState extends State<CampusOpsScreen> {
       subtitle: 'Incidents, parent-teacher meetings and surveys',
       icon: Icons.apartment_rounded,
       onReload: _load,
+      refreshEnabled: !_isLoading,
       floatingActionButton: _fabFor(canManage, canRunSurveys),
       body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            EduFlowFilterTabs<String>(
-              items: _tabs,
-              selectedItem: _tab,
-              labelBuilder: (t) => t,
-              onSelected: (t) {
-                setState(() => _tab = t);
-                _load();
-              },
-            ),
-            if (_tab == 'Incidents') ...[
-              const SizedBox(height: 12),
-              EduFlowFilterTabs<String>(
-                items: const ['All', 'Open', 'Closed'],
-                selectedItem: _statusFilter,
-                labelBuilder: (t) => t,
-                onSelected: (t) {
-                  setState(() => _statusFilter = t);
-                  _load();
-                },
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: LayoutBuilder(builder: (context, constraints) {
+          // A short/landscape content pane cannot spend four vertical rows on
+          // controls. Size against this pane (not the overall display): the
+          // same search, record count, tabs and filter share two rows only
+          // when they can fit, preserving an unobstructed scroll extent.
+          final shortWide =
+              constraints.maxHeight < 360 && constraints.maxWidth >= 560;
+          final search = RoundedExpandableSearch(
+            key: _searchKey,
+            controller: _searchController,
+            initiallyExpanded: true,
+            hintText: 'Search campus records…',
+            tooltip: 'Search campus records',
+            onChanged: (q) => setState(() => _query = q),
+          );
+          final count = Text(
+            'Records: ${(_tab == 'Incidents' ? _shownIncidents : _tab == 'PTM slots' ? _shownSlots : _shownSurveys).length}',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
+          );
+          final tabs = EduFlowFilterTabs<String>(
+            items: _tabs,
+            selectedItem: _tab,
+            labelBuilder: (t) => t,
+            onSelected: (t) {
+              setState(() => _tab = t);
+              _load();
+            },
+          );
+          final status = EduFlowFilterMenu<String>(
+            items: const ['All', 'Open', 'Closed'],
+            selectedItem: _statusFilter,
+            labelBuilder: (t) => t,
+            onSelected: (t) {
+              setState(() => _statusFilter = t);
+              _load();
+            },
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (shortWide)
+                Row(
+                  children: [
+                    Expanded(flex: 3, child: search),
+                    if (!_isLoading) ...[
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: count,
+                        ),
+                      ),
+                    ],
+                  ],
+                )
+              else ...[
+                search,
+                const SizedBox(height: 10),
+                if (!_isLoading) count,
+              ],
+              SizedBox(height: shortWide ? 8 : 10),
+              if (shortWide && _tab == 'Incidents')
+                Row(
+                  children: [
+                    Expanded(flex: 3, child: tabs),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: status,
+                      ),
+                    ),
+                  ],
+                )
+              else ...[
+                tabs,
+                if (_tab == 'Incidents') ...[
+                  const SizedBox(height: 12),
+                  status,
+                ],
+              ],
+              SizedBox(height: shortWide ? 8 : 16),
+              Expanded(
+                child: _isLoading
+                    ? const Center(child: EduFlowLoadingIndicator())
+                    : _tab == 'Incidents'
+                        ? _incidentsList(canManage, isDark)
+                        : _tab == 'PTM slots'
+                            ? _slotsList(canManage, isDark)
+                            : _surveysList(canRunSurveys, isDark),
               ),
             ],
-            const SizedBox(height: 16),
-            Expanded(
-              child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _tab == 'Incidents'
-                      ? _incidentsList(canManage, isDark)
-                      : _tab == 'PTM slots'
-                          ? _slotsList(canManage, isDark)
-                          : _surveysList(canRunSurveys, isDark),
-            ),
-          ],
-        ),
+          );
+        }),
       ),
     );
   }
 
   Widget? _fabFor(bool canManage, bool canRunSurveys) {
     if (_tab == 'Incidents' && canManage) {
-      return FloatingActionButton.extended(
+      return EduFlowAdaptiveFab(
         onPressed: _reportIncident,
-        icon: const Icon(Icons.add),
+        icon: const EduFlowIcon(Icons.add),
         label: const Text('Report an incident'),
       );
     }
     if (_tab == 'PTM slots') {
-      return FloatingActionButton.extended(
+      return EduFlowAdaptiveFab(
         onPressed: _requestSlot,
-        icon: const Icon(Icons.add),
+        icon: const EduFlowIcon(Icons.add),
         label: const Text('Request a slot'),
       );
     }
     if (_tab == 'Surveys' && canRunSurveys) {
-      return FloatingActionButton.extended(
+      return EduFlowAdaptiveFab(
         onPressed: _newSurvey,
-        icon: const Icon(Icons.add),
+        icon: const EduFlowIcon(Icons.add),
         label: const Text('New survey'),
       );
     }
     return null;
   }
 
-  Widget _empty(String message, bool isDark) {
-    return Center(
-      child: Text(
-        message,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-            fontSize: 13, color: isDark ? Colors.white60 : Colors.black54),
-      ),
-    );
-  }
+  Widget _empty(String message, bool isDark) => ServiceDirectoryEmpty(
+        icon: _tab == 'Incidents'
+            ? Icons.report_gmailerrorred_rounded
+            : _tab == 'PTM slots'
+                ? Icons.event_available_rounded
+                : Icons.poll_rounded,
+        title: _query.trim().isNotEmpty
+            ? 'No matching records.'
+            : 'No records yet',
+        message: _query.trim().isNotEmpty ? null : message,
+      );
 
   Widget _incidentsList(bool canManage, bool isDark) {
-    if (_incidents.isEmpty) {
+    if (_shownIncidents.isEmpty) {
       return _empty(
-          'No incidents recorded here. An incident is the student, what happened, how serious it was and what the school did about it.',
-          isDark);
+        'No incidents recorded here. An incident is the student, what happened, how serious it was and what the school did about it.',
+        isDark,
+      );
     }
-    return ListView.separated(
-      itemCount: _incidents.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+    return EduFlowPagedModuleList(
+      key: const ValueKey('campus-incidents'),
+      resetKey: '$_query:$_statusFilter',
+      totalItems: _shownIncidents.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 4),
       itemBuilder: (context, i) {
-        final incident = _incidents[i] as Map<String, dynamic>;
-        final severity = incident['severity']?.toString() ?? 'minor';
-        final colour = _severityColour(severity);
+        final incident = _shownIncidents[i] as Map<String, dynamic>;
+        final rawSeverity = incident['severity']?.toString() ?? '';
+        final severity = switch (rawSeverity) {
+          'low' || 'minor' => 'Minor',
+          'medium' || 'moderate' => 'Moderate',
+          'high' || 'serious' => 'Serious',
+          _ => rawSeverity.isEmpty ? 'Not recorded' : rawSeverity
+        };
         final closed = incident['status'] == 'closed';
-        return EduFlowModuleCard(
-          child: ListTile(
-            leading: Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: colour.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.report_gmailerrorred_rounded,
-                  color: colour, size: 20),
-            ),
-            title: Text(
-              '${incident['student_name'] ?? 'Student ${incident['student_id']}'}'
-              '${incident['class_name'] != null ? ' · ${incident['class_name']}' : ''}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text([
-                  _day(incident['incident_date']),
-                  if (incident['category'] != null)
-                    incident['category'].toString(),
-                  severity,
-                ].join(' · ')),
-                if (incident['description'] != null)
-                  Text(incident['description'].toString(),
-                      style: const TextStyle(fontSize: 12)),
-                if (incident['action_taken'] != null)
-                  Text('Action: ${incident['action_taken']}',
-                      style: const TextStyle(fontSize: 12)),
-              ],
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: (closed ? Colors.green : Colors.orange)
-                        .withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(closed ? 'Closed' : 'Open',
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: closed ? Colors.green : Colors.orange)),
-                ),
-                if (canManage)
-                  IconButton(
-                    tooltip: closed ? 'Reopen' : 'Close with an action taken',
-                    icon: Icon(closed
-                        ? Icons.lock_open_rounded
-                        : Icons.check_circle_outline_rounded),
-                    onPressed: () => _resolveIncident(incident),
-                  ),
-              ],
-            ),
-          ),
+        final title =
+            '${incident['student_name'] ?? 'Student name unavailable'}';
+        final recordActions = <ModuleDirectoryAction>[
+          if (canManage)
+            ModuleDirectoryAction(
+                closed
+                    ? Icons.lock_open_rounded
+                    : Icons.check_circle_outline_rounded,
+                closed ? 'Reopen' : 'Close with an action taken',
+                () => _resolveIncident(incident),
+                runFromDetail: () => _resolveIncident(incident))
+        ];
+        void open([Object? identity]) => showReadOnlyRecord(context,
+            titleHeroTag: identity,
+            heading: 'Incident details',
+            title: title,
+            icon: Icons.report_gmailerrorred_rounded,
+            fields: {
+              'Class': incident['class_name'],
+              'Date': _day(incident['incident_date']),
+              'Category': incident['category'],
+              'Severity': severity,
+              'Description': incident['description'],
+              'Action taken': incident['action_taken'],
+              'Status': closed ? 'Closed' : 'Open',
+            },
+            actions: recordActions);
+        return ModuleDirectoryRow(
+          title: title,
+          icon: Icons.report_gmailerrorred_rounded,
+          caption:
+              '${closed ? 'Closed' : 'Open'} · ${incident['category'] ?? severity}',
+          captionColor: isDark
+              ? (closed ? Colors.green.shade300 : Colors.orange.shade300)
+              : (closed ? Colors.green.shade800 : Colors.orange.shade900),
+          menuTooltip: 'Incident actions',
+          onOpenWithIdentity: open,
+          actions: recordActions,
         );
       },
     );
   }
 
   Widget _slotsList(bool canManage, bool isDark) {
-    if (_slots.isEmpty) {
+    if (_shownSlots.isEmpty) {
       return _empty(
-          'No parent-teacher slots yet. A slot is a teacher, a student, a date and a time, and the teacher or the office confirms it.',
-          isDark);
+        'No parent-teacher slots yet. A slot is a teacher, a student, a date and a time, and the teacher or the office confirms it.',
+        isDark,
+      );
     }
-    return ListView.separated(
-      itemCount: _slots.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+    return EduFlowPagedModuleList(
+      key: const ValueKey('campus-slots'),
+      resetKey: '$_query:$_statusFilter',
+      totalItems: _shownSlots.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 4),
       itemBuilder: (context, i) {
-        final slot = _slots[i] as Map<String, dynamic>;
+        final slot = _shownSlots[i] as Map<String, dynamic>;
         final status = slot['status']?.toString() ?? 'requested';
-        final colour = status == 'confirmed'
-            ? Colors.green
-            : status == 'cancelled'
-                ? Colors.red
-                : status == 'completed'
-                    ? Colors.blue
-                    : Colors.orange;
-        return EduFlowModuleCard(
-          child: ListTile(
-            leading: Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: colour.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.event_available_rounded, color: colour, size: 20),
-            ),
-            title: Text(
-              '${slot['student_name'] ?? 'Student ${slot['student_id']}'}'
-              '${slot['teacher_name'] != null ? ' with ${slot['teacher_name']}' : ''}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            subtitle: Text([
-              _day(slot['meeting_date']),
-              '${slot['start_time']} - ${slot['end_time']}',
-              if (slot['notes'] != null) slot['notes'].toString(),
-            ].join(' · ')),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: colour.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(status,
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: colour)),
-                ),
-                if (canManage && status != 'cancelled') ...[
-                  if (status == 'requested')
-                    TextButton(
-                      onPressed: () => _decideSlot(slot, 'confirmed'),
-                      child: const Text('Confirm'),
-                    ),
-                  if (status == 'confirmed')
-                    TextButton(
-                      onPressed: () => _decideSlot(slot, 'completed'),
-                      child: const Text('Done'),
-                    ),
-                  IconButton(
-                    tooltip: 'Cancel',
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => _decideSlot(slot, 'cancelled'),
-                  ),
-                ],
-              ],
-            ),
-          ),
+        final title = '${slot['student_name'] ?? 'Student name unavailable'}';
+        final recordActions = <ModuleDirectoryAction>[
+          if (canManage &&
+              (status == 'requested' || status == 'confirmed')) ...[
+            if (status == 'requested')
+              ModuleDirectoryAction(Icons.check_circle_outline_rounded,
+                  'Confirm', () => _decideSlot(slot, 'confirmed'),
+                  runFromDetail: () => _decideSlot(slot, 'confirmed')),
+            if (status == 'confirmed')
+              ModuleDirectoryAction(Icons.check_rounded, 'Done',
+                  () => _decideSlot(slot, 'completed'),
+                  runFromDetail: () => _decideSlot(slot, 'completed')),
+            ModuleDirectoryAction(Icons.close_rounded, 'Cancel appointment',
+                () => _decideSlot(slot, 'cancelled'),
+                destructive: true,
+                runFromDetail: () => _decideSlot(slot, 'cancelled')),
+          ]
+        ];
+        void open([Object? identity]) => showReadOnlyRecord(context,
+            titleHeroTag: identity,
+            heading: 'Parent-teacher slot',
+            title: title,
+            icon: Icons.event_available_rounded,
+            fields: {
+              'Teacher': slot['teacher_name'],
+              'Date': _day(slot['meeting_date']),
+              'Time': '${slot['start_time'] ?? ''} – ${slot['end_time'] ?? ''}',
+              'Notes': slot['notes'],
+              'Status': status,
+            },
+            actions: recordActions);
+        return ModuleDirectoryRow(
+          title: title,
+          icon: Icons.event_available_rounded,
+          caption:
+              '${_day(slot['meeting_date'])} · ${slot['start_time'] ?? ''} · $status',
+          captionColor: status == 'cancelled'
+              ? (isDark ? Colors.red.shade300 : Colors.red.shade800)
+              : status == 'confirmed' || status == 'completed'
+                  ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
+                  : null,
+          menuTooltip: 'Slot actions',
+          onOpenWithIdentity: open,
+          actions: recordActions,
         );
       },
     );
   }
 
   Widget _surveysList(bool canRunSurveys, bool isDark) {
-    if (_surveys.isEmpty) {
+    if (_shownSurveys.isEmpty) {
       return _empty(
-          'No surveys yet. A survey is a short set of questions sent to parents, students or staff, with the answers tallied here.',
-          isDark);
+        'No surveys yet. A survey is a short set of questions sent to parents, students or staff, with the answers tallied here.',
+        isDark,
+      );
     }
-    return ListView.separated(
-      itemCount: _surveys.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+    return EduFlowPagedModuleList(
+      key: const ValueKey('campus-surveys'),
+      resetKey: '$_query:$_statusFilter',
+      totalItems: _shownSurveys.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 4),
       itemBuilder: (context, i) {
-        final survey = _surveys[i] as Map<String, dynamic>;
+        final survey = _shownSurveys[i] as Map<String, dynamic>;
         final open = survey['is_open'] == true;
-        return EduFlowModuleCard(
-          child: ListTile(
-            leading: Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: (open ? Colors.green : Colors.grey).withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.poll_rounded,
-                  color: open ? Colors.green : Colors.grey, size: 20),
-            ),
-            title: Text(survey['title']?.toString() ?? 'Survey',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text([
-              survey['audience']?.toString() ?? 'parents',
-              '${survey['question_count'] ?? 0} question(s)',
-              '${survey['response_count'] ?? 0} response(s)',
-              open ? 'open' : 'closed',
-            ].join(' · ')),
-            trailing: canRunSurveys
-                ? TextButton(
-                    onPressed: () => _surveySummary(survey),
-                    child: const Text('Results'),
-                  )
-                : null,
-          ),
+        final title = survey['title']?.toString() ?? 'Survey';
+        final recordActions = <ModuleDirectoryAction>[
+          if (canRunSurveys)
+            ModuleDirectoryAction(
+                Icons.poll_rounded, 'Results', () => _surveySummary(survey),
+                runFromDetail: () async {
+              await _surveySummary(survey);
+              return false;
+            })
+        ];
+        void openDetails([Object? identity]) => showReadOnlyRecord(context,
+            titleHeroTag: identity,
+            heading: 'Survey details',
+            title: title,
+            icon: Icons.poll_rounded,
+            fields: {
+              'Audience': survey['audience'] ?? 'parents',
+              'Questions': survey['question_count'] ?? 0,
+              'Responses': survey['response_count'] ?? 0,
+              'Status': open ? 'Open' : 'Closed',
+            },
+            actions: recordActions);
+        return ModuleDirectoryRow(
+          title: title,
+          icon: Icons.poll_rounded,
+          caption:
+              '${open ? 'Open' : 'Closed'} · ${survey['response_count'] ?? 0} response(s)',
+          captionColor: open
+              ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
+              : null,
+          menuTooltip: 'Survey actions',
+          onOpenWithIdentity: openDetails,
+          actions: recordActions,
         );
       },
     );
@@ -514,7 +609,6 @@ class _IncidentDialog extends StatefulWidget {
 
 class _IncidentDialogState extends State<_IncidentDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _search = TextEditingController();
   final _category = TextEditingController();
   final _description = TextEditingController();
   final _action = TextEditingController();
@@ -524,159 +618,157 @@ class _IncidentDialogState extends State<_IncidentDialog> {
 
   @override
   void dispose() {
-    _search.dispose();
     _category.dispose();
     _description.dispose();
     _action.dispose();
     super.dispose();
   }
 
-  List<Map<String, dynamic>> get _filtered {
-    final term = _search.text.trim().toLowerCase();
-    if (term.isEmpty) return widget.students;
-    return widget.students.where((s) {
-      final name = s['full_name']?.toString().toLowerCase() ?? '';
-      final roll = s['roll_number']?.toString().toLowerCase() ?? '';
-      return name.contains(term) || roll.contains(term);
-    }).toList();
-  }
-
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Report an incident'),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: _search,
-                decoration: const InputDecoration(
-                  labelText: 'Search students',
-                  prefixIcon: Icon(Icons.search),
+    final valid = _studentId != null &&
+        _category.text.trim().isNotEmpty &&
+        _description.text.trim().isNotEmpty;
+    return EduFlowDirtyGuard(
+        dirty: _studentId != null ||
+            _severity != 'minor' ||
+            [_category, _description, _action].any((c) => c.text.isNotEmpty) ||
+            !DateUtils.isSameDay(_date, DateTime.now()),
+        child: EduFlowFormSheet(
+          title: 'Report an incident',
+          icon: Icons.fact_check_outlined,
+          body: Form(
+            key: _formKey,
+            onChanged: () => setState(() {}),
+            autovalidateMode: AutovalidateMode.onUnfocus,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                EduFlowSearchSelect<int>(
+                  value: _studentId,
+                  validator: (v) => v == null ? 'Choose the student' : null,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  decoration: const InputDecoration(
+                      label:
+                          StudentFormLabel('Choose a student', required: true),
+                      prefixIcon: EduFlowIcon(Icons.person_search_outlined)),
+                  items: widget.students
+                      .map((student) => DropdownMenuItem<int>(
+                            value: student['id'] as int,
+                            child: Text([
+                              student['full_name']?.toString() ?? 'Student',
+                              if (student['roll_number'] != null)
+                                'roll ${student['roll_number']}',
+                            ].join(' · ')),
+                          ))
+                      .toList(),
+                  onChanged: (v) => setState(() => _studentId = v),
                 ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                height: 130,
-                child: _filtered.isEmpty
-                    ? const Center(
-                        child: Text('No students match that search.',
-                            style: TextStyle(fontSize: 13)))
-                    : ListView.builder(
-                        itemCount: _filtered.length,
-                        itemBuilder: (context, i) {
-                          final student = _filtered[i];
-                          final id = student['id'] as int;
-                          return RadioListTile<int>(
-                            dense: true,
-                            value: id,
-                            // ignore: deprecated_member_use
-                            groupValue: _studentId,
-                            title: Text(
-                                student['full_name']?.toString() ?? '',
-                                style: const TextStyle(fontSize: 13)),
-                            // ignore: deprecated_member_use
-                            onChanged: (v) => setState(() => _studentId = v),
-                          );
-                        },
-                      ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _severity,
-                      decoration: const InputDecoration(labelText: 'Severity'),
-                      items: widget.severities
-                          .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                          .toList(),
-                      onChanged: (v) => setState(() => _severity = v ?? 'minor'),
-                    ),
+                const SizedBox(height: 8),
+                EduFlowSearchSelect<String>(
+                  initialValue: _severity,
+                  decoration: const InputDecoration(labelText: 'Severity'),
+                  items: widget.severities
+                      .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                      .toList(),
+                  onChanged: (v) => setState(() => _severity = v ?? 'minor'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await showEduFlowDatePicker(
+                      context: context,
+                      initialDate: _date,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2100),
+                    );
+                    if (picked != null) setState(() => _date = picked);
+                  },
+                  icon: const EduFlowIcon(
+                    Icons.calendar_today_rounded,
+                    size: 16,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: _date,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime(2100),
-                        );
-                        if (picked != null) setState(() => _date = picked);
-                      },
-                      icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                      label: Text(_date.toIso8601String().split('T').first),
-                    ),
+                  label: Text(_date.toIso8601String().split('T').first),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  controller: _category,
+                  decoration: const InputDecoration(
+                    label: StudentFormLabel('Category', required: true),
+                    hintText: 'e.g. Uniform, Lateness',
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _category,
-                decoration: const InputDecoration(
-                    labelText: 'Category', hintText: 'e.g. Uniform, Lateness'),
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _description,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'What happened'),
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _action,
-                maxLines: 2,
-                decoration:
-                    const InputDecoration(labelText: 'Action taken (optional)'),
-              ),
-            ],
+                  validator: (v) =>
+                      (v ?? '').trim().isEmpty ? 'Enter a category' : null,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  controller: _description,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                      label: StudentFormLabel('What happened', required: true)),
+                  validator: (v) => (v ?? '').trim().isEmpty
+                      ? 'Describe what happened'
+                      : null,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _action,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Action taken (optional)',
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (!_formKey.currentState!.validate()) return;
-            if (_studentId == null) {
-              EduFlowToast.show(context, 'Choose the student');
-              return;
-            }
-            Navigator.pop(context, {
-              'student_id': _studentId,
-              'severity': _severity,
-              'incident_date': _date.toIso8601String().split('T').first,
-              if (_category.text.trim().isNotEmpty)
-                'category': _category.text.trim(),
-              if (_description.text.trim().isNotEmpty)
-                'description': _description.text.trim(),
-              if (_action.text.trim().isNotEmpty)
-                'action_taken': _action.text.trim(),
-            });
-          },
-          child: const Text('Record incident'),
-        ),
-      ],
-    );
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              icon: const EduFlowIcon(Icons.fact_check_outlined),
+              onPressed: !valid
+                  ? null
+                  : () {
+                      if (!_formKey.currentState!.validate()) return;
+                      if (_studentId == null) {
+                        EduFlowToast.show(context, 'Choose the student');
+                        return;
+                      }
+                      Navigator.pop(context, {
+                        'student_id': _studentId,
+                        'severity': _severity,
+                        'incident_date':
+                            _date.toIso8601String().split('T').first,
+                        if (_category.text.trim().isNotEmpty)
+                          'category': _category.text.trim(),
+                        if (_description.text.trim().isNotEmpty)
+                          'description': _description.text.trim(),
+                        if (_action.text.trim().isNotEmpty)
+                          'action_taken': _action.text.trim(),
+                      });
+                    },
+              label: const Text('Record incident'),
+            ),
+          ],
+        ));
   }
 }
 
 class _ResolveIncidentDialog extends StatefulWidget {
-  const _ResolveIncidentDialog({required this.closing, required this.actionTaken});
+  const _ResolveIncidentDialog({
+    required this.closing,
+    required this.actionTaken,
+    required this.studentName,
+    required this.incidentDate,
+  });
 
   final bool closing;
-  final String actionTaken;
+  final String actionTaken, studentName, incidentDate;
 
   @override
   State<_ResolveIncidentDialog> createState() => _ResolveIncidentDialogState();
@@ -693,43 +785,51 @@ class _ResolveIncidentDialogState extends State<_ResolveIncidentDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.closing ? 'Close this incident' : 'Reopen this incident'),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (widget.closing)
-              const Text(
-                'Say what the school did about it. That is what a parent or an inspector reads later.',
-                style: TextStyle(fontSize: 12),
+    return EduFlowDirtyGuard(
+        dirty: _action.text != widget.actionTaken,
+        child: EduFlowFormSheet(
+          title:
+              widget.closing ? 'Close this incident' : 'Reopen this incident',
+          icon: Icons.fact_check_outlined,
+          subtitle: '${widget.studentName} · ${widget.incidentDate}',
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (widget.closing)
+                const Text(
+                  'Say what the school did about it. That is what a parent or an inspector reads later.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              if (widget.closing) const SizedBox(height: 12),
+              TextField(
+                controller: _action,
+                onChanged: (_) => setState(() {}),
+                maxLines: 3,
+                decoration: InputDecoration(
+                    label: StudentFormLabel('Action taken',
+                        required: widget.closing)),
               ),
-            if (widget.closing) const SizedBox(height: 12),
-            TextField(
-              controller: _action,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Action taken'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              icon: const EduFlowIcon(Icons.check_rounded),
+              onPressed: widget.closing && _action.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(context, {
+                        'status': widget.closing ? 'closed' : 'open',
+                        if (_action.text.trim().isNotEmpty)
+                          'action_taken': _action.text.trim(),
+                      }),
+              label: Text(widget.closing ? 'Close incident' : 'Reopen'),
             ),
           ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, {
-            'status': widget.closing ? 'closed' : 'open',
-            if (_action.text.trim().isNotEmpty)
-              'action_taken': _action.text.trim(),
-          }),
-          child: Text(widget.closing ? 'Close incident' : 'Reopen'),
-        ),
-      ],
-    );
+        ));
   }
 }
 
@@ -766,40 +866,75 @@ class _SlotDialogState extends State<_SlotDialog> {
     return match ? null : 'Use 24-hour HH:MM, e.g. 09:15';
   }
 
+  Future<void> _pickTime(TextEditingController controller) async {
+    final parts = controller.text.split(':');
+    final picked = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay(
+            hour: int.tryParse(parts.first) ?? 9,
+            minute: parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0));
+    if (picked == null || !mounted) return;
+    setState(() => controller.text =
+        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}');
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Request a parent-teacher slot'),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                DropdownButtonFormField<int>(
-                  initialValue: _teacherId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Teacher'),
-                  items: widget.staff
-                      .map((person) => DropdownMenuItem<int>(
+    final valid = _teacherId != null &&
+        _studentId != null &&
+        _timeCheck(_start.text) == null &&
+        _timeCheck(_end.text) == null &&
+        _end.text.compareTo(_start.text) > 0;
+    return EduFlowDirtyGuard(
+        dirty: _teacherId != null ||
+            _studentId != null ||
+            _notes.text.isNotEmpty ||
+            _start.text != '09:00' ||
+            _end.text != '09:15' ||
+            !DateUtils.isSameDay(_date, DateTime.now()),
+        child: EduFlowFormSheet(
+          title: 'Request a parent-teacher slot',
+          icon: Icons.fact_check_outlined,
+          body: Form(
+            key: _formKey,
+            onChanged: () => setState(() {}),
+            autovalidateMode: AutovalidateMode.onUnfocus,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  EduFlowSearchSelect<int>(
+                    initialValue: _teacherId,
+                    validator: (v) => v == null ? 'Choose a teacher' : null,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        label: StudentFormLabel('Teacher', required: true)),
+                    items: widget.staff
+                        .map(
+                          (person) => DropdownMenuItem<int>(
                             value: person['id'] as int,
                             child: Text(
-                                person['full_name']?.toString() ?? 'Staff',
-                                overflow: TextOverflow.ellipsis),
-                          ))
-                      .toList(),
-                  onChanged: (v) => setState(() => _teacherId = v),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<int>(
-                  initialValue: _studentId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Student'),
-                  items: widget.students
-                      .map((student) => DropdownMenuItem<int>(
+                              person['full_name']?.toString() ?? 'Staff',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => setState(() => _teacherId = v),
+                  ),
+                  const SizedBox(height: 10),
+                  EduFlowSearchSelect<int>(
+                    initialValue: _studentId,
+                    validator: (v) => v == null ? 'Choose a student' : null,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        label: StudentFormLabel('Student', required: true)),
+                    items: widget.students
+                        .map(
+                          (student) => DropdownMenuItem<int>(
                             value: student['id'] as int,
                             child: Text(
                               [
@@ -809,82 +944,103 @@ class _SlotDialogState extends State<_SlotDialog> {
                               ].join(' · '),
                               overflow: TextOverflow.ellipsis,
                             ),
-                          ))
-                      .toList(),
-                  onChanged: (v) => setState(() => _studentId = v),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: _date,
-                            firstDate: DateTime(2020),
-                            lastDate: DateTime(2100),
-                          );
-                          if (picked != null) setState(() => _date = picked);
-                        },
-                        icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                        label: Text(_date.toIso8601String().split('T').first),
-                      ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => setState(() => _studentId = v),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showEduFlowDatePicker(
+                        context: context,
+                        initialDate: _date,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null) setState(() => _date = picked);
+                    },
+                    icon: const EduFlowIcon(
+                      Icons.calendar_today_rounded,
+                      size: 16,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _start,
-                        decoration: const InputDecoration(labelText: 'Start'),
-                        validator: _timeCheck,
+                    label: Text(_date.toIso8601String().split('T').first),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          autovalidateMode: AutovalidateMode.onUserInteraction,
+                          controller: _start,
+                          readOnly: true,
+                          onTap: () => _pickTime(_start),
+                          decoration: const InputDecoration(
+                              label: StudentFormLabel('Start', required: true)),
+                          validator: _timeCheck,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _end,
-                        decoration: const InputDecoration(labelText: 'End'),
-                        validator: _timeCheck,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          autovalidateMode: AutovalidateMode.onUserInteraction,
+                          controller: _end,
+                          readOnly: true,
+                          onTap: () => _pickTime(_end),
+                          decoration: const InputDecoration(
+                              label: StudentFormLabel('End', required: true)),
+                          validator: (v) =>
+                              _timeCheck(v) ??
+                              ((v ?? '').compareTo(_start.text) <= 0
+                                  ? 'End after start'
+                                  : null),
+                        ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _notes,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Notes (optional)',
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _notes,
-                  maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Notes (optional)'),
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (!_formKey.currentState!.validate()) return;
-            if (_teacherId == null || _studentId == null) {
-              EduFlowToast.show(context, 'Choose a teacher and a student');
-              return;
-            }
-            Navigator.pop(context, {
-              'teacher_user_id': _teacherId,
-              'student_id': _studentId,
-              'meeting_date': _date.toIso8601String().split('T').first,
-              'start_time': _start.text.trim(),
-              'end_time': _end.text.trim(),
-              if (_notes.text.trim().isNotEmpty) 'notes': _notes.text.trim(),
-            });
-          },
-          child: const Text('Request slot'),
-        ),
-      ],
-    );
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              icon: const EduFlowIcon(Icons.event_available_rounded),
+              onPressed: !valid
+                  ? null
+                  : () {
+                      if (!_formKey.currentState!.validate()) return;
+                      if (_teacherId == null || _studentId == null) {
+                        EduFlowToast.show(
+                            context, 'Choose a teacher and a student');
+                        return;
+                      }
+                      Navigator.pop(context, {
+                        'teacher_user_id': _teacherId,
+                        'student_id': _studentId,
+                        'meeting_date':
+                            _date.toIso8601String().split('T').first,
+                        'start_time': _start.text.trim(),
+                        'end_time': _end.text.trim(),
+                        if (_notes.text.trim().isNotEmpty)
+                          'notes': _notes.text.trim(),
+                      });
+                    },
+              label: const Text('Request slot'),
+            ),
+          ],
+        ));
   }
 }
 
@@ -910,74 +1066,93 @@ class _SurveyDialogState extends State<_SurveyDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('New survey'),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextFormField(
-                controller: _title,
-                decoration: const InputDecoration(labelText: 'Title'),
-                validator: (v) =>
-                    (v ?? '').trim().isEmpty ? 'Give the survey a title' : null,
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: _audience,
-                decoration: const InputDecoration(labelText: 'Who is it for'),
-                items: const [
-                  DropdownMenuItem(value: 'parents', child: Text('Parents')),
-                  DropdownMenuItem(value: 'students', child: Text('Students')),
-                  DropdownMenuItem(value: 'staff', child: Text('Staff')),
-                ],
-                onChanged: (v) => setState(() => _audience = v ?? 'parents'),
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _questions,
-                maxLines: 5,
-                decoration: const InputDecoration(
-                  labelText: 'Questions, one per line',
-                  hintText: 'How was the term?\nWould you recommend us?',
+    final questions = _questions.text
+        .split('\n')
+        .map((q) => q.trim())
+        .where((q) => q.isNotEmpty)
+        .toList();
+    final valid = _title.text.trim().isNotEmpty && questions.isNotEmpty;
+    return EduFlowDirtyGuard(
+        dirty: _title.text.isNotEmpty ||
+            _questions.text.isNotEmpty ||
+            _audience != 'parents',
+        child: EduFlowFormSheet(
+          title: 'New survey',
+          icon: Icons.fact_check_outlined,
+          body: Form(
+            key: _formKey,
+            onChanged: () => setState(() {}),
+            autovalidateMode: AutovalidateMode.onUnfocus,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  controller: _title,
+                  decoration: const InputDecoration(
+                      label: StudentFormLabel('Title', required: true)),
+                  validator: (v) => (v ?? '').trim().isEmpty
+                      ? 'Give the survey a title'
+                      : null,
                 ),
-                validator: (v) => (v ?? '')
-                        .split('\n')
-                        .where((line) => line.trim().isNotEmpty)
-                        .isEmpty
-                    ? 'Add at least one question'
-                    : null,
-              ),
-            ],
+                const SizedBox(height: 10),
+                EduFlowSearchSelect<String>(
+                  initialValue: _audience,
+                  decoration: const InputDecoration(labelText: 'Who is it for'),
+                  items: const [
+                    DropdownMenuItem(value: 'parents', child: Text('Parents')),
+                    DropdownMenuItem(
+                        value: 'students', child: Text('Students')),
+                    DropdownMenuItem(value: 'staff', child: Text('Staff')),
+                  ],
+                  onChanged: (v) => setState(() => _audience = v ?? 'parents'),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  controller: _questions,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    label: StudentFormLabel('Questions, one per line',
+                        required: true),
+                    hintText: 'How was the term?\nWould you recommend us?',
+                  ),
+                  validator: (v) => (v ?? '')
+                          .split('\n')
+                          .where((line) => line.trim().isNotEmpty)
+                          .isEmpty
+                      ? 'Add at least one question'
+                      : null,
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (!_formKey.currentState!.validate()) return;
-            Navigator.pop(context, {
-              'title': _title.text.trim(),
-              'audience': _audience,
-              'questions': _questions.text
-                  .split('\n')
-                  .map((line) => line.trim())
-                  .where((line) => line.isNotEmpty)
-                  .toList(),
-            });
-          },
-          child: const Text('Create survey'),
-        ),
-      ],
-    );
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              icon: const EduFlowIcon(Icons.add_rounded),
+              onPressed: !valid
+                  ? null
+                  : () {
+                      if (!_formKey.currentState!.validate()) return;
+                      Navigator.pop(context, {
+                        'title': _title.text.trim(),
+                        'audience': _audience,
+                        'questions': _questions.text
+                            .split('\n')
+                            .map((line) => line.trim())
+                            .where((line) => line.isNotEmpty)
+                            .toList(),
+                      });
+                    },
+              label: const Text('Create survey'),
+            ),
+          ],
+        ));
   }
 }
 
@@ -992,7 +1167,20 @@ class _SurveySummaryDialog extends StatelessWidget {
     final data = summary is Map<String, dynamic>
         ? summary as Map<String, dynamic>
         : <String, dynamic>{};
-    final tally = data['tally'] is Map ? data['tally'] as Map : const {};
+    final tally = <dynamic, dynamic>{
+      if (data['tally'] is Map) ...data['tally'] as Map
+    };
+    final questions = survey['questions'];
+    if (questions is List) {
+      for (final question in questions) {
+        final label = question is Map
+            ? question['text'] ?? question['question']
+            : question;
+        if (label != null) tally.putIfAbsent(label, () => const {});
+      }
+    }
+    final expected =
+        int.tryParse('${survey['question_count']}') ?? tally.length;
     return AlertDialog(
       title: Text(survey['title']?.toString() ?? 'Survey'),
       content: SizedBox(
@@ -1001,12 +1189,16 @@ class _SurveySummaryDialog extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${data['response_count'] ?? 0} response(s)',
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(
+                '${data['response_count'] ?? 0} response(s)',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 12),
+              if (expected > tally.length)
+                Text(
+                    '${expected - tally.length} additional question results were not supplied.'),
               if (tally.isEmpty)
-                const Text('No answers yet.',
-                    style: TextStyle(fontSize: 13))
+                const Text('No answers yet.', style: TextStyle(fontSize: 13))
               else
                 ...tally.entries.map((entry) {
                   final answers =
@@ -1016,12 +1208,20 @@ class _SurveySummaryDialog extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(entry.key.toString(),
-                            style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.bold)),
-                        ...answers.entries.map((a) => Text(
+                        Text(
+                          entry.key.toString(),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (answers.isEmpty) const Text('No answers yet.'),
+                        ...answers.entries.map(
+                          (a) => Text(
                             '${a.key} · ${a.value}',
-                            style: const TextStyle(fontSize: 12))),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
                       ],
                     ),
                   );

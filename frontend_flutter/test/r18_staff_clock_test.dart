@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/eduflow_pull_refresh.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -127,7 +128,9 @@ void main() {
         await _mount(t, auth, generation: 1);
         await t.pumpAndSettle();
         expect(find.text('Check Out'), findsOneWidget);
-        await t.tap(find.byTooltip('Refresh operations'));
+        await t
+            .widget<EduFlowPullRefresh>(find.byType(EduFlowPullRefresh))
+            .onRefresh();
         await t.pumpAndSettle();
         expect(find.text('Check Out'), findsOneWidget);
 
@@ -154,7 +157,9 @@ void main() {
         expect(prefs.getString(scopeKey), startsWith('out|'));
         EduFlowToast.dismiss(immediate: true);
         offline = true;
-        await t.tap(find.byTooltip('Refresh operations'));
+        await t
+            .widget<EduFlowPullRefresh>(find.byType(EduFlowPullRefresh))
+            .onRefresh();
         await t.pumpAndSettle();
         expect(find.text('Check In Now'), findsOneWidget);
         expect(_status(t), startsWith('Checked out ·'));
@@ -259,7 +264,9 @@ void main() {
       expect(find.text('Check Out'), findsOneWidget);
       expect(_status(t), startsWith('Checked in ·'));
       own['check_out_at'] = now.toIso8601String();
-      await t.tap(find.byTooltip('Refresh operations'));
+      await t
+          .widget<EduFlowPullRefresh>(find.byType(EduFlowPullRefresh))
+          .onRefresh();
       await t.pumpAndSettle();
       expect(find.text('Check In Now'), findsOneWidget);
       expect(_status(t), startsWith('Checked out ·'));

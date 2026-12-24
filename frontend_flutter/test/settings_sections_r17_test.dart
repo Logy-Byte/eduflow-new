@@ -59,7 +59,9 @@ void main() {
           ));
           await tester.pumpAndSettle();
           expect(find.text('Account'), findsOneWidget);
-          expect(find.byType(TextField), findsNothing);
+          expect(find.byType(TextField), findsOneWidget);
+          expect(find.widgetWithText(TextField, 'Search settings'),
+              findsOneWidget);
 
           Future<void> open(String title) async {
             final target = find.text(title).first;
@@ -90,7 +92,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(DropdownButton<String>), findsNWidgets(5));
           expect(tester.takeException(), isNull);
-          await tester.tap(find.text('Done'));
+          await tester.tap(find.text('Cancel'));
           await tester.pumpAndSettle();
           expect(find.byType(DropdownButton<String>), findsNothing);
           await back();
@@ -130,6 +132,8 @@ void main() {
 
           await open('Admission documents');
           expect(find.text('Transfer certificate'), findsOneWidget);
+          await tester.ensureVisible(find.text('Add'));
+          await tester.pumpAndSettle();
           await tester.tap(find.text('Add'));
           await tester.pumpAndSettle();
           expect(find.byType(EduFlowFormSheet), findsOneWidget);

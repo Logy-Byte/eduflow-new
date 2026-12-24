@@ -10,7 +10,7 @@ import 'student_form_controls.dart';
 /// Lets the signed-in user change their own password.
 /// Returns true when the password was changed.
 Future<bool> showChangePassword(BuildContext context) async {
-  final changed = await showEduFlowPage<bool>(
+  final changed = await showEduFlowForm<bool>(
     context: context,
     builder: (ctx) => const _ChangePasswordDialog(),
   );
@@ -53,6 +53,26 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
   final _confirm = TextEditingController();
   String? _error;
   bool _busy = false;
+  bool _newStep = false;
+
+  void _continue() {
+    if (_current.text.isEmpty || _busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _newStep = true;
+      _error = null;
+    });
+  }
+
+  void _backToCurrent() {
+    FocusScope.of(context).unfocus();
+    _next.clear();
+    _confirm.clear();
+    setState(() {
+      _newStep = false;
+      _error = null;
+    });
+  }
 
   @override
   void dispose() {
@@ -104,6 +124,9 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
         saving: _busy,
         child: EduFlowFormSheet(
           title: 'Change password',
+          subtitle: _newStep
+              ? 'Step 2 of 2 · Choose a new password'
+              : 'Step 1 of 2 · Enter your current password',
           icon: Icons.lock_reset_rounded,
           error: _error,
           onClose: _busy ? () {} : () => Navigator.maybePop(context, false),
@@ -111,58 +134,67 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              StudentFormField(
-                controller: _current,
-                label: 'Current password',
-                icon: Icons.lock_outline_rounded,
-                required: true,
-                enabled: !_busy,
-                obscure: _hideCurrent,
-                validate: (v) =>
-                    v.isEmpty ? 'Enter your current password' : null,
-                onChanged: () => setState(() {}),
-                suffix: StudentPasswordEye(
-                    hidden: _hideCurrent,
-                    enabled: !_busy,
-                    toggle: () => setState(() => _hideCurrent = !_hideCurrent)),
-              ),
-              const SizedBox(height: 16),
-              StudentFormField(
-                controller: _next,
-                label: 'New password',
-                icon: Icons.lock_outline_rounded,
-                required: true,
-                enabled: !_busy,
-                obscure: _hideNext,
-                helperText: 'At least 8 characters',
-                validate: (v) => v.length < 8
-                    ? 'New password needs at least 8 characters'
-                    : v == _current.text
-                        ? 'New password must be different'
-                        : null,
-                onChanged: () => setState(() {}),
-                suffix: StudentPasswordEye(
-                    hidden: _hideNext,
-                    enabled: !_busy,
-                    toggle: () => setState(() => _hideNext = !_hideNext)),
-              ),
-              const SizedBox(height: 16),
-              StudentFormField(
-                controller: _confirm,
-                label: 'Confirm new password',
-                icon: Icons.lock_outline_rounded,
-                required: true,
-                enabled: !_busy,
-                obscure: _hideConfirm,
-                validate: (v) => v.isEmpty || v != _next.text
-                    ? 'The two new passwords do not match'
-                    : null,
-                onChanged: () => setState(() {}),
-                suffix: StudentPasswordEye(
-                    hidden: _hideConfirm,
-                    enabled: !_busy,
-                    toggle: () => setState(() => _hideConfirm = !_hideConfirm)),
-              ),
+              if (!_newStep) ...[
+                StudentFormField(
+                  key: const ValueKey('current-password-step'),
+                  controller: _current,
+                  label: 'Current password',
+                  icon: Icons.lock_outline_rounded,
+                  required: true,
+                  enabled: !_busy,
+                  obscure: _hideCurrent,
+                  validate: (v) =>
+                      v.isEmpty ? 'Enter your current password' : null,
+                  onChanged: () => setState(() {}),
+                  suffix: StudentPasswordEye(
+                      hidden: _hideCurrent,
+                      enabled: !_busy,
+                      toggle: () =>
+                          setState(() => _hideCurrent = !_hideCurrent)),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                    'Your current password is verified securely when you save the change.'),
+              ] else ...[
+                StudentFormField(
+                  key: const ValueKey('new-password-step'),
+                  controller: _next,
+                  label: 'New password',
+                  icon: Icons.lock_outline_rounded,
+                  required: true,
+                  enabled: !_busy,
+                  obscure: _hideNext,
+                  helperText: 'At least 8 characters',
+                  validate: (v) => v.length < 8
+                      ? 'New password needs at least 8 characters'
+                      : v == _current.text
+                          ? 'New password must be different'
+                          : null,
+                  onChanged: () => setState(() {}),
+                  suffix: StudentPasswordEye(
+                      hidden: _hideNext,
+                      enabled: !_busy,
+                      toggle: () => setState(() => _hideNext = !_hideNext)),
+                ),
+                const SizedBox(height: 16),
+                StudentFormField(
+                  controller: _confirm,
+                  label: 'Confirm new password',
+                  icon: Icons.lock_outline_rounded,
+                  required: true,
+                  enabled: !_busy,
+                  obscure: _hideConfirm,
+                  validate: (v) => v.isEmpty || v != _next.text
+                      ? 'The two new passwords do not match'
+                      : null,
+                  onChanged: () => setState(() {}),
+                  suffix: StudentPasswordEye(
+                      hidden: _hideConfirm,
+                      enabled: !_busy,
+                      toggle: () =>
+                          setState(() => _hideConfirm = !_hideConfirm)),
+                ),
+              ],
             ],
           ),
           actions: [
@@ -171,14 +203,21 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                   _busy ? null : () => Navigator.maybePop(context, false),
               child: const Text('Cancel'),
             ),
+            if (_newStep)
+              TextButton(
+                  onPressed: _busy ? null : _backToCurrent,
+                  child: const Text('Back')),
             const SizedBox(width: 8),
             FilledButton(
-              onPressed: _busy ||
-                      checkNewPassword(
-                              _current.text, _next.text, _confirm.text) !=
-                          null
+              onPressed: _busy
                   ? null
-                  : _save,
+                  : !_newStep
+                      ? (_current.text.isEmpty ? null : _continue)
+                      : checkNewPassword(
+                                  _current.text, _next.text, _confirm.text) !=
+                              null
+                          ? null
+                          : _save,
               child: _busy
                   ? const SizedBox(
                       width: 18,
@@ -186,7 +225,7 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white),
                     )
-                  : const Text('Change password'),
+                  : Text(_newStep ? 'Change password' : 'Continue'),
             ),
           ],
         ));

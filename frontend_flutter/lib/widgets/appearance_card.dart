@@ -34,7 +34,7 @@ class AppearanceCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Appearance',
+            const Text('Personalize this device',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
             Text('Saved on this device only.',
@@ -57,7 +57,7 @@ class AppearanceCard extends StatelessWidget {
                 style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
             Text(
-              'Balanced accent tones inspired by the golden angle. Blue is the default.',
+              'Choose a color for buttons and highlights. Blue is the default.',
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 14),

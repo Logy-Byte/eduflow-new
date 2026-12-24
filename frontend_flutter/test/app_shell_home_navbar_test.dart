@@ -66,32 +66,46 @@ void main() {
       addTearDown(selected.dispose);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('home-sky-navbar')), findsOneWidget);
-      expect(find.byKey(const ValueKey('sidebar-destination-1')), findsNothing);
+      expect(find.byKey(const ValueKey('sidebar-destination-1')),
+          width >= 900 ? findsOneWidget : findsNothing);
       expect(
           tester
               .getSize(find.byKey(const ValueKey('dashboard-content-box')))
               .width,
-          closeTo(width, 0.1));
+          closeTo(width >= 900 ? width - 232 - 40 : width, 0.1));
       expect(find.byTooltip('Account menu (Asha Kumar)'), findsNothing);
       expect(find.byTooltip('Open notice board'),
           noticesAllowed ? findsOneWidget : findsNothing);
+      final controlExtent = width >= 900 ? 40.0 : 48.0;
+      final header =
+          tester.widget<AppBar>(find.byKey(const ValueKey('home-sky-navbar')));
+      expect(header.toolbarHeight, width >= 900 ? 56 : 64);
       final menu = find.ancestor(
           of: find.byIcon(Icons.menu_rounded),
           matching: find.byType(IconButton));
-      expect(tester.getSize(menu), const Size(48, 48));
+      if (width >= 900) {
+        expect(menu, findsNothing);
+        expect(header.leading, isNull);
+      } else {
+        expect(tester.getSize(menu), Size.square(controlExtent));
+      }
       if (noticesAllowed) {
         final notice = find.ancestor(
-            of: find.byIcon(Icons.notifications_none_rounded),
+            of: find.byIcon(AppShell.destinations[10].icon),
             matching: find.byType(IconButton));
-        expect(tester.getSize(notice), const Size(48, 48));
-        expect(tester.getCenter(menu).dy, tester.getCenter(notice).dy);
+        expect(tester.getSize(notice), Size.square(controlExtent));
+        if (width < 900) {
+          expect(tester.getCenter(menu).dy, tester.getCenter(notice).dy);
+        }
       }
 
       final searchButton = find.ancestor(
           of: find.byIcon(Icons.search_rounded),
           matching: find.byType(AnimatedContainer));
-      expect(tester.getSize(searchButton), const Size(48, 48));
-      expect(tester.getCenter(menu).dy, tester.getCenter(searchButton).dy);
+      expect(tester.getSize(searchButton), Size.square(controlExtent));
+      if (width < 900) {
+        expect(tester.getCenter(menu).dy, tester.getCenter(searchButton).dy);
+      }
       await tester.tap(find.byTooltip('Search pages'));
       await tester.pumpAndSettle();
       final input = find.byKey(const ValueKey('home-search-input'));
@@ -101,7 +115,7 @@ void main() {
         await tester.tap(find.byTooltip('Collapse search'));
         await tester.pumpAndSettle();
         expect(input, findsNothing);
-        expect(tester.getSize(searchButton), const Size(48, 48));
+        expect(tester.getSize(searchButton), Size.square(controlExtent));
         await tester.tap(find.byTooltip('Search pages'));
         await tester.pumpAndSettle();
       }
@@ -128,14 +142,27 @@ void main() {
         selected.value = 0;
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byTooltip('Open navigation menu'));
-      await tester.pumpAndSettle();
-      expect(key.currentState!.isDrawerOpen, isTrue);
+      if (width < 900) {
+        await tester.tap(find.byTooltip('Open navigation menu'));
+        await tester.pumpAndSettle();
+        expect(key.currentState!.isDrawerOpen, isTrue);
+      } else {
+        expect(find.byTooltip('Collapse sidebar'), findsOneWidget);
+        expect(key.currentState!.isDrawerOpen, isFalse);
+      }
       await tester.tap(find.byKey(const ValueKey('sidebar-destination-1')));
       await tester.pumpAndSettle();
       expect(taps.last, 1);
       if (width < 900) {
         expect(find.byKey(const ValueKey('route-navbar')), findsOneWidget);
+        final routeMenu = find.ancestor(
+            of: find.byIcon(Icons.menu_rounded),
+            matching: find.byType(IconButton));
+        final routeTitle = find.byKey(const ValueKey('shell-page-title'));
+        expect(
+            tester.getRect(routeTitle).left - tester.getRect(routeMenu).right,
+            greaterThanOrEqualTo(8),
+            reason: 'Menu and title must have breathing room');
         expect(find.byTooltip('Search pages'), findsNothing);
         expect(find.byTooltip('Open notice board'),
             noticesAllowed ? findsOneWidget : findsNothing);

@@ -1,6 +1,17 @@
+import '../core/responsive_layout.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/service_directory_controls.dart';
+import '../widgets/module_directory_row.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/eduflow_date_picker.dart';
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/eduflow_form_sheet.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import '../widgets/eduflow_module_scaffold.dart';
 import '../widgets/eduflow_scroll_fab.dart';
+import '../widgets/eduflow_edit_guard.dart';
 import 'package:flutter/material.dart';
+import '../widgets/student_form_controls.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_service.dart';
@@ -37,6 +48,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   static const _results = ['won', 'lost', 'drawn', 'cancelled'];
 
   String _tab = 'Awards';
+  String _query = '';
   bool _isLoading = true;
   List<dynamic> _awards = [];
   List<dynamic> _matches = [];
@@ -85,7 +97,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         _toast('Add a student first.');
         return;
       }
-      final values = await showDialog<Map<String, dynamic>>(
+      final values = await showEduFlowForm<Map<String, dynamic>>(
         context: context,
         builder: (ctx) => _AwardDialog(
           students: students,
@@ -103,7 +115,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   }
 
   Future<void> _addMatch() async {
-    final values = await showDialog<Map<String, dynamic>>(
+    final values = await showEduFlowForm<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => _MatchDialog(results: _results),
     );
@@ -117,13 +129,16 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     }
   }
 
-  Future<void> _delete(String path, String what) async {
+  Future<bool> _delete(String path, String what, String name) async {
+    final auth = context.read<AuthProvider>();
+    if (!(auth.hasPermission('students.manage') ||
+        auth.hasPermission('events.manage'))) return false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         scrollable: true,
         title: Text('Delete this $what?'),
-        content: Text('This cannot be undone.'),
+        content: Text('Delete $name? This cannot be undone.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -132,18 +147,27 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              EduFlowIcon(Icons.delete_outline, size: 18),
+              SizedBox(width: 8),
+              Text('Delete')
+            ]),
           ),
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true ||
+        !mounted ||
+        !(auth.hasPermission('students.manage') ||
+            auth.hasPermission('events.manage'))) return false;
     try {
       await ApiService().delete(path);
       _toast('$what deleted');
       await _load();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
@@ -161,14 +185,16 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         auth.hasPermission('events.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return EduFlowModuleScaffold(
+      maxContentWidth: EduFlowResponsive.directoryMaxWidth,
       title: 'Awards and matches',
       subtitle: 'Recognitions, sports and student achievements',
       icon: Icons.emoji_events_outlined,
       onReload: _load,
+      refreshEnabled: !_isLoading,
       floatingActionButton: canManage
           ? EduFlowAdaptiveFab(
               onPressed: _tab == 'Awards' ? _addAward : _addMatch,
-              icon: const Icon(Icons.add),
+              icon: const EduFlowIcon(Icons.add),
               label: Text(_tab == 'Awards' ? 'Add award' : 'Add match'),
             )
           : null,
@@ -177,16 +203,20 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            ServiceDirectorySearch(
+                hint: 'Search achievements…',
+                onChanged: (v) => setState(() => _query = v)),
+            const SizedBox(height: 10),
             EduFlowFilterTabs<String>(
               items: _tabs,
               selectedItem: _tab,
               labelBuilder: (t) => t,
               onSelected: (t) => setState(() => _tab = t),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(child: EduFlowLoadingIndicator())
                   : _tab == 'Awards'
                       ? _awardsList(canManage, isDark)
                       : _matchesList(canManage, isDark),
@@ -198,53 +228,59 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   }
 
   Widget _awardsList(bool canManage, bool isDark) {
-    if (_awards.isEmpty) {
-      return Center(
-        child: Text(
-          'No awards recorded yet. An award is what the school puts on the board: the child, what they won, and how far it went.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-              fontSize: 13, color: isDark ? Colors.white60 : Colors.black54),
-        ),
-      );
+    final rows = filterServiceDirectory(_awards, _query,
+        ['title', 'student_name', 'class_name', 'category', 'level']);
+    if (rows.isEmpty) {
+      return ServiceDirectoryEmpty(
+          icon: Icons.emoji_events_outlined,
+          title: _query.trim().isEmpty
+              ? 'No awards recorded yet'
+              : 'No matches found',
+          message: _query.trim().isEmpty
+              ? 'Recognitions and awards appear here.'
+              : 'Try another search.');
     }
-    return ListView.separated(
-      itemCount: _awards.length,
+    return EduFlowModuleListView.separated(
+      adaptiveDirectory: true,
+      itemCount: rows.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, i) {
-        final award = _awards[i] as Map<String, dynamic>;
+        final award = rows[i] as Map<String, dynamic>;
         final on = award['awarded_on']?.toString().split('T').first;
-        return EduFlowModuleCard(
-          child: ListTile(
-            leading: Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: Colors.amber.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.emoji_events_rounded,
-                  color: Colors.amber, size: 20),
-            ),
-            title: Text(award['title']?.toString() ?? 'Award',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(
-              [
-                award['student_name']?.toString() ?? 'Student',
-                if (award['class_name'] != null) award['class_name'].toString(),
-                _pretty(award['category']?.toString() ?? ''),
-                _pretty(award['level']?.toString() ?? ''),
-                if (on != null) on,
-              ].join(' · '),
-            ),
-            trailing: canManage
-                ? IconButton(
-                    tooltip: 'Delete award',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () =>
-                        _delete('/achievements/awards/${award['id']}', 'award'),
-                  )
-                : null,
-          ),
+        final title = award['title']?.toString() ?? 'Award';
+        final pupil = award['student_name']?.toString() ?? 'Student';
+        final recordActions = <ModuleDirectoryAction>[
+          if (canManage)
+            ModuleDirectoryAction(
+                Icons.delete_outline,
+                'Delete award',
+                () => _delete(
+                    '/achievements/awards/${award['id']}', 'award', title),
+                runFromDetail: () => _delete(
+                    '/achievements/awards/${award['id']}', 'award', title),
+                destructive: true)
+        ];
+        void open([Object? identity]) => showReadOnlyRecord(context,
+            titleHeroTag: identity,
+            heading: 'Award details',
+            title: title,
+            icon: Icons.emoji_events_outlined,
+            fields: {
+              'Student': pupil,
+              'Class': award['class_name'],
+              'Category': _pretty(award['category']?.toString() ?? ''),
+              'Level': _pretty(award['level']?.toString() ?? ''),
+              'Date': on,
+              'Description': award['description'] ?? award['note'],
+            },
+            actions: recordActions);
+        return ModuleDirectoryRow(
+          title: title,
+          icon: Icons.emoji_events_outlined,
+          caption: pupil,
+          menuTooltip: 'Award actions',
+          onOpenWithIdentity: open,
+          actions: recordActions,
         );
       },
     );
@@ -268,7 +304,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   }
 
   Future<void> _editSquad(Map<String, dynamic> match) async {
-    final picked = await showDialog<List<int>>(
+    final picked = await showEduFlowForm<List<int>>(
       context: context,
       builder: (ctx) => _SquadDialog(
         matchLabel:
@@ -281,8 +317,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     );
     if (picked == null) return;
     try {
-      await ApiService().put(
-          '/achievements/matches/${match['id']}/squad', {'student_ids': picked});
+      await ApiService().put('/achievements/matches/${match['id']}/squad',
+          {'student_ids': picked});
       _toast('Squad saved');
       await _load();
     } catch (e) {
@@ -291,84 +327,71 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   }
 
   Widget _matchesList(bool canManage, bool isDark) {
-    if (_matches.isEmpty) {
-      return Center(
-        child: Text(
-          'No matches recorded yet. A match is the sport, the team, the opponent, the score and how it went.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-              fontSize: 13, color: isDark ? Colors.white60 : Colors.black54),
-        ),
-      );
+    final rows = filterServiceDirectory(
+        _matches, _query, ['sport', 'team', 'opponent', 'venue', 'result']);
+    if (rows.isEmpty) {
+      return ServiceDirectoryEmpty(
+          icon: Icons.sports_soccer_rounded,
+          title: _query.trim().isEmpty
+              ? 'No matches recorded yet'
+              : 'No matches found',
+          message: _query.trim().isEmpty
+              ? 'Sports results and squads appear here.'
+              : 'Try another search.');
     }
-    return ListView.separated(
-      itemCount: _matches.length,
+    return EduFlowModuleListView.separated(
+      adaptiveDirectory: true,
+      itemCount: rows.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, i) {
-        final match = _matches[i] as Map<String, dynamic>;
+        final match = rows[i] as Map<String, dynamic>;
         final played = match['played_on']?.toString().split('T').first;
         final result = match['result']?.toString() ?? '';
-        final colour = result == 'won'
-            ? Colors.green
-            : result == 'lost'
-                ? Colors.red
-                : Colors.grey;
-        return EduFlowModuleCard(
-          child: ListTile(
-            leading: Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: colour.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.sports_soccer_rounded, color: colour, size: 20),
-            ),
-            title: Text(
-                '${match['sport'] ?? 'Match'} vs ${match['opponent'] ?? ''}',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(
-              [
-                if (match['team'] != null) match['team'].toString(),
-                if (played != null) played,
-                if (match['venue'] != null) match['venue'].toString(),
-                if (match['score_for'] != null ||
-                    match['score_against'] != null)
-                  '${match['score_for'] ?? '-'} - ${match['score_against'] ?? '-'}',
-                _squadLine(match),
-              ].where((s) => s.isNotEmpty).join(' · '),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: colour.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(_pretty(result),
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: colour)),
-                ),
-                if (canManage)
-                  IconButton(
-                    tooltip: 'Squad',
-                    icon: const Icon(Icons.groups_rounded),
-                    onPressed: () => _editSquad(match),
-                  ),
-                if (canManage)
-                  IconButton(
-                    tooltip: 'Delete match',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _delete(
-                        '/achievements/matches/${match['id']}', 'match'),
-                  ),
-              ],
-            ),
-          ),
+        final title =
+            '${match['sport'] ?? 'Match'} vs ${match['opponent'] ?? ''}';
+        final recordActions = <ModuleDirectoryAction>[
+          if (canManage) ...[
+            ModuleDirectoryAction(
+                Icons.groups_rounded, 'Squad', () => _editSquad(match)),
+            ModuleDirectoryAction(
+                Icons.delete_outline,
+                'Delete match',
+                () => _delete(
+                    '/achievements/matches/${match['id']}', 'match', title),
+                runFromDetail: () => _delete(
+                    '/achievements/matches/${match['id']}', 'match', title),
+                destructive: true),
+          ]
+        ];
+        void open([Object? identity]) => showReadOnlyRecord(context,
+            titleHeroTag: identity,
+            heading: 'Match details',
+            title: title,
+            icon: Icons.sports_soccer_rounded,
+            fields: {
+              'Team': match['team'],
+              'Date': played,
+              'Location': match['venue'],
+              'Score': match['score_for'] != null ||
+                      match['score_against'] != null
+                  ? '${match['score_for'] ?? '-'} - ${match['score_against'] ?? '-'}'
+                  : null,
+              'Status': _pretty(result),
+              'Squad': _squadLine(match),
+            },
+            actions: recordActions);
+        return ModuleDirectoryRow(
+          title: title,
+          icon: Icons.sports_soccer_rounded,
+          caption: [_pretty(result), if (played != null) played].join(' · '),
+          captionColor: result == 'won'
+              ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
+              : result == 'lost'
+                  ? (isDark ? Colors.red.shade300 : Colors.red.shade800)
+                  : null,
+          menuTooltip: 'Match actions',
+          onOpenWithIdentity: open,
+          actions: recordActions,
         );
       },
     );
@@ -414,113 +437,116 @@ class _AwardDialogState extends State<_AwardDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      title: const Text('Add an award'),
-      content: SizedBox(
-        width: 420,
+    return EduFlowFormSheet(
+      title: 'Add an award',
+      icon: Icons.emoji_events_rounded,
+      body: SizedBox(
+        width: double.infinity,
         child: Form(
           key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Autocomplete<Map<String, dynamic>>(
-                  displayStringForOption: _label,
-                  optionsBuilder: (value) {
-                    final query = value.text.trim().toLowerCase();
-                    final all = widget.students
-                        .map((s) => s as Map<String, dynamic>)
-                        .toList();
-                    if (query.isEmpty) return all.take(20);
-                    return all
-                        .where((s) => _label(s).toLowerCase().contains(query))
-                        .take(20);
-                  },
-                  onSelected: (s) => setState(() => _student = s),
-                  fieldViewBuilder: (context, controller, focusNode, onSubmit) {
-                    return TextFormField(
-                      controller: controller,
-                      focusNode: focusNode,
+          onChanged: () => setState(() {}),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              EduFlowSearchSelect<Map<String, dynamic>>(
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                value: _student,
+                decoration: const InputDecoration(
+                  label: StudentFormLabel('Student', required: true),
+                  prefixIcon:
+                      EduFlowIcon(Icons.person_search_rounded, size: 22),
+                ),
+                items: [
+                  for (final raw in widget.students)
+                    DropdownMenuItem<Map<String, dynamic>>(
+                      value: raw as Map<String, dynamic>,
+                      child: Text(_label(raw)),
+                    ),
+                ],
+                onChanged: (s) => setState(() => _student = s),
+                validator: (v) => v == null ? 'Pick the student' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                controller: _title,
+                decoration: const InputDecoration(
+                    label: StudentFormLabel('What they won', required: true),
+                    prefixIcon:
+                        EduFlowIcon(Icons.emoji_events_outlined, size: 22),
+                    hintText: 'e.g. First place, district science fair'),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Say what the award is'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(builder: (context, bounds) {
+                final width = bounds.maxWidth < 360
+                    ? bounds.maxWidth
+                    : (bounds.maxWidth - 8) / 2;
+                return Wrap(spacing: 8, runSpacing: 12, children: [
+                  SizedBox(
+                    width: width,
+                    child: EduFlowSearchSelect<String>(
+                      value: _category,
+                      isExpanded: true,
                       decoration: const InputDecoration(
-                          labelText: 'Student',
-                          hintText: 'Search by name or class'),
-                      validator: (_) =>
-                          _student == null ? 'Pick the student' : null,
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _title,
-                  decoration: const InputDecoration(
-                      labelText: 'What they won',
-                      hintText: 'e.g. First place, district science fair'),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Say what the award is'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: _category,
-                        isExpanded: true,
-                        decoration:
-                            const InputDecoration(labelText: 'Category'),
-                        items: widget.categories
-                            .map((c) => DropdownMenuItem(
-                                value: c,
-                                child:
-                                    Text(c[0].toUpperCase() + c.substring(1))))
-                            .toList(),
-                        onChanged: (v) =>
-                            setState(() => _category = v ?? 'other'),
-                      ),
+                          labelText: 'Category',
+                          prefixIcon:
+                              EduFlowIcon(Icons.category_outlined, size: 22)),
+                      items: widget.categories
+                          .map((c) => DropdownMenuItem(
+                              value: c,
+                              child: Text(c[0].toUpperCase() + c.substring(1))))
+                          .toList(),
+                      onChanged: (v) =>
+                          setState(() => _category = v ?? 'other'),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: _level,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Level'),
-                        items: widget.levels
-                            .map((l) => DropdownMenuItem(
-                                value: l, child: Text(l.replaceAll('_', ' '))))
-                            .toList(),
-                        onChanged: (v) =>
-                            setState(() => _level = v ?? 'school'),
-                      ),
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: EduFlowSearchSelect<String>(
+                      value: _level,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                          labelText: 'Level',
+                          prefixIcon: EduFlowIcon(Icons.emoji_events_outlined,
+                              size: 22)),
+                      items: widget.levels
+                          .map((l) => DropdownMenuItem(
+                              value: l, child: Text(l.replaceAll('_', ' '))))
+                          .toList(),
+                      onChanged: (v) => setState(() => _level = v ?? 'school'),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _awardedOn ?? DateTime.now(),
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime(2100),
-                    );
-                    if (picked != null) setState(() => _awardedOn = picked);
-                  },
-                  icon: const Icon(Icons.event_rounded, size: 16),
-                  label: Text(_awardedOn == null
-                      ? 'Date (today)'
-                      : '${_awardedOn!.year}-${_awardedOn!.month.toString().padLeft(2, '0')}-${_awardedOn!.day.toString().padLeft(2, '0')}'),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _description,
-                  maxLines: 2,
-                  decoration:
-                      const InputDecoration(labelText: 'Note (optional)'),
-                ),
-              ],
-            ),
+                  ),
+                ]);
+              }),
+              const SizedBox(height: 12),
+              ServiceDateField(
+                label: 'Award date',
+                onTap: () async {
+                  final picked = await showEduFlowDatePicker(
+                    context: context,
+                    initialDate: _awardedOn ?? DateTime.now(),
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime(2100),
+                  );
+                  if (picked != null) setState(() => _awardedOn = picked);
+                },
+                value: _awardedOn == null
+                    ? 'Date (today)'
+                    : '${_awardedOn!.year}-${_awardedOn!.month.toString().padLeft(2, '0')}-${_awardedOn!.day.toString().padLeft(2, '0')}',
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _description,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                    labelText: 'Note (optional)',
+                    prefixIcon: EduFlowIcon(Icons.notes_rounded, size: 22)),
+              ),
+            ],
           ),
         ),
       ),
@@ -529,22 +555,25 @@ class _AwardDialogState extends State<_AwardDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            Navigator.pop(context, {
-              'student_id': _student!['id'],
-              'title': _title.text.trim(),
-              'category': _category,
-              'level': _level,
-              if (_awardedOn != null)
-                'awarded_on':
-                    '${_awardedOn!.year}-${_awardedOn!.month.toString().padLeft(2, '0')}-${_awardedOn!.day.toString().padLeft(2, '0')}',
-              if (_description.text.trim().isNotEmpty)
-                'description': _description.text.trim(),
-            });
-          },
-          child: const Text('Add award'),
+        FilledButton.icon(
+          icon: const EduFlowIcon(Icons.add_rounded),
+          onPressed: _title.text.trim().isEmpty || _student == null
+              ? null
+              : () {
+                  if (!_key.currentState!.validate()) return;
+                  Navigator.pop(context, {
+                    'student_id': _student!['id'],
+                    'title': _title.text.trim(),
+                    'category': _category,
+                    'level': _level,
+                    if (_awardedOn != null)
+                      'awarded_on':
+                          '${_awardedOn!.year}-${_awardedOn!.month.toString().padLeft(2, '0')}-${_awardedOn!.day.toString().padLeft(2, '0')}',
+                    if (_description.text.trim().isNotEmpty)
+                      'description': _description.text.trim(),
+                  });
+                },
+          label: const Text('Add award'),
         ),
       ],
     );
@@ -567,7 +596,14 @@ class _MatchDialogState extends State<_MatchDialog> {
   final _venue = TextEditingController();
   final _scoreFor = TextEditingController();
   final _scoreAgainst = TextEditingController();
-  String _result = 'won';
+  String? _result;
+  static String? _scoreError(String? input) {
+    final v = (input ?? '').trim();
+    if (v.isEmpty) return null;
+    final value = int.tryParse(v);
+    return value == null || value < 0 ? 'Enter a nonnegative score' : null;
+  }
+
   DateTime? _playedOn;
 
   @override
@@ -587,111 +623,121 @@ class _MatchDialogState extends State<_MatchDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      title: const Text('Add a match'),
-      content: SizedBox(
-        width: 420,
+    return EduFlowFormSheet(
+      title: 'Add a match',
+      icon: Icons.sports_soccer_rounded,
+      body: SizedBox(
+        width: double.infinity,
         child: Form(
           key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextFormField(
-                  controller: _sport,
-                  decoration: const InputDecoration(
-                      labelText: 'Sport', hintText: 'e.g. Cricket'),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Say which sport'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _opponent,
-                  decoration: const InputDecoration(
-                      labelText: 'Opponent', hintText: 'e.g. St Marys School'),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Say who the match was against'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _team,
-                  decoration: const InputDecoration(
-                      labelText: 'Our team (optional)',
-                      hintText: 'e.g. Under-16 A'),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _scoreFor,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Our score'),
-                      ),
+          onChanged: () => setState(() {}),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextFormField(
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                controller: _sport,
+                decoration: const InputDecoration(
+                    label: StudentFormLabel('Sport', required: true),
+                    hintText: 'e.g. Cricket'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Say which sport' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                controller: _opponent,
+                decoration: const InputDecoration(
+                    label: StudentFormLabel('Opponent', required: true),
+                    hintText: 'e.g. St Marys School'),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Say who the match was against'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _team,
+                decoration: const InputDecoration(
+                    labelText: 'Our team (optional)',
+                    hintText: 'e.g. Under-16 A'),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _scoreFor,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      validator: _scoreError,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Our score'),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _scoreAgainst,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Their score'),
-                      ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _scoreAgainst,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      validator: _scoreError,
+                      keyboardType: TextInputType.number,
+                      decoration:
+                          const InputDecoration(labelText: 'Their score'),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: _result,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Result'),
-                        items: widget.results
-                            .map((r) => DropdownMenuItem(
-                                value: r,
-                                child:
-                                    Text(r[0].toUpperCase() + r.substring(1))))
-                            .toList(),
-                        onChanged: (v) => setState(() => _result = v ?? 'won'),
-                      ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(builder: (context, bounds) {
+                final width = bounds.maxWidth < 360
+                    ? bounds.maxWidth
+                    : (bounds.maxWidth - 8) / 2;
+                return Wrap(spacing: 8, runSpacing: 12, children: [
+                  SizedBox(
+                    width: width,
+                    child: EduFlowSearchSelect<String>(
+                      value: _result,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                          label: StudentFormLabel('Result', required: true),
+                          prefixIcon:
+                              EduFlowIcon(Icons.fact_check_outlined, size: 22)),
+                      items: widget.results
+                          .map((r) => DropdownMenuItem(
+                              value: r,
+                              child: Text(r[0].toUpperCase() + r.substring(1))))
+                          .toList(),
+                      onChanged: (v) => setState(() => _result = v),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: _playedOn ?? DateTime.now(),
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime(2100),
-                          );
-                          if (picked != null)
-                            setState(() => _playedOn = picked);
-                        },
-                        icon: const Icon(Icons.event_rounded, size: 16),
-                        label: Text(_playedOn == null
-                            ? 'Played on'
-                            : '${_playedOn!.year}-${_playedOn!.month.toString().padLeft(2, '0')}-${_playedOn!.day.toString().padLeft(2, '0')}'),
-                      ),
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: ServiceDateField(
+                      label: 'Match date',
+                      onTap: () async {
+                        final picked = await showEduFlowDatePicker(
+                          context: context,
+                          initialDate: _playedOn ?? DateTime.now(),
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) setState(() => _playedOn = picked);
+                      },
+                      value: _playedOn == null
+                          ? 'Played on'
+                          : '${_playedOn!.year}-${_playedOn!.month.toString().padLeft(2, '0')}-${_playedOn!.day.toString().padLeft(2, '0')}',
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _venue,
-                  decoration: const InputDecoration(
-                      labelText: 'Venue (optional)',
-                      hintText: 'e.g. Home ground'),
-                ),
-              ],
-            ),
+                  ),
+                ]);
+              }),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _venue,
+                decoration: const InputDecoration(
+                    labelText: 'Venue (optional)',
+                    hintText: 'e.g. Home ground'),
+              ),
+            ],
           ),
         ),
       ),
@@ -700,29 +746,37 @@ class _MatchDialogState extends State<_MatchDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            int? num_(TextEditingController c) {
-              final text = c.text.trim();
-              return text.isEmpty ? null : int.tryParse(text);
-            }
+        FilledButton.icon(
+          icon: const EduFlowIcon(Icons.add_rounded),
+          onPressed: _sport.text.trim().isEmpty ||
+                  _opponent.text.trim().isEmpty ||
+                  _result == null ||
+                  _scoreError(_scoreFor.text) != null ||
+                  _scoreError(_scoreAgainst.text) != null
+              ? null
+              : () {
+                  if (!_key.currentState!.validate()) return;
+                  int? num_(TextEditingController c) {
+                    final text = c.text.trim();
+                    return text.isEmpty ? null : int.tryParse(text);
+                  }
 
-            Navigator.pop(context, {
-              'sport': _sport.text.trim(),
-              'opponent': _opponent.text.trim(),
-              'result': _result,
-              if (_team.text.trim().isNotEmpty) 'team': _team.text.trim(),
-              if (_venue.text.trim().isNotEmpty) 'venue': _venue.text.trim(),
-              if (num_(_scoreFor) != null) 'score_for': num_(_scoreFor),
-              if (num_(_scoreAgainst) != null)
-                'score_against': num_(_scoreAgainst),
-              if (_playedOn != null)
-                'played_on':
-                    '${_playedOn!.year}-${_playedOn!.month.toString().padLeft(2, '0')}-${_playedOn!.day.toString().padLeft(2, '0')}',
-            });
-          },
-          child: const Text('Add match'),
+                  Navigator.pop(context, {
+                    'sport': _sport.text.trim(),
+                    'opponent': _opponent.text.trim(),
+                    'result': _result,
+                    if (_team.text.trim().isNotEmpty) 'team': _team.text.trim(),
+                    if (_venue.text.trim().isNotEmpty)
+                      'venue': _venue.text.trim(),
+                    if (num_(_scoreFor) != null) 'score_for': num_(_scoreFor),
+                    if (num_(_scoreAgainst) != null)
+                      'score_against': num_(_scoreAgainst),
+                    if (_playedOn != null)
+                      'played_on':
+                          '${_playedOn!.year}-${_playedOn!.month.toString().padLeft(2, '0')}-${_playedOn!.day.toString().padLeft(2, '0')}',
+                  });
+                },
+          label: const Text('Add match'),
         ),
       ],
     );
@@ -762,8 +816,9 @@ class _SquadDialogState extends State<_SquadDialog> {
       final res = await ApiService().get('/students');
       if (!mounted) return;
       setState(() {
-        _students =
-            (res is List ? res : []).map((e) => e as Map<String, dynamic>).toList();
+        _students = (res is List ? res : [])
+            .map((e) => e as Map<String, dynamic>)
+            .toList();
         _isLoading = false;
       });
     } catch (e) {
@@ -786,20 +841,18 @@ class _SquadDialogState extends State<_SquadDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('Squad for ${widget.matchLabel}'),
-      content: SizedBox(
-        width: 460,
+    return EduFlowFormSheet(
+      title: 'Squad for ${widget.matchLabel}',
+      icon: Icons.groups_rounded,
+      body: SizedBox(
+        width: double.infinity,
         height: 460,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextField(
+            ServiceDirectorySearch(
               controller: _search,
-              decoration: const InputDecoration(
-                labelText: 'Search students',
-                prefixIcon: Icon(Icons.search),
-              ),
+              hint: 'Search students…',
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 8),
@@ -808,12 +861,12 @@ class _SquadDialogState extends State<_SquadDialog> {
             const SizedBox(height: 4),
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(child: EduFlowLoadingIndicator())
                   : _filtered.isEmpty
                       ? const Center(
                           child: Text('No students match that search.',
                               style: TextStyle(fontSize: 13)))
-                      : ListView.builder(
+                      : EduFlowModuleListView.builder(
                           itemCount: _filtered.length,
                           itemBuilder: (context, i) {
                             final student = _filtered[i];
@@ -821,7 +874,8 @@ class _SquadDialogState extends State<_SquadDialog> {
                             return CheckboxListTile(
                               dense: true,
                               value: _chosen.contains(id),
-                              title: Text(student['full_name']?.toString() ?? '',
+                              title: Text(
+                                  student['full_name']?.toString() ?? '',
                                   style: const TextStyle(fontSize: 13)),
                               subtitle: Text(
                                 [

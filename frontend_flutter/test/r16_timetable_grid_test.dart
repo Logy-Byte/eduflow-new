@@ -116,7 +116,7 @@ void main() {
       await t.tap(add);
       await t.pumpAndSettle();
       final period =
-          find.widgetWithText(TextFormField, 'Period number (1 to 8)');
+          find.widgetWithText(TextFormField, 'Period number (1 to 8) *');
       expect(t.widget<TextFormField>(period).controller?.text, '3');
       final leisure = find.byType(EduFlowSpringSwitchTile);
       await t.ensureVisible(leisure);

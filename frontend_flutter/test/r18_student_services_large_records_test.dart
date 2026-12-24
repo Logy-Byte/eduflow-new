@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/module_directory_row.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -210,6 +211,98 @@ Finder _pager(String key) => find.descendant(
     of: find.byKey(ValueKey(key)), matching: find.byType(EduFlowPaginator));
 
 void main() {
+  testWidgets(
+      'Sports and clubs find real records and require intentional create inputs',
+      (t) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final writes = <String>[];
+    await http.runWithClient(() async {
+      await t.pumpWidget(MultiProvider(providers: [
+        ChangeNotifierProvider<AuthProvider>(create: (_) => _Auth()),
+        ChangeNotifierProvider<HierarchyProvider>(create: (_) => _Hierarchy()),
+      ], child: const MaterialApp(home: StudentServicesScreen())));
+      await t.pumpAndSettle();
+      await _tab(t, 'Sports & Athletics');
+      final search = find.descendant(
+        of: find.byKey(const ValueKey('activity-search-Team Rosters')),
+        matching: find.byType(TextField),
+      );
+      await t.ensureVisible(search);
+      await t.enterText(search, 'Athlete 123');
+      await t.pumpAndSettle();
+      final row = find.descendant(
+          of: find.byType(ModuleDirectoryRow),
+          matching: find.text('Athlete 123'));
+      expect(row, findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byType(ModuleDirectoryRow),
+              matching: find.text('Athlete 001')),
+          findsNothing);
+      await t.ensureVisible(row);
+      await t.tap(row);
+      await t.pumpAndSettle();
+      expect(find.text('Player details'), findsOneWidget);
+      expect(find.text('Squad role'), findsOneWidget);
+      expect(find.text('Saved on this device'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      final addPlayer = find.text('Add Player');
+      await t.ensureVisible(addPlayer);
+      await t.tap(addPlayer);
+      await t.pumpAndSettle();
+      final save = find.widgetWithText(FilledButton, 'Save');
+      expect(t.widget<FilledButton>(save).onPressed, isNull);
+      expect(find.text('Varsity Squad'), findsNothing);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      final addMatch = find.text('Add Match');
+      await t.ensureVisible(addMatch);
+      await t.tap(addMatch);
+      await t.pumpAndSettle();
+      expect(
+          t
+              .widget<FilledButton>(
+                  find.widgetWithText(FilledButton, 'Save Fixture'))
+              .onPressed,
+          isNull);
+      expect(find.text('Inter-Campus Cricket Cup'), findsNothing);
+      expect(find.text('Choose date *'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      await _tab(t, 'Clubs & Awards');
+      final memberSearch = find.descendant(
+        of: find.byKey(const ValueKey(
+            'activity-search-Club Memberships & Student Honors')),
+        matching: find.byType(TextField),
+      );
+      await t.ensureVisible(memberSearch);
+      await t.enterText(memberSearch, 'Member 123');
+      await t.pumpAndSettle();
+      expect(find.text('Member 123 · Robotics'), findsOneWidget);
+      expect(find.text('Member 001 · Robotics'), findsNothing);
+      final enroll = find.text('Enroll');
+      await t.ensureVisible(enroll);
+      await t.tap(enroll);
+      await t.pumpAndSettle();
+      expect(
+          t
+              .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save'))
+              .onPressed,
+          isNull);
+      expect(find.text('Honor Roll · Active Member'), findsNothing);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(writes, isEmpty);
+    },
+        () => MockClient((req) async {
+              if (req.method != 'GET') writes.add(req.url.path);
+              return http.Response(jsonEncode(_fixture(req.url.path)), 200,
+                  headers: {'content-type': 'application/json'});
+            }));
+  });
   for (final width in [320.0, 1200.0]) {
     testWidgets('123 records in each student service section at $width',
         (t) async {
@@ -233,6 +326,8 @@ void main() {
               home: const StudentServicesScreen(),
             )));
         await t.pumpAndSettle();
+        await t.tap(find.text('Student with marks'));
+        await t.pumpAndSettle();
         await _tab(t, 'Reports & Analytics');
         await _jumpLast(t, _pager('student-service-branches'),
             'Branch 001 (Main Branch)', 'Branch 123');
@@ -243,14 +338,21 @@ void main() {
             'CERT-001', 'CERT-123');
         final server =
             find.byKey(const ValueKey('student-service-server-credentials'));
-        final lastRevoke =
-            find.descendant(of: server, matching: find.text('Revoke')).last;
-        await t.ensureVisible(lastRevoke);
+        final lastCredential =
+            find.descendant(of: server, matching: find.text('CERT-123'));
+        await t.ensureVisible(lastCredential);
         await t.pumpAndSettle();
-        await t.tap(lastRevoke);
+        await t.tap(lastCredential);
+        await t.pumpAndSettle();
+        final revoke = find.text('Revoke').last;
+        await t.ensureVisible(revoke);
+        await t.tap(revoke);
+        await t.pumpAndSettle();
+        expect(find.text('Revoke credential?'), findsOneWidget);
+        await t.tap(find.text('Revoke').last);
         await t.pumpAndSettle();
         expect(mutations.single, endsWith('/certificates/123/revoke'));
-        await _jumpLast(t, _pager('student-service-local-credentials'),
+        await _jumpLast(t, _pager('student-service-local-credentials-'),
             'LOCAL-001', 'LOCAL-123');
         await _tab(t, 'Sports & Athletics');
         await _jumpLast(t, _pager('student-service-Team Rosters'),
@@ -277,16 +379,12 @@ void main() {
             'Club Event 001',
             'Club Event 123');
         await _tab(t, 'Registration & KYC');
-        final field = find.widgetWithText(
-            EduFlowSearchSelect<int>, 'Select Enrolled Student');
-        await t.ensureVisible(field);
+        final back = find.text('All students');
+        await t.ensureVisible(back);
         await t.pumpAndSettle();
-        await t.tap(field);
+        await t.tap(back);
         await t.pumpAndSettle();
-        await t.enterText(find.byKey(const ValueKey('eduflow-select-search')),
-            'without marks');
-        await t.pumpAndSettle();
-        await t.tap(find.text('Student without marks (Grade 8 A)'));
+        await t.tap(find.text('Student without marks'));
         await t.pumpAndSettle();
         await _tab(t, 'Reports & Analytics');
         expect(
@@ -318,12 +416,13 @@ void main() {
         await t.pumpAndSettle();
         await _tab(t, 'Delivery Logs');
         await _jumpLast(
-            t, find.byType(EduFlowPaginator), 'Dispatch 001', 'Dispatch 123');
+            t, find.byType(EduFlowPaginator), 'Parent 001', 'Parent 123');
         await _tab(t, 'Campaigns');
         await _jumpLast(t, find.byType(EduFlowPaginator).first, 'Campaign 001',
             'Campaign 123');
-        await _jumpLast(t, find.byType(EduFlowPaginator).last,
-            'Contact 001 (all)', 'Contact 123 (all)');
+        await _tab(t, 'Opt-outs');
+        await _jumpLast(
+            t, find.byType(EduFlowPaginator), 'Contact 001', 'Contact 123');
         expect(t.takeException(), isNull);
       },
           () => MockClient((req) async => http.Response(

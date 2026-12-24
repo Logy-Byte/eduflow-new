@@ -12,7 +12,8 @@ void main() {
     const Size(430, 820),
     const Size(1024, 820)
   ]) {
-    testWidgets('$size all nine on the same NW Wi-Fi arcs with no collisions',
+    testWidgets(
+        '$size all nine fan action targets with no decorative connectors or collisions',
         (tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -43,6 +44,11 @@ void main() {
       await tester
           .tap(find.byKey(const ValueKey('dashboard-quick-actions-open')));
       await tester.pumpAndSettle();
+      expect(
+          find.byWidgetPredicate((w) =>
+              w is CustomPaint &&
+              w.painter?.runtimeType.toString() == '_FanArcPainter'),
+          findsNothing);
       final fab = tester
           .getRect(find.byKey(const ValueKey('dashboard-quick-actions-close')));
       final rects = <Rect>[];

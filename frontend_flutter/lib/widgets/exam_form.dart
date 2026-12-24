@@ -1,3 +1,4 @@
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:eduflow_app/widgets/eduflow_date_picker.dart';
 import 'package:flutter/material.dart';
@@ -21,7 +22,7 @@ String _fmtExamDate(DateTime d) =>
 /// Add or edit an exam. Pass [initial] to edit. Returns the values to send, or null if cancelled.
 Future<Map<String, dynamic>?> showExamForm(BuildContext context,
     {Map<String, dynamic>? initial}) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => ExamForm(initial: initial),
   );
@@ -40,6 +41,8 @@ class _ExamFormState extends State<ExamForm> {
   bool _dirty = false;
   late final _name =
       TextEditingController(text: widget.initial?['name']?.toString() ?? '');
+  late final _description = TextEditingController(
+      text: widget.initial?['description']?.toString() ?? '');
   late final _start = TextEditingController(
       text: widget.initial?['start_date']?.toString() ?? '');
   late final _end = TextEditingController(
@@ -51,6 +54,7 @@ class _ExamFormState extends State<ExamForm> {
   @override
   void dispose() {
     _name.dispose();
+    _description.dispose();
     _start.dispose();
     _end.dispose();
     super.dispose();
@@ -73,11 +77,12 @@ class _ExamFormState extends State<ExamForm> {
   Widget _dateField(TextEditingController c, String label,
       String? Function(String?) validator) {
     return TextFormField(
+      autovalidateMode: AutovalidateMode.onUserInteraction,
       controller: c,
       readOnly: true,
       onTap: () => _pick(c),
       decoration: InputDecoration(
-        labelText: label,
+        label: StudentFormLabel(label, required: true),
         hintText: 'Choose date',
         prefixIcon: const EduFlowIcon(Icons.calendar_month_outlined, size: 20),
         suffixIcon: IconButton(
@@ -101,17 +106,18 @@ class _ExamFormState extends State<ExamForm> {
           body: Form(
             key: _key,
             onChanged: () => setState(() => _dirty = true),
-            autovalidateMode: AutovalidateMode.onUserInteraction,
+            autovalidateMode: AutovalidateMode.onUnfocus,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   controller: _name,
                   maxLength: 120,
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Exam name',
+                    label: StudentFormLabel('Exam name', required: true),
                     hintText: 'e.g. Midterm Examination',
                     prefixIcon: EduFlowIcon(Icons.title_rounded, size: 20),
                   ),
@@ -144,6 +150,14 @@ class _ExamFormState extends State<ExamForm> {
                     return 'End must not be before start';
                   return null;
                 }),
+                TextFormField(
+                  controller: _description,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                      labelText: 'Description (optional)'),
+                ),
+                const SizedBox(height: 14),
               ],
             ),
           ),
@@ -159,11 +173,19 @@ class _ExamFormState extends State<ExamForm> {
                 Navigator.pop(context, {
                   'name': _name.text.trim(),
                   'exam_type': _type,
+                  if (_description.text.trim().isNotEmpty ||
+                      widget.initial?['description'] != null)
+                    'description': _description.text.trim(),
                   'start_date': _start.text.trim(),
                   'end_date': _end.text.trim(),
                 });
               },
-              child: Text(editing ? 'Save' : 'Add'),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                EduFlowIcon(editing ? Icons.save_outlined : Icons.add,
+                    size: 18),
+                const SizedBox(width: 8),
+                Flexible(child: Text(editing ? 'Save' : 'Add'))
+              ]),
             ),
           ],
         ));

@@ -24,6 +24,7 @@ void main() {
   for (final entry in [
     (320.0, false, 1.0),
     (390.0, true, 1.0),
+    (1440.0, true, 1.0),
     (320.0, true, 1.8)
   ]) {
     testWidgets(
@@ -50,11 +51,16 @@ void main() {
         await t.pumpAndSettle();
         expect(find.text('Attendance Rate'), findsNothing);
         expect(find.text('Grade 10 - A'), findsOneWidget);
+        if (entry.$1 == 1440) {
+          expect(t.getRect(find.text('Grade 10 - A')).top,
+              t.getRect(find.text('Grade 10 - B')).top);
+        }
         await t.tap(find.text('Grade 10 - A'));
         await t.pumpAndSettle();
         expect(find.text('Student roll sheet'), findsOneWidget);
-        expect(
-            find.text('Save Sheet'), entry.$2 ? findsOneWidget : findsNothing);
+        expect(find.text('Save Sheet'), findsNothing);
+        expect(find.text('Edit attendance'),
+            entry.$2 ? findsOneWidget : findsNothing);
         expect(find.text('Attendance Rate'), findsOneWidget);
         final first = find.text('Student 1');
         await t.scrollUntilVisible(first, 120,
@@ -62,7 +68,20 @@ void main() {
         await t.ensureVisible(first);
         await t.pumpAndSettle();
         expect(first, findsOneWidget);
+        if (entry.$1 == 1440) {
+          expect(t.getRect(first).top, t.getRect(find.text('Student 2')).top);
+          expect(t.getRect(first).left,
+              lessThan(t.getRect(find.text('Student 2')).left));
+        }
         if (entry.$2) {
+          expect(find.widgetWithText(ChoiceChip, 'Absent'), findsNothing);
+          await t.tap(find.text('Edit attendance'));
+          await t.pumpAndSettle();
+          expect(find.text('Save Sheet'), findsOneWidget);
+          if (entry.$1 == 1440) {
+            expect(t.getRect(find.text('Student 1')).top,
+                lessThan(t.getRect(find.text('Student 2')).top));
+          }
           final absent = find.widgetWithText(ChoiceChip, 'Absent').first;
           await t.scrollUntilVisible(absent, 100,
               scrollable: find.byType(Scrollable).first);
@@ -88,6 +107,8 @@ void main() {
               (saved['attendances'] as List)
                   .firstWhere((e) => e['student_id'] == 1)['status'],
               'absent');
+          expect(find.text('Edit attendance'), findsOneWidget);
+          expect(find.text('Save Sheet'), findsNothing);
           await t.pump(const Duration(seconds: 4));
           await t.pumpAndSettle();
         } else {
@@ -102,7 +123,11 @@ void main() {
                 requests.add(req);
                 if (req.url.path.endsWith('/classes'))
                   return _json([
-                    {'id': 1, 'name': 'Grade 10', 'section': 'A'}
+                    {'id': 1, 'name': 'Grade 10', 'section': 'A'},
+                    if (entry.$1 == 1440)
+                      {'id': 2, 'name': 'Grade 10', 'section': 'B'},
+                    if (entry.$1 == 1440)
+                      {'id': 3, 'name': 'Grade 10', 'section': 'C'},
                   ]);
                 if (req.url.path.endsWith('/students')) return _json(students);
                 if (req.url.path.endsWith('/attendance/class'))
@@ -126,9 +151,11 @@ void main() {
               }));
     });
   }
-  testWidgets('narrow apply leave is full page with discard guard', (t) async {
-    await t.binding.setSurfaceSize(const Size(320, 700));
-    addTearDown(() => t.binding.setSurfaceSize(null));
+  testWidgets('narrow apply leave opens a bottom sheet with discard guard',
+      (t) async {
+    t.view.physicalSize = const Size(320, 700);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
     await http.runWithClient(() async {
       await t.pumpWidget(ChangeNotifierProvider<AuthProvider>(
           create: (_) => _Auth(false),
@@ -147,6 +174,7 @@ void main() {
       await t.tap(find.text('Apply Leave'));
       await t.pumpAndSettle();
       expect(find.text('Apply Student Leave'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
       final reason = find.byType(TextField).last;
       await t.ensureVisible(reason);

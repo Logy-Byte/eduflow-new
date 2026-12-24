@@ -6,7 +6,7 @@ import 'package:eduflow_app/widgets/eduflow_canvas_glyphs.dart';
 
 void main() {
   testWidgets(
-      'every 203 approved glyphs paint synchronous visible transparent vectors',
+      'every 239 approved glyphs paint synchronous visible transparent vectors',
       (t) async {
     final names = Directory('tool/icons/source')
         .listSync()
@@ -14,7 +14,7 @@ void main() {
         .where((f) => f.path.endsWith('.svg'))
         .map((f) => f.uri.pathSegments.last.replaceAll('.svg', ''))
         .toList();
-    expect(names.length, 203);
+    expect(names.length, 239);
     await t.runAsync(() async {
       for (final name in names) {
         final recorder = ui.PictureRecorder();

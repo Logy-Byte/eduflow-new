@@ -1,3 +1,4 @@
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
@@ -6,7 +7,7 @@ import 'eduflow_edit_guard.dart';
 /// A student's answer for one assignment. Returns {content} or null.
 Future<Map<String, dynamic>?> showSubmitWorkForm(BuildContext context,
         {required String title}) =>
-    showEduFlowPage<Map<String, dynamic>>(
+    showEduFlowForm<Map<String, dynamic>>(
         context: context, builder: (_) => _SubmitWorkForm(title: title));
 
 class _SubmitWorkForm extends StatefulWidget {
@@ -40,10 +41,11 @@ class _SubmitWorkFormState extends State<_SubmitWorkForm> {
                 controller: ctrl,
                 maxLines: 6,
                 decoration: const InputDecoration(
-                    labelText: 'Your answer *',
+                    label: StudentFormLabel('Your answer', required: true),
                     hintText:
                         'Type your answer or paste submission link/text here...',
                     prefixIcon: EduFlowIcon(Icons.edit_note_rounded, size: 20)),
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 validator: (v) => (v ?? '').trim().isEmpty
                     ? 'Write your answer first'
                     : null)),

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vector_graphics/vector_graphics.dart';
 import 'package:eduflow_app/widgets/dashboard_campus_environment.dart';
 import 'package:eduflow_app/widgets/dashboard_reference_scene.dart';
 
@@ -36,9 +35,15 @@ void main() {
           expect(find.text('Administrator'), findsOneWidget);
           expect(find.text('North Campus'), findsNothing);
           expect(find.text('Welcome to EduFlow'), findsOneWidget);
-          expect(find.byType(Image), findsNothing);
-          expect(find.byType(VectorGraphic), findsOneWidget);
+          expect(find.byKey(const ValueKey('campus-school-layer')),
+              findsOneWidget);
+          expect(find.byKey(const ValueKey('campus-terrain-layer')),
+              findsOneWidget);
           expect(find.byType(DashboardReferenceScene), findsOneWidget);
+          if (width == 1280) {
+            expect(find.byKey(const ValueKey('campus-wide-edge-blend')),
+                findsOneWidget);
+          }
           expect(tester.takeException(), isNull);
           final hero = tester.getRect(find.byType(DashboardCampusEnvironment));
           final art = tester.getRect(find.byType(DashboardReferenceScene));
@@ -226,8 +231,8 @@ void main() {
     }
     expect(find.byTooltip('Switch campus'), findsNothing);
     expect(find.byType(FilledButton), findsNothing);
-    expect(find.byType(Image), findsNothing);
-    expect(find.byType(VectorGraphic), findsOneWidget);
+    expect(find.byKey(const ValueKey('campus-school-layer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('campus-terrain-layer')), findsOneWidget);
     expect(t.getSize(find.byType(DashboardReferenceScene)),
         t.getSize(find.byType(DashboardCampusEnvironment)));
     expect(t.takeException(), isNull);

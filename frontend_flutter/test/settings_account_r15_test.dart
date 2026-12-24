@@ -56,7 +56,11 @@ void main() {
             find.byWidgetPredicate(
                 (w) => w is StudentFormField && w.label == 'Current password'),
             findsOneWidget);
-        final save = find.widgetWithText(FilledButton, 'Change password');
+        expect(
+            find.byWidgetPredicate(
+                (w) => w is StudentFormField && w.label == 'New password'),
+            findsNothing);
+        final save = find.widgetWithText(FilledButton, 'Continue');
         expect(t.widget<FilledButton>(save).onPressed, isNull);
         await t.tap(find.text('Cancel'));
         await t.pumpAndSettle();

@@ -1,3 +1,6 @@
+import 'package:eduflow_app/core/responsive_layout.dart';
+import '../widgets/eduflow_record_title.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'dart:async';
@@ -16,10 +19,13 @@ import '../widgets/eduflow_form_sheet.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/student_edit_form.dart';
+import '../widgets/student_personal_fields.dart';
 import '../widgets/student_bulk_import_sheet.dart';
 import '../widgets/rounded_expandable_search.dart';
 import '../widgets/eduflow_thin_scrollbar.dart';
 import '../widgets/eduflow_paginator.dart';
+import '../widgets/eduflow_search_select.dart';
+import '../widgets/eduflow_module_scaffold.dart';
 import '../widgets/record_feedback_motion.dart';
 import '../widgets/student_registration_wizard.dart';
 import '../widgets/tier_architecture_widgets.dart';
@@ -170,9 +176,32 @@ class _StudentsScreenState extends State<StudentsScreen> {
     if (!context.read<AuthProvider>().hasPermission('students.manage')) return;
     final sid = HierarchyAdapter.asInt(s['id']);
     if (sid == null) return;
+    var editable = s;
+    if (s['address'] == null) {
+      try {
+        final details = await ApiService().get('/students/$sid/overview');
+        if (details is Map && details['student'] is Map) {
+          editable = {
+            ...s,
+            ...Map<String, dynamic>.from(details['student'] as Map)
+          };
+        } else {
+          editable = {...s}..remove('address');
+        }
+      } catch (_) {
+        // Existing address is unknown; avoid overwriting it.
+        editable = {...s}..remove('address');
+      }
+    }
+    if (!mounted ||
+        !context.read<AuthProvider>().hasPermission('students.manage')) return;
     final data = await showStudentEditForm(context,
-        student: s, classes: _classes, onSubmit: (values) async {
-      await ApiService().put('/students/$sid', values);
+        student: editable,
+        classes: _classes,
+        shifts: context.read<HierarchyProvider?>()?.shifts ?? const [],
+        onSubmit: (values) async {
+      final response = await ApiService().put('/students/$sid', values);
+      verifyStudentAddressUpdate(values, response);
     });
     if (data == null || !mounted) return;
     EduFlowToast.showSuccess(context, 'Student updated.');
@@ -195,12 +224,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
                     TextButton(
                         onPressed: () => Navigator.pop(ctx, false),
                         child: const Text('Cancel')),
-                    FilledButton(
+                    FilledButton.icon(
                         style: FilledButton.styleFrom(
                             backgroundColor: Theme.of(ctx).colorScheme.error,
                             foregroundColor: Theme.of(ctx).colorScheme.onError),
                         onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('Archive student'))
+                        icon:
+                            const EduFlowIcon(Icons.archive_outlined, size: 18),
+                        label: const Text('Archive student'))
                   ]));
       if (confirmed != true ||
           !mounted ||
@@ -226,26 +257,23 @@ class _StudentsScreenState extends State<StudentsScreen> {
   Future<void> _openStudentRecord(int id, String name, bool canManage) async {
     final reduced = MediaQuery.disableAnimationsOf(context) ||
         MediaQuery.accessibleNavigationOf(context);
-    final sign = Directionality.of(context) == TextDirection.rtl ? -1.0 : 1.0;
     await Navigator.push(
         context,
         PageRouteBuilder<void>(
-          transitionDuration:
-              reduced ? Duration.zero : const Duration(milliseconds: 260),
+          transitionDuration: reduced ? Duration.zero : eduFlowIdentityForward,
           reverseTransitionDuration:
-              reduced ? Duration.zero : const Duration(milliseconds: 220),
+              reduced ? Duration.zero : eduFlowIdentityReverse,
           pageBuilder: (_, __, ___) => StudentDetailScreen(
               studentId: id,
               title: name,
+              titleHeroTag: 'student-title-$id',
               canManage: canManage,
               classes: _classes),
           transitionsBuilder: (_, animation, __, child) => reduced
               ? child
-              : SlideTransition(
-                  position:
-                      Tween<Offset>(begin: Offset(sign, 0), end: Offset.zero)
-                          .chain(CurveTween(curve: Curves.easeInOutCubic))
-                          .animate(animation),
+              : FadeTransition(
+                  opacity: CurvedAnimation(
+                      parent: animation, curve: Curves.easeOutCubic),
                   child: child),
         ));
     if (mounted) await _loadData();
@@ -408,6 +436,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      floatingActionButtonLocation: const EduFlowBoundedFabLocation(1120),
       floatingActionButton: canManage
           ? EduFlowAdaptiveFab(
               onPressed: _showAdmitDialog,
@@ -415,51 +444,81 @@ class _StudentsScreenState extends State<StudentsScreen> {
               label: const Text('Add student'),
             )
           : null,
-      body: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_isLoading) ...[
-              const LinearProgressIndicator(minHeight: 2),
-              const SizedBox(height: 12),
-            ],
-            if (_error != null) ...[
-              ApiErrorNotice(
-                message: _error!,
-                onRetry: _loadData,
-                requiresSignIn: _requiresSignIn,
-              ),
-              const SizedBox(height: 12),
-            ],
-            Row(children: [
-              Expanded(
-                  child: RoundedExpandableSearch(
+      body: EduFlowPullRefresh(
+        onRefresh: () async {
+          _searchDebounce?.cancel();
+          await _loadData();
+        },
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: EduFlowResponsive.directoryMaxWidth),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  16,
+                  12,
+                  16,
+                  16 +
+                      AppShell.tabletFabViewportClearance(context,
+                          hasFab: canManage)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_isLoading) ...[
+                    const LinearProgressIndicator(minHeight: 2),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_error != null) ...[
+                    ApiErrorNotice(
+                      message: _error!,
+                      onRetry: _loadData,
+                      requiresSignIn: _requiresSignIn,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  LayoutBuilder(builder: (context, bounds) {
+                    final wide = EduFlowResponsive.fitsInline(bounds.maxWidth,
+                        MediaQuery.textScalerOf(context).scale(14),
+                        minimumWidth:
+                            EduFlowResponsive.labeledToolbarBreakpoint);
+                    final search = RoundedExpandableSearch(
                       hintText: 'Search students…',
                       initiallyExpanded: true,
                       onChanged: _onSearch,
-                      tooltip: 'Search students')),
-              if (canManage) ...[
-                const SizedBox(width: 8),
-                SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: IconButton.filledTonal(
-                        key: const ValueKey('student-csv-import'),
-                        tooltip: 'Import CSV',
-                        onPressed: _showBulkImportDialog,
-                        icon: const EduFlowIcon(Icons.upload_file_rounded,
-                            size: 22),
-                        style:
-                            IconButton.styleFrom(shape: const CircleBorder())))
-              ],
-            ]),
-            const SizedBox(height: 10),
-            if (_classes.isNotEmpty)
-              Row(children: [
-                Expanded(
-                    child: PopupMenuButton<AcademicWing>(
+                      tooltip: 'Search students',
+                    );
+                    final importButton = wide
+                        ? Tooltip(
+                            message: 'Import CSV',
+                            child: FilledButton.tonalIcon(
+                              key: const ValueKey('student-csv-import'),
+                              onPressed: _showBulkImportDialog,
+                              icon: const EduFlowIcon(Icons.upload_file_rounded,
+                                  size: 22),
+                              label: const Text('Bulk import'),
+                              style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 48),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 18),
+                                  shape: const StadiumBorder()),
+                            ),
+                          )
+                        : SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: IconButton.filledTonal(
+                              key: const ValueKey('student-csv-import'),
+                              tooltip: 'Import CSV',
+                              onPressed: _showBulkImportDialog,
+                              icon: const EduFlowIcon(Icons.upload_file_rounded,
+                                  size: 22),
+                              style: IconButton.styleFrom(
+                                  shape: const CircleBorder()),
+                            ));
+                    final wing = PopupMenuButton<AcademicWing>(
                         key: const ValueKey('student-wing-filter'),
+                        popUpAnimationStyle:
+                            eduFlowFilterPopupAnimation(context),
                         tooltip: 'Filter by wing',
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16)),
@@ -483,254 +542,355 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                 PopupMenuItem(
                                     value: wing, child: Text(wing.shortLabel))
                             ],
-                        child: _filterControl(Icons.tune_rounded,
-                            'Wing: ${_selectedWing.shortLabel}'))),
-                const SizedBox(width: 8),
-                Expanded(
-                    child: PopupMenuButton<String>(
-                        key: const ValueKey('student-class-filter'),
-                        tooltip: 'Filter by class',
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16)),
-                        initialValue: _selectedClassId?.toString() ?? 'all',
-                        onSelected: (value) {
-                          setState(() {
-                            _selectedClassId =
-                                value == 'all' ? null : int.tryParse(value);
-                            _page = 0;
-                          });
-                          _loadData();
-                        },
-                        itemBuilder: (_) => [
-                              const PopupMenuItem(
-                                  value: 'all', child: Text('All classes')),
-                              for (final c
-                                  in _classes.whereType<Map>().where((c) {
-                                final id = HierarchyAdapter.asInt(c['id']);
-                                return id != null &&
-                                    (_selectedWing == AcademicWing.general ||
-                                        classWingMap[id] == _selectedWing);
-                              }))
-                                PopupMenuItem(
-                                    value: HierarchyAdapter.asInt(c['id'])
-                                        .toString(),
-                                    child:
-                                        Text((c['name'] ?? 'Class').toString()))
-                            ],
                         child: _filterControl(
-                            Icons.school_outlined,
-                            _selectedClassId == null
-                                ? 'All classes'
-                                : (_classes.whereType<Map>().firstWhere(
-                                            (c) =>
-                                                HierarchyAdapter.asInt(
-                                                    c['id']) ==
-                                                _selectedClassId,
-                                            orElse: () =>
-                                                {'name': 'Class'})['name'] ??
-                                        'Class')
-                                    .toString()))),
-              ]),
-            const SizedBox(height: 16),
-            Expanded(
-              child: filteredStudents.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                            Icons.tune_rounded,
+                            switch (_selectedWing) {
+                              AcademicWing.general => 'All wings',
+                              AcademicWing.primary => 'Primary',
+                              AcademicWing.secondary => 'Secondary',
+                              AcademicWing.higherEd => 'Higher ed',
+                            }));
+                    final classFilter = _classFilter(context, classWingMap);
+                    return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          EduFlowIcon(Icons.school_outlined,
-                              size: 48,
-                              color: TierPalette.textSecondary(isDark)),
-                          const SizedBox(height: 12),
-                          Text(
-                            _error == null
-                                ? 'No students found.'
-                                : 'Student records unavailable.',
-                            style: TextStyle(
-                                color: TierPalette.textSecondary(isDark)),
-                          ),
-                        ],
-                      ),
-                    )
-                  : EduFlowThinScrollbar(
-                      builder: (context, controller) => ListView.separated(
-                            controller: controller,
-                            primary: false,
-                            padding: EdgeInsets.only(
-                                bottom: AppShell.floatingFabPadding(context,
-                                    hasFab: canManage)),
-                            physics: const BouncingScrollPhysics(),
-                            itemCount: visibleStudents.length +
-                                (filteredStudents.length > 10 ? 1 : 0),
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, i) {
-                              if (i == visibleStudents.length)
-                                return EduFlowPaginator(
-                                  totalItems: filteredStudents.length,
-                                  page: page,
-                                  pageSize: _pageSize,
-                                  onPageChanged: (value) =>
-                                      setState(() => _page = value),
-                                  onPageSizeChanged: (value) => setState(() {
-                                    _pageSize = value;
-                                    _page = 0;
-                                  }),
-                                );
-                              final s = Map<String, dynamic>.from(
-                                  visibleStudents[i] as Map);
-                              final name =
-                                  (s['full_name'] ?? 'Student').toString();
-                              final className =
-                                  s['class_name'] ?? 'Class not assigned';
-                              final roll = s['roll_number']?.toString();
-                              final status =
-                                  (s['status'] ?? '').toString().toLowerCase();
-                              final enrollmentStatus =
-                                  status.isNotEmpty && status != 'active'
-                                      ? status[0].toUpperCase() +
-                                          status.substring(1)
-                                      : null;
-
-                              const iconColors = [
-                                Color(0xFF2563D8),
-                                Color(0xFF10B981),
-                                Color(0xFFF59E0B),
-                                Color(0xFF0284C7),
-                                Color(0xFFEC4899),
-                              ];
-                              final accentColor =
-                                  iconColors[i % iconColors.length];
-
-                              final sid = HierarchyAdapter.asInt(s['id']);
-                              return RecordFeedbackMotion(
-                                  key: ValueKey(sid ?? 'student-row-$i'),
-                                  shineRevision: _shine[sid] ?? 0,
-                                  removing: _removing.contains(sid),
-                                  child: EduFlowCard(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 14, vertical: 12),
-                                    onTap: sid == null
-                                        ? () =>
-                                            _openStudent360Sheet(s, canManage)
-                                        : () => _openStudentRecord(
-                                            sid, name, canManage),
-                                    child: Row(
-                                      children: [
-                                        CircleAvatar(
-                                          radius: 20,
-                                          backgroundColor: TierPalette.softTint(
-                                              accentColor, isDark),
-                                          child: Text(
-                                            name.isNotEmpty ? name[0] : 'S',
-                                            style: TextStyle(
-                                              color: accentColor,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 15,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                name,
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 14,
-                                                  color:
-                                                      TierPalette.textPrimary(
-                                                          isDark),
-                                                ),
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                roll != null && roll.isNotEmpty
-                                                    ? '$className • Roll $roll'
-                                                    : className,
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color:
-                                                      TierPalette.textSecondary(
-                                                          isDark),
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                              if (enrollmentStatus != null)
-                                                Text(enrollmentStatus,
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .labelSmall
-                                                        ?.copyWith(
-                                                            color: Theme.of(
-                                                                    context)
-                                                                .colorScheme
-                                                                .onSurfaceVariant)),
-                                            ],
-                                          ),
-                                        ),
-                                        if (canManage && sid != null)
-                                          PopupMenuButton<String>(
-                                            tooltip:
-                                                'Student actions for $name',
-                                            icon: const EduFlowIcon(
-                                                Icons.more_vert_rounded,
-                                                size: 22),
-                                            onSelected: (action) {
-                                              if (action == 'edit')
-                                                _editStudent(s);
-                                              if (action == 'archive')
-                                                _archiveStudent(s);
-                                              if (action == 'enroll')
-                                                _showAdmitDialog(
-                                                    existingStudent: s);
-                                            },
-                                            itemBuilder: (_) => [
-                                              const PopupMenuItem(
-                                                  value: 'edit',
-                                                  child: ListTile(
-                                                      contentPadding:
-                                                          EdgeInsets.zero,
-                                                      leading: EduFlowIcon(
-                                                          Icons.edit_outlined),
-                                                      title: Text(
-                                                          'Edit student'))),
-                                              if (s['class_id'] == null)
-                                                const PopupMenuItem(
-                                                    value: 'enroll',
-                                                    child: ListTile(
-                                                        contentPadding:
-                                                            EdgeInsets.zero,
-                                                        leading: EduFlowIcon(Icons
-                                                            .school_outlined),
-                                                        title: Text('Enroll'))),
-                                              if (status != 'archived')
-                                                const PopupMenuItem(
-                                                    value: 'archive',
-                                                    child: ListTile(
-                                                        contentPadding:
-                                                            EdgeInsets.zero,
-                                                        leading: EduFlowIcon(Icons
-                                                            .archive_outlined),
-                                                        title: Text(
-                                                            'Delete / archive')))
-                                            ],
-                                          ),
-                                        EduFlowIcon(Icons.chevron_right_rounded,
-                                            size: 22,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSurfaceVariant),
-                                      ],
+                          Row(children: [
+                            Expanded(child: search),
+                            if (canManage) ...[
+                              const SizedBox(width: 8),
+                              importButton
+                            ],
+                          ]),
+                          if (_classes.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            if (wide)
+                              Wrap(spacing: 8, runSpacing: 8, children: [
+                                SizedBox(
+                                    width: (bounds.maxWidth * .24)
+                                        .clamp(168.0, 230.0),
+                                    child: wing),
+                                SizedBox(
+                                    width: (bounds.maxWidth * .29)
+                                        .clamp(210.0, 285.0),
+                                    child: classFilter),
+                              ])
+                            else
+                              Row(children: [
+                                Expanded(child: wing),
+                                const SizedBox(width: 8),
+                                Expanded(child: classFilter),
+                              ]),
+                          ],
+                        ]);
+                  }),
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: filteredStudents.isEmpty && _isLoading
+                        ? const Center(child: Text('Loading students…'))
+                        : filteredStudents.isEmpty
+                            ? Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    EduFlowIcon(Icons.school_outlined,
+                                        size: 48,
+                                        color:
+                                            TierPalette.textSecondary(isDark)),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      _error == null
+                                          ? 'No students found.'
+                                          : 'Student records unavailable.',
+                                      style: TextStyle(
+                                          color: TierPalette.textSecondary(
+                                              isDark)),
                                     ),
-                                  ));
-                            },
-                          )),
+                                  ],
+                                ),
+                              )
+                            : EduFlowThinScrollbar(
+                                builder: (context, controller) => LayoutBuilder(
+                                  builder: (context, bounds) {
+                                    // A pair of cards is only useful when each retains
+                                    // its complete interaction area and readable labels.
+                                    final columns =
+                                        EduFlowResponsive.directoryColumns(
+                                            bounds.maxWidth,
+                                            MediaQuery.textScalerOf(context)
+                                                .scale(14));
+                                    final rowCount = (visibleStudents.length +
+                                            columns -
+                                            1) ~/
+                                        columns;
+                                    Widget studentCard(int i) {
+                                      final s = Map<String, dynamic>.from(
+                                          visibleStudents[i] as Map);
+                                      final name = (s['full_name'] ?? 'Student')
+                                          .toString();
+                                      final className = s['class_name'] ??
+                                          'Class not assigned';
+                                      final roll = s['roll_number']?.toString();
+                                      final status = (s['status'] ?? '')
+                                          .toString()
+                                          .toLowerCase();
+                                      final enrollmentStatus =
+                                          status.isNotEmpty &&
+                                                  status != 'active'
+                                              ? status[0].toUpperCase() +
+                                                  status.substring(1)
+                                              : null;
+
+                                      const iconColors = [
+                                        Color(0xFF2563D8),
+                                        Color(0xFF10B981),
+                                        Color(0xFFF59E0B),
+                                        Color(0xFF0284C7),
+                                        Color(0xFFEC4899),
+                                      ];
+                                      final accentColor =
+                                          iconColors[i % iconColors.length];
+
+                                      final sid =
+                                          HierarchyAdapter.asInt(s['id']);
+                                      return RecordFeedbackMotion(
+                                          key:
+                                              ValueKey(sid ?? 'student-row-$i'),
+                                          shineRevision: _shine[sid] ?? 0,
+                                          removing: _removing.contains(sid),
+                                          child: EduFlowCard(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 14, vertical: 12),
+                                            onTap: sid == null
+                                                ? () => _openStudent360Sheet(
+                                                    s, canManage)
+                                                : () => _openStudentRecord(
+                                                    sid, name, canManage),
+                                            child: Row(
+                                              children: [
+                                                CircleAvatar(
+                                                  radius: 20,
+                                                  backgroundColor:
+                                                      TierPalette.softTint(
+                                                          accentColor, isDark),
+                                                  child: Text(
+                                                    name.isNotEmpty
+                                                        ? name[0]
+                                                        : 'S',
+                                                    style: TextStyle(
+                                                      color: accentColor,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      fontSize: 15,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      EduFlowRecordTitle(
+                                                        title: name,
+                                                        maxLines: 2,
+                                                        tag: sid == null
+                                                            ? null
+                                                            : 'student-title-$sid',
+                                                        style: TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                          fontSize: 14,
+                                                          color: TierPalette
+                                                              .textPrimary(
+                                                                  isDark),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 2),
+                                                      Text(
+                                                        roll != null &&
+                                                                roll.isNotEmpty
+                                                            ? '$className • Roll $roll'
+                                                            : className,
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                          color: TierPalette
+                                                              .textSecondary(
+                                                                  isDark),
+                                                          fontWeight:
+                                                              FontWeight.w500,
+                                                        ),
+                                                      ),
+                                                      if (enrollmentStatus !=
+                                                          null)
+                                                        Text(enrollmentStatus,
+                                                            style: Theme.of(
+                                                                    context)
+                                                                .textTheme
+                                                                .labelSmall
+                                                                ?.copyWith(
+                                                                    color: Theme.of(
+                                                                            context)
+                                                                        .colorScheme
+                                                                        .onSurfaceVariant)),
+                                                    ],
+                                                  ),
+                                                ),
+                                                if (canManage && sid != null)
+                                                  PopupMenuButton<String>(
+                                                    tooltip:
+                                                        'Student actions for $name',
+                                                    icon: const EduFlowIcon(
+                                                        Icons.more_vert_rounded,
+                                                        size: 22),
+                                                    onSelected: (action) {
+                                                      if (action == 'edit')
+                                                        _editStudent(s);
+                                                      if (action == 'archive')
+                                                        _archiveStudent(s);
+                                                      if (action == 'enroll')
+                                                        _showAdmitDialog(
+                                                            existingStudent: s);
+                                                    },
+                                                    itemBuilder: (_) => [
+                                                      const PopupMenuItem(
+                                                          value: 'edit',
+                                                          child: ListTile(
+                                                              contentPadding:
+                                                                  EdgeInsets
+                                                                      .zero,
+                                                              leading: EduFlowIcon(
+                                                                  Icons
+                                                                      .edit_outlined),
+                                                              title: Text(
+                                                                  'Edit student'))),
+                                                      if (s['class_id'] == null)
+                                                        const PopupMenuItem(
+                                                            value: 'enroll',
+                                                            child: ListTile(
+                                                                contentPadding:
+                                                                    EdgeInsets
+                                                                        .zero,
+                                                                leading:
+                                                                    EduFlowIcon(
+                                                                        Icons
+                                                                            .school_outlined),
+                                                                title: Text(
+                                                                    'Enroll'))),
+                                                      if (status != 'archived')
+                                                        const PopupMenuItem(
+                                                            value: 'archive',
+                                                            child: ListTile(
+                                                                contentPadding:
+                                                                    EdgeInsets
+                                                                        .zero,
+                                                                leading:
+                                                                    EduFlowIcon(
+                                                                        Icons
+                                                                            .archive_outlined),
+                                                                title: Text(
+                                                                    'Delete / archive')))
+                                                    ],
+                                                  ),
+                                                EduFlowIcon(
+                                                    Icons.chevron_right_rounded,
+                                                    size: 22,
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .onSurfaceVariant),
+                                              ],
+                                            ),
+                                          ));
+                                    }
+
+                                    Widget pager() => EduFlowPaginator(
+                                          totalItems: filteredStudents.length,
+                                          page: page,
+                                          pageSize: _pageSize,
+                                          onPageChanged: (value) {
+                                            setState(() => _page = value);
+                                          },
+                                          onPageSizeChanged: (value) {
+                                            setState(() {
+                                              _pageSize = value;
+                                              _page = 0;
+                                            });
+                                          },
+                                        );
+                                    return ListView.separated(
+                                      controller: controller,
+                                      primary: false,
+                                      padding: EdgeInsets.only(
+                                          bottom:
+                                              AppShell.tabletFabViewportClearance(
+                                                          context,
+                                                          hasFab: canManage) >
+                                                      0
+                                                  ? 16
+                                                  : AppShell.floatingFabPadding(
+                                                      context,
+                                                      hasFab: canManage)),
+                                      physics: const BouncingScrollPhysics(),
+                                      itemCount: rowCount +
+                                          (filteredStudents.length > 10
+                                              ? 1
+                                              : 0),
+                                      separatorBuilder: (_, __) =>
+                                          const SizedBox(height: 10),
+                                      itemBuilder: (context, row) {
+                                        if (row == rowCount) {
+                                          return pager();
+                                        }
+                                        if (columns == 1)
+                                          return studentCard(row);
+                                        final first = row * columns;
+                                        return LayoutBuilder(
+                                          builder: (context, rowBounds) {
+                                            const gap =
+                                                EduFlowResponsive.directoryGap;
+                                            final width = EduFlowResponsive
+                                                .directoryCardWidth(
+                                                    rowBounds.maxWidth,
+                                                    columns);
+                                            final count =
+                                                (visibleStudents.length - first)
+                                                    .clamp(0, columns);
+                                            return Row(
+                                              key: ValueKey(
+                                                  'student-directory-row-$row'),
+                                              mainAxisAlignment:
+                                                  EduFlowResponsive
+                                                          .centerDirectoryRow(
+                                                              row)
+                                                      ? MainAxisAlignment.center
+                                                      : MainAxisAlignment.start,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                for (var j = 0;
+                                                    j < count;
+                                                    j++) ...[
+                                                  if (j > 0)
+                                                    const SizedBox(width: gap),
+                                                  SizedBox(
+                                                      width: width,
+                                                      child: studentCard(
+                                                          first + j)),
+                                                ],
+                                              ],
+                                            );
+                                          },
+                                        );
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                  ),
+                ],
+              ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -738,4 +898,85 @@ class _StudentsScreenState extends State<StudentsScreen> {
 
   Widget _filterControl(IconData icon, String label) =>
       EduFlowFilterFace(icon: icon, label: label);
+
+  String _classTitle(Map row) {
+    final name = (row['name'] ?? 'Class').toString().trim();
+    final section =
+        (row['section'] ?? row['section_name'] ?? '').toString().trim();
+    return section.isEmpty ||
+            name.toLowerCase().endsWith(' ${section.toLowerCase()}')
+        ? name
+        : '$name $section';
+  }
+
+  Widget _classFilter(
+      BuildContext context, Map<int, AcademicWing> classWingMap) {
+    // Keep a short, distinct label for each class/section, and include the
+    // available shift/campus/year when two human-readable labels still match.
+    final classes = _classes.whereType<Map>().where((c) {
+      final id = HierarchyAdapter.asInt(c['id']);
+      return id != null &&
+          (_selectedWing == AcademicWing.general ||
+              classWingMap[id] == _selectedWing);
+    }).toList();
+    final counts = <String, int>{};
+    for (final row in classes) {
+      final text = _classTitle(row);
+      counts[text] = (counts[text] ?? 0) + 1;
+    }
+    String title(Map row) {
+      final text = _classTitle(row);
+      if (counts[text] == 1) return text;
+      final suffix = [
+        row['campus_name'],
+        row['shift_name'],
+        row['academic_year_name']
+      ]
+          .map((v) => v?.toString().trim() ?? '')
+          .where((v) => v.isNotEmpty)
+          .join(' · ');
+      return suffix.isEmpty ? text : '$text · $suffix';
+    }
+
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return EduFlowSearchSelect<String>(
+      key: const ValueKey('student-class-filter'),
+      searchTitle: 'Filter by class',
+      initialValue: _selectedClassId?.toString() ?? 'all',
+      decoration: InputDecoration(
+        isDense: true,
+        filled: true,
+        fillColor: scheme.surface,
+        constraints: const BoxConstraints(minHeight: 44),
+        prefixIcon:
+            EduFlowIcon(Icons.school_outlined, size: 18, color: scheme.primary),
+        prefixIconConstraints:
+            const BoxConstraints(minWidth: 34, minHeight: 40),
+        contentPadding: const EdgeInsetsDirectional.fromSTEB(12, 9, 12, 9),
+        enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(24),
+            borderSide: BorderSide(color: scheme.outlineVariant)),
+        focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(24),
+            borderSide: BorderSide(color: scheme.primary)),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      items: [
+        const DropdownMenuItem(value: 'all', child: Text('All classes')),
+        for (final row in classes)
+          DropdownMenuItem(
+            value: HierarchyAdapter.asInt(row['id']).toString(),
+            child: Text(title(row)),
+          ),
+      ],
+      onChanged: (value) {
+        setState(() {
+          _selectedClassId = value == 'all' ? null : int.tryParse(value ?? '');
+          _page = 0;
+        });
+        _loadData();
+      },
+    );
+  }
 }

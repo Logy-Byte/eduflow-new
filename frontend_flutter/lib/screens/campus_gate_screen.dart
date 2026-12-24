@@ -1,11 +1,40 @@
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/service_directory_controls.dart';
+import '../widgets/module_directory_row.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/eduflow_icon.dart';
+import '../widgets/eduflow_form_sheet.dart';
+import '../widgets/eduflow_edit_guard.dart';
 import '../widgets/eduflow_module_scaffold.dart';
 import '../widgets/eduflow_scroll_fab.dart';
+
 import 'package:flutter/material.dart';
+import '../widgets/student_form_controls.dart';
 
 import '../core/api_service.dart';
 import '../core/friendly_error.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
+
+bool _visitorHasCheckout(Map<dynamic, dynamic> visitor) {
+  final value = visitor['check_out'] ?? visitor['check_out_at'];
+  return value != null && '$value'.trim().isNotEmpty;
+}
+
+bool campusVisitorInside(Map<dynamic, dynamic> visitor) {
+  final status = visitor['status']?.toString().trim().toLowerCase();
+  return const {'in', 'checked_in', 'inside'}.contains(status) &&
+      !_visitorHasCheckout(visitor);
+}
+
+String campusVisitorStatus(Map<dynamic, dynamic> visitor) {
+  if (campusVisitorInside(visitor)) return 'Inside now';
+  final status = visitor['status']?.toString().trim().toLowerCase();
+  if (const {'out', 'checked_out', 'signed_out'}.contains(status) ||
+      _visitorHasCheckout(visitor)) return 'Signed out';
+  return 'Status not recorded';
+}
 
 /// The gate register: who is on campus now, and who has left.
 class CampusGateScreen extends StatefulWidget {
@@ -18,7 +47,26 @@ class CampusGateScreen extends StatefulWidget {
 class _CampusGateScreenState extends State<CampusGateScreen> {
   static const _tabs = ['Inside now', 'Everyone today'];
 
-  String _tab = 'Inside now';
+  String _tab = 'Everyone today';
+  String _query = '';
+  List<dynamic> get _shownVisitors => _visitors
+      .where((r) =>
+          _query.trim().isEmpty ||
+          (r is Map &&
+              [
+                r['visitor_name'],
+                r['purpose'],
+                r['host_name'],
+                r['badge_number']
+              ].any((v) =>
+                  v
+                      ?.toString()
+                      .toLowerCase()
+                      .contains(_query.trim().toLowerCase()) ==
+                  true)))
+      .where(
+          (r) => r is Map && (_tab != 'Inside now' || campusVisitorInside(r)))
+      .toList();
   bool _isLoading = true;
   List<dynamic> _visitors = [];
 
@@ -30,16 +78,19 @@ class _CampusGateScreenState extends State<CampusGateScreen> {
 
   Future<void> _load() async {
     setState(() => _isLoading = true);
+    final tab = _tab;
     try {
-      final res = await ApiService().get('/campus/visitors',
-          queryParams: {if (_tab == 'Inside now') 'status': 'in'});
-      if (!mounted) return;
+      final res = await ApiService().get(
+        '/campus/visitors',
+        queryParams: {if (tab == 'Inside now') 'status': 'in'},
+      );
+      if (!mounted || tab != _tab) return;
       setState(() {
         _visitors = res is List ? res : [];
         _isLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || tab != _tab) return;
       setState(() => _isLoading = false);
       _toast(friendlyError(e));
     }
@@ -51,7 +102,7 @@ class _CampusGateScreenState extends State<CampusGateScreen> {
   }
 
   Future<void> _checkIn() async {
-    final values = await showDialog<Map<String, dynamic>>(
+    final values = await showEduFlowForm<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => const _VisitorDialog(),
     );
@@ -65,14 +116,19 @@ class _CampusGateScreenState extends State<CampusGateScreen> {
     }
   }
 
-  Future<void> _checkOut(Map<String, dynamic> visitor) async {
+  Future<bool> _checkOut(Map<String, dynamic> visitor) async {
+    if (!campusVisitorInside(visitor)) return false;
     try {
-      await ApiService()
-          .post('/campus/visitors/${visitor['id']}/check-out', {});
+      await ApiService().post(
+        '/campus/visitors/${visitor['id']}/check-out',
+        {},
+      );
       _toast('Signed out');
       await _load();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
@@ -93,18 +149,32 @@ class _CampusGateScreenState extends State<CampusGateScreen> {
       subtitle: 'Visitor check-in and campus movement',
       icon: Icons.door_front_door_outlined,
       onReload: _load,
+      refreshEnabled: !_isLoading,
       floatingActionButton: EduFlowAdaptiveFab(
         onPressed: _checkIn,
-        icon: const Icon(Icons.login_rounded),
+        icon: const EduFlowIcon(Icons.login_rounded),
         label: const Text('Sign in a visitor'),
       ),
       body: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            EduFlowFilterTabs<String>(
+            RoundedExpandableSearch(
+              initiallyExpanded: true,
+              hintText: 'Search visitors…',
+              tooltip: 'Search visitors',
+              onChanged: (q) => setState(() => _query = q),
+            ),
+            const SizedBox(height: 10),
+            if (!_isLoading)
+              Text('Records: ${(_shownVisitors).length}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 10),
+            EduFlowFilterMenu<String>(
               items: _tabs,
+              prefix: 'Status',
               selectedItem: _tab,
               labelBuilder: (t) => t,
               onSelected: (t) {
@@ -115,69 +185,62 @@ class _CampusGateScreenState extends State<CampusGateScreen> {
             const SizedBox(height: 16),
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _visitors.isEmpty
-                      ? Center(
-                          child: Text(
-                            _tab == 'Inside now'
-                                ? 'Nobody is signed in at the gate.'
-                                : 'No visitor has been signed in today.',
-                            style: TextStyle(
-                                fontSize: 13,
-                                color:
-                                    isDark ? Colors.white60 : Colors.black54),
-                          ),
+                  ? const Center(child: EduFlowLoadingIndicator())
+                  : _shownVisitors.isEmpty
+                      ? ServiceDirectoryEmpty(
+                          icon: Icons.person_pin_circle_rounded,
+                          title: _query.trim().isNotEmpty
+                              ? 'No matching records.'
+                              : _tab == 'Inside now'
+                                  ? 'Nobody is signed in at the gate.'
+                                  : 'No visitor has been signed in today.',
                         )
-                      : ListView.separated(
-                          itemCount: _visitors.length,
+                      : EduFlowPagedModuleList(
+                          resetKey: '$_tab:$_query',
+                          totalItems: _shownVisitors.length,
                           separatorBuilder: (_, __) =>
                               const SizedBox(height: 10),
                           itemBuilder: (context, i) {
                             final visitor =
-                                _visitors[i] as Map<String, dynamic>;
-                            final inside = visitor['status'] == 'in';
-                            return EduFlowModuleCard(
-                              child: ListTile(
-                                leading: Container(
-                                  padding: const EdgeInsets.all(9),
-                                  decoration: BoxDecoration(
-                                    color: (inside ? Colors.green : Colors.grey)
-                                        .withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Icon(
-                                      inside
-                                          ? Icons.person_pin_circle_rounded
-                                          : Icons.person_outline_rounded,
-                                      size: 20,
-                                      color: inside
-                                          ? Colors.green.shade800
-                                          : Colors.grey),
-                                ),
-                                title: Text(
-                                    visitor['visitor_name']?.toString() ??
-                                        'Visitor',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold)),
-                                subtitle: Text([
-                                  if (visitor['purpose'] != null)
-                                    visitor['purpose'].toString(),
-                                  if (visitor['host_name'] != null)
-                                    'to see ${visitor['host_name']}',
-                                  if (visitor['badge_number'] != null)
-                                    'badge ${visitor['badge_number']}',
-                                  if (visitor['check_in'] != null)
-                                    'in ${_time(visitor['check_in'])}',
-                                  if (visitor['check_out'] != null)
-                                    'out ${_time(visitor['check_out'])}',
-                                ].join(' · ')),
-                                trailing: inside
-                                    ? TextButton(
-                                        onPressed: () => _checkOut(visitor),
-                                        child: const Text('Sign out'),
-                                      )
-                                    : null,
-                              ),
+                                _shownVisitors[i] as Map<String, dynamic>;
+                            final inside = campusVisitorInside(visitor);
+                            final title = visitor['visitor_name']?.toString() ??
+                                'Visitor';
+                            final recordActions = <ModuleDirectoryAction>[
+                              if (inside)
+                                ModuleDirectoryAction(Icons.logout_rounded,
+                                    'Sign out', () => _checkOut(visitor),
+                                    runFromDetail: () => _checkOut(visitor))
+                            ];
+                            void open([Object? identity]) =>
+                                showReadOnlyRecord(context,
+                                    titleHeroTag: identity,
+                                    heading: 'Visitor details',
+                                    title: title,
+                                    icon: Icons.person_pin_circle_rounded,
+                                    fields: {
+                                      'Purpose': visitor['purpose'],
+                                      'Host': visitor['host_name'],
+                                      'Badge': visitor['badge_number'],
+                                      'Check-in': _time(visitor['check_in'] ??
+                                          visitor['check_in_at']),
+                                      'Check-out': _time(visitor['check_out'] ??
+                                          visitor['check_out_at']),
+                                      'Status': campusVisitorStatus(visitor),
+                                    },
+                                    actions: recordActions);
+                            return ModuleDirectoryRow(
+                              title: title,
+                              icon: Icons.person_pin_circle_rounded,
+                              caption: campusVisitorStatus(visitor),
+                              captionColor: inside
+                                  ? (isDark
+                                      ? Colors.green.shade300
+                                      : Colors.green.shade800)
+                                  : null,
+                              menuTooltip: 'Visitor actions',
+                              onOpenWithIdentity: open,
+                              actions: recordActions,
                             );
                           },
                         ),
@@ -214,77 +277,89 @@ class _VisitorDialogState extends State<_VisitorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Sign in a visitor'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextFormField(
-                  controller: _name,
-                  decoration: const InputDecoration(
-                      labelText: 'Visitor name', hintText: 'e.g. Ravi Kumar'),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Name them' : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _phone,
-                  keyboardType: TextInputType.phone,
-                  decoration:
-                      const InputDecoration(labelText: 'Phone (optional)'),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _purpose,
-                  decoration: const InputDecoration(
+    return EduFlowDirtyGuard(
+        dirty: [_name, _phone, _purpose, _host, _badge]
+            .any((c) => c.text.isNotEmpty),
+        child: EduFlowFormSheet(
+          title: 'Sign in a visitor',
+          icon: Icons.badge_outlined,
+          body: Form(
+            key: _key,
+            onChanged: () => setState(() {}),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFormField(
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    controller: _name,
+                    decoration: const InputDecoration(
+                      label: StudentFormLabel('Visitor name', required: true),
+                      hintText: 'e.g. Ravi Kumar',
+                    ),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Name them' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _phone,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Phone (optional)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _purpose,
+                    decoration: const InputDecoration(
                       labelText: 'Why they are here',
-                      hintText: 'e.g. Parent meeting, delivery'),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _host,
-                  decoration: const InputDecoration(
+                      hintText: 'e.g. Parent meeting, delivery',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _host,
+                    decoration: const InputDecoration(
                       labelText: 'Who they are seeing (optional)',
-                      hintText: 'e.g. Principal, Accounts'),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _badge,
-                  decoration: const InputDecoration(
-                      labelText: 'Badge number (optional)'),
-                ),
-              ],
+                      hintText: 'e.g. Principal, Accounts',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _badge,
+                    decoration: const InputDecoration(
+                      labelText: 'Badge number (optional)',
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            String? opt(TextEditingController c) =>
-                c.text.trim().isEmpty ? null : c.text.trim();
-            Navigator.pop(context, {
-              'visitor_name': _name.text.trim(),
-              if (opt(_phone) != null) 'phone': opt(_phone),
-              if (opt(_purpose) != null) 'purpose': opt(_purpose),
-              if (opt(_host) != null) 'host_name': opt(_host),
-              if (opt(_badge) != null) 'badge_number': opt(_badge),
-            });
-          },
-          child: const Text('Sign in'),
-        ),
-      ],
-    );
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              icon: const EduFlowIcon(Icons.login_rounded),
+              onPressed: _name.text.trim().isEmpty
+                  ? null
+                  : () {
+                      if (!_key.currentState!.validate()) return;
+                      String? opt(TextEditingController c) =>
+                          c.text.trim().isEmpty ? null : c.text.trim();
+                      Navigator.pop(context, {
+                        'visitor_name': _name.text.trim(),
+                        if (opt(_phone) != null) 'phone': opt(_phone),
+                        if (opt(_purpose) != null) 'purpose': opt(_purpose),
+                        if (opt(_host) != null) 'host_name': opt(_host),
+                        if (opt(_badge) != null) 'badge_number': opt(_badge),
+                      });
+                    },
+              label: const Text('Sign in'),
+            ),
+          ],
+        ));
   }
 }

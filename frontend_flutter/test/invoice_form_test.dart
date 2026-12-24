@@ -25,12 +25,8 @@ void main() {
     ));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Create invoice'));
-    await tester.pumpAndSettle();
-    expect(find.text('Choose a student'), findsOneWidget);
-    expect(find.text('Enter a title'), findsOneWidget);
-    expect(find.text('Enter an amount greater than zero'), findsOneWidget);
-    expect(find.text('Choose a due date'), findsOneWidget);
+    final submit = find.widgetWithText(FilledButton, 'Create invoice');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
     expect(result, isNull);
 
     await tester.tap(find.byType(EduFlowSearchSelect<int>));
@@ -41,8 +37,8 @@ void main() {
         find.widgetWithText(TextFormField, 'Fee title *'), 'Term 1');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Amount (INR) *'), '0');
-    await tester.tap(find.text('Create invoice'));
     await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
     expect(find.text('Enter an amount greater than zero'), findsOneWidget);
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Amount (INR) *'), '1500');

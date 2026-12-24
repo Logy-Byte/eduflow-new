@@ -1,3 +1,7 @@
+import '../core/responsive_layout.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/app_shell.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import '../widgets/eduflow_spring_switch.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:provider/provider.dart';
@@ -13,7 +17,8 @@ import '../widgets/eduflow_toast.dart';
 /// One screen for the whole notification policy: every event, who hears about
 /// it, through which channels, and how severe it is.
 class NotificationPolicyScreen extends StatefulWidget {
-  const NotificationPolicyScreen({super.key});
+  const NotificationPolicyScreen({super.key, this.detailRoute = false});
+  final bool detailRoute;
 
   @override
   State<NotificationPolicyScreen> createState() =>
@@ -129,8 +134,8 @@ class _NotificationPolicyScreenState extends State<NotificationPolicyScreen> {
           spacing: 6,
           children: [
             for (final option in options)
-              FilterChip(
-                label: Text(option, style: const TextStyle(fontSize: 11.5)),
+              EduFlowMultiChoiceChip(
+                label: option,
                 selected: selected.contains(option),
                 onSelected:
                     onToggle == null ? null : (on) => onToggle(option, on),
@@ -154,217 +159,238 @@ class _NotificationPolicyScreenState extends State<NotificationPolicyScreen> {
             entry.key.toLowerCase().contains(q) ||
             '${entry.value['label'] ?? ''}'.toLowerCase().contains(q))
         .toList();
+    final embedded = !widget.detailRoute &&
+        context.findAncestorWidgetOfExactType<AppShell>() != null;
     return Scaffold(
-      appBar: AppBar(
-          leading: EduFlowBackButton.maybe(context),
-          title: const Text('Notification policy'),
-          actions: [
-            if (canEdit)
-              IconButton(
-                  tooltip:
-                      editable ? 'Done editing' : 'Edit notification policy',
-                  icon: EduFlowIcon(
-                      editable ? Icons.check_rounded : Icons.edit_outlined),
-                  onPressed: _pendingEvent != null
-                      ? null
-                      : () => setState(() => _editing = !_editing)),
-          ]),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? ApiErrorNotice(message: _error!, onRetry: _load)
-              : CustomScrollView(
-                  slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                      sliver: SliverToBoxAdapter(
-                          child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          EduFlowCard(
-                            padding: const EdgeInsets.all(12),
-                            child: Row(children: [
-                              Container(
-                                  width: 36,
-                                  height: 36,
-                                  decoration: BoxDecoration(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary
-                                          .withValues(alpha: .10),
-                                      borderRadius: BorderRadius.circular(10)),
-                                  child: EduFlowIcon(
-                                      Icons.notifications_active_outlined,
-                                      size: 20,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary)),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                    Text('Delivery rules',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleSmall
-                                            ?.copyWith(
-                                                fontWeight: FontWeight.w700)),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                        '${_events.length} event policies · Choose roles, channel order and severity.',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                                color: Theme.of(context)
-                                                    .colorScheme
-                                                    .onSurfaceVariant))
-                                  ]))
-                            ]),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                              'Channels are tried in the configured order; unavailable channels are skipped.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant)),
-                          const SizedBox(height: 12),
-                          RoundedExpandableSearch(
-                              key: const ValueKey('policy-search'),
-                              controller: _searchController,
-                              initiallyExpanded: true,
-                              hintText: 'Search delivery rules',
-                              tooltip: 'Search delivery rules',
-                              onChanged: (q) => setState(() => _query = q)),
-                          const SizedBox(height: 10),
-                          if (shown.isEmpty && q.isNotEmpty)
-                            const Text('No matching policies.'),
-                        ],
-                      )),
-                    ),
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      sliver: SliverList.builder(
-                        itemCount: shown.length,
-                        itemBuilder: (context, index) {
-                          final entry = shown[index];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            child: ExpansionTile(
-                              key: PageStorageKey(
-                                  'delivery-policy-${entry.key}'),
-                              title: Text(
-                                  (entry.value['label'] ?? entry.key)
-                                      .toString(),
-                                  style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600)),
-                              subtitle: Text(
-                                '${_list(entry.value['roles']).join(', ')} · ${_list(entry.value['channels']).join(' → ')} · ${entry.value['severity']}',
-                                style: const TextStyle(fontSize: 11.5),
-                              ),
-                              childrenPadding:
-                                  const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      appBar: embedded
+          ? null
+          : AppBar(
+              leading: EduFlowBackButton.maybe(context),
+              title: const Text('Notification policy'),
+              actions: [
+                  if (canEdit)
+                    IconButton(
+                        tooltip: editable
+                            ? 'Done editing'
+                            : 'Edit notification policy',
+                        icon: EduFlowIcon(editable
+                            ? Icons.check_rounded
+                            : Icons.edit_outlined),
+                        onPressed: _pendingEvent != null
+                            ? null
+                            : () => setState(() => _editing = !_editing)),
+                ]),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: EduFlowResponsive.focusedMaxWidth),
+          child: EduFlowPullRefresh(
+            enabled: _pendingEvent == null && !_editing,
+            onRefresh: _load,
+            child: _loading
+                ? const Center(child: EduFlowLoadingIndicator())
+                : _error != null
+                    ? ApiErrorNotice(message: _error!, onRetry: _load)
+                    : CustomScrollView(
+                        slivers: [
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                            sliver: SliverToBoxAdapter(
+                                child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (_pendingEvent == entry.key)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: Semantics(
-                                      liveRegion: true,
-                                      child: Text('Saving changes…',
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall),
-                                    ),
-                                  ),
-                                EduFlowSpringSwitchTile(
-                                  dense: true,
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text('Send this notification',
-                                      style: TextStyle(fontSize: 13)),
-                                  value: entry.value['enabled'] != false,
-                                  onChanged: !controlsEnabled
-                                      ? null
-                                      : (v) => _save(entry.key, {'enabled': v}),
-                                ),
-                                _chips(
-                                    'Who hears about it',
-                                    _roles,
-                                    _list(entry.value['roles']),
-                                    !controlsEnabled
-                                        ? null
-                                        : (role, on) {
-                                            final next =
-                                                _list(entry.value['roles']);
-                                            if (on) {
-                                              next.add(role);
-                                            } else {
-                                              next.remove(role);
-                                            }
-                                            _save(entry.key, {'roles': next});
-                                          }),
-                                const SizedBox(height: 10),
-                                _chips(
-                                    'Channels, in order',
-                                    _channels,
-                                    _list(entry.value['channels']),
-                                    !controlsEnabled
-                                        ? null
-                                        : (channel, on) {
-                                            final next =
-                                                _list(entry.value['channels']);
-                                            if (on) {
-                                              next.add(channel);
-                                            } else {
-                                              next.remove(channel);
-                                            }
-                                            _save(
-                                                entry.key, {'channels': next});
-                                          }),
+                                RoundedExpandableSearch(
+                                    key: const ValueKey('policy-search'),
+                                    controller: _searchController,
+                                    initiallyExpanded: true,
+                                    hintText: 'Search delivery rules',
+                                    tooltip: 'Search delivery rules',
+                                    onChanged: (q) =>
+                                        setState(() => _query = q)),
                                 const SizedBox(height: 10),
                                 Wrap(
-                                  spacing: 12,
+                                  spacing: 8,
+                                  alignment: WrapAlignment.spaceBetween,
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
-                                    const Text('Severity',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600)),
-                                    DropdownButton<String>(
-                                      value: _severities
-                                              .contains(entry.value['severity'])
-                                          ? entry.value['severity'] as String
-                                          : _severities.firstOrNull,
-                                      items: [
-                                        for (final s in _severities)
-                                          DropdownMenuItem(
-                                              value: s, child: Text(s)),
-                                      ],
-                                      onChanged: !controlsEnabled ||
-                                              _severities.isEmpty
-                                          ? null
-                                          : (v) {
-                                              if (v != null)
-                                                _save(
-                                                    entry.key, {'severity': v});
-                                            },
-                                    ),
+                                    Text(
+                                        '${shown.length} delivery ${shown.length == 1 ? 'rule' : 'rules'}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall),
+                                    if (embedded && canEdit)
+                                      OutlinedButton.icon(
+                                        icon: EduFlowIcon(editable
+                                            ? Icons.check_rounded
+                                            : Icons.edit_outlined),
+                                        label: Text(editable
+                                            ? 'Done editing'
+                                            : 'Edit notification policy'),
+                                        onPressed: _pendingEvent != null
+                                            ? null
+                                            : () => setState(
+                                                () => _editing = !_editing),
+                                      ),
                                   ],
                                 ),
+                                const SizedBox(height: 6),
+                                Text(
+                                    'Channels are tried in the configured order; unavailable channels are skipped.',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurfaceVariant)),
+                                const SizedBox(height: 12),
+                                if (shown.isEmpty && q.isNotEmpty)
+                                  const Text('No matching policies.'),
                               ],
+                            )),
+                          ),
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                            sliver: SliverList.builder(
+                              itemCount: shown.length,
+                              itemBuilder: (context, index) {
+                                final entry = shown[index];
+                                return Card(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  child: ExpansionTile(
+                                    shape: const Border(),
+                                    collapsedShape: const Border(),
+                                    key: PageStorageKey(
+                                        'delivery-policy-${entry.key}'),
+                                    title: Text(
+                                        (entry.value['label'] ?? entry.key)
+                                            .toString(),
+                                        style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600)),
+                                    subtitle: Text(
+                                      '${_list(entry.value['roles']).join(', ')} · ${_list(entry.value['channels']).join(' → ')} · ${entry.value['severity']}',
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    childrenPadding: const EdgeInsets.fromLTRB(
+                                        16, 0, 16, 12),
+                                    children: [
+                                      if (_pendingEvent == entry.key)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 8),
+                                          child: Semantics(
+                                            liveRegion: true,
+                                            child: Text('Saving changes…',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall),
+                                          ),
+                                        ),
+                                      if (!editable) ...[
+                                        Text(
+                                            entry.value['enabled'] != false
+                                                ? 'Enabled'
+                                                : 'Disabled',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w600)),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                            'Recipients: ${_list(entry.value['roles']).isEmpty ? 'None configured' : _list(entry.value['roles']).join(', ')}'),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                            'Channels in order: ${_list(entry.value['channels']).isEmpty ? 'None configured' : _list(entry.value['channels']).join(' → ')}'),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                            'Severity: ${entry.value['severity'] ?? 'Unavailable'}'),
+                                      ] else ...[
+                                        EduFlowSpringSwitchTile(
+                                          dense: true,
+                                          contentPadding: EdgeInsets.zero,
+                                          title: const Text(
+                                              'Send this notification',
+                                              style: TextStyle(fontSize: 13)),
+                                          value:
+                                              entry.value['enabled'] != false,
+                                          onChanged: !controlsEnabled
+                                              ? null
+                                              : (v) => _save(
+                                                  entry.key, {'enabled': v}),
+                                        ),
+                                        _chips(
+                                            'Who hears about it',
+                                            _roles,
+                                            _list(entry.value['roles']),
+                                            !controlsEnabled
+                                                ? null
+                                                : (role, on) {
+                                                    final next = _list(
+                                                        entry.value['roles']);
+                                                    if (on) {
+                                                      next.add(role);
+                                                    } else {
+                                                      next.remove(role);
+                                                    }
+                                                    _save(entry.key,
+                                                        {'roles': next});
+                                                  }),
+                                        const SizedBox(height: 10),
+                                        _chips(
+                                            'Channels, in order',
+                                            _channels,
+                                            _list(entry.value['channels']),
+                                            !controlsEnabled
+                                                ? null
+                                                : (channel, on) {
+                                                    final next = _list(entry
+                                                        .value['channels']);
+                                                    if (on) {
+                                                      next.add(channel);
+                                                    } else {
+                                                      next.remove(channel);
+                                                    }
+                                                    _save(entry.key,
+                                                        {'channels': next});
+                                                  }),
+                                        const SizedBox(height: 10),
+                                        Wrap(
+                                          spacing: 12,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            const Text('Severity',
+                                                style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight:
+                                                        FontWeight.w600)),
+                                            EduFlowFilterMenu<String>(
+                                              items: _severities,
+                                              selectedItem: _severities
+                                                      .contains(entry
+                                                          .value['severity'])
+                                                  ? entry.value['severity']
+                                                      as String
+                                                  : (_severities.firstOrNull ??
+                                                      'Unavailable'),
+                                              labelBuilder: (s) => s,
+                                              enabled: controlsEnabled,
+                                              onSelected: (v) => _save(
+                                                  entry.key, {'severity': v}),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              },
                             ),
-                          );
-                        },
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
+          ),
+        ),
+      ),
     );
   }
 }

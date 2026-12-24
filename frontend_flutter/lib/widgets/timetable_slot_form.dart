@@ -1,3 +1,4 @@
+import 'student_form_controls.dart';
 import 'eduflow_spring_switch.dart';
 import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
@@ -25,6 +26,7 @@ Future<Map<String, dynamic>?> showTimetableSlotForm(
   int? shiftId,
   int initialPeriod = 1,
   bool initialLeisure = false,
+  // Legacy flag now selects the protected draft sheet; both paths are modal.
   bool fullPage = false,
 }) {
   Widget builder(BuildContext ctx) => _SlotForm(
@@ -38,7 +40,7 @@ Future<Map<String, dynamic>?> showTimetableSlotForm(
         fullPage: fullPage,
       );
   return fullPage
-      ? showEduFlowPage<Map<String, dynamic>>(
+      ? showEduFlowForm<Map<String, dynamic>>(
           context: context, builder: builder)
       : showEduFlowModal<Map<String, dynamic>>(
           context: context, builder: builder);
@@ -197,12 +199,14 @@ class _SlotFormState extends State<_SlotForm> {
               controller: _period,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
-                labelText: 'Period number (1 to 8)',
+                label:
+                    StudentFormLabel('Period number (1 to 8)', required: true),
                 hintText: 'e.g. 1',
                 prefixIcon:
                     EduFlowIcon(Icons.format_list_numbered_rounded, size: 20),
               ),
               onChanged: (_) => _refreshAvailability(),
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               validator: (v) {
                 final n = int.tryParse((v ?? '').trim());
                 return (n == null || n < 1 || n > 8)
@@ -217,12 +221,13 @@ class _SlotFormState extends State<_SlotForm> {
                   child: TextFormField(
                     controller: _start,
                     decoration: const InputDecoration(
-                      labelText: 'Start time',
+                      label: StudentFormLabel('Start time', required: true),
                       hintText: '09:00',
                       prefixIcon:
                           EduFlowIcon(Icons.access_time_rounded, size: 20),
                     ),
                     onChanged: (_) => _refreshAvailability(),
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
                     validator: (v) => _time.hasMatch((v ?? '').trim())
                         ? null
                         : 'Use 24 hour time like 09:00',
@@ -233,12 +238,13 @@ class _SlotFormState extends State<_SlotForm> {
                   child: TextFormField(
                     controller: _end,
                     decoration: const InputDecoration(
-                      labelText: 'End time',
+                      label: StudentFormLabel('End time', required: true),
                       hintText: '09:45',
                       prefixIcon:
                           EduFlowIcon(Icons.timer_off_outlined, size: 20),
                     ),
                     onChanged: (_) => _refreshAvailability(),
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
                     validator: (v) {
                       final e = (v ?? '').trim();
                       if (!_time.hasMatch(e))
@@ -258,15 +264,17 @@ class _SlotFormState extends State<_SlotForm> {
               EduFlowSearchSelect<int>(
                 value: _subjectId,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Subject *',
-                  prefixIcon: EduFlowIcon(Icons.menu_book_outlined, size: 20),
+                decoration: InputDecoration(
+                  label: StudentFormLabel('Subject', required: !_isLeisure),
+                  prefixIcon:
+                      const EduFlowIcon(Icons.menu_book_outlined, size: 20),
                 ),
                 items: widget.subjects.map((s) {
                   final sid = HierarchyAdapter.asInt(s['id']);
                   final color = EduFlowColorHelper.subjectColor(
                       sid ?? s['name'],
-                      isLeisure: false);
+                      isLeisure: false,
+                      colorKey: s['color_key']);
                   return DropdownMenuItem<int>(
                     value: sid,
                     child: Row(
@@ -291,6 +299,7 @@ class _SlotFormState extends State<_SlotForm> {
                   );
                 }).toList(),
                 onChanged: (v) => setState(() => _subjectId = v),
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 validator: (v) =>
                     !_isLeisure && v == null ? 'Choose a subject' : null,
               ),

@@ -28,7 +28,7 @@ void main() {
                     child: const ChatScreen()))));
         await t.pumpAndSettle();
         final capsule = find.byKey(const ValueKey('phone-tab-capsule'));
-        final composer = find.byType(TextField);
+        final composer = find.byKey(const ValueKey('campus-chat-composer'));
         final send = find.byTooltip('Send message');
         expect(capsule, findsOneWidget);
         expect(t.getRect(composer).bottom, lessThan(t.getRect(capsule).top));

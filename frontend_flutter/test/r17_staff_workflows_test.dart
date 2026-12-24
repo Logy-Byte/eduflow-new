@@ -71,7 +71,7 @@ void main() {
                   theme: dark ? ThemeData.dark() : ThemeData.light(),
                   home: const StaffOperationsScreen())));
           await tester.pumpAndSettle();
-          expect(find.text('Staff workflows'), findsOneWidget);
+          expect(find.text('Staff Operations'), findsOneWidget);
           final roster = find.text('Staff member 1');
           await tester.ensureVisible(roster);
           await tester.pumpAndSettle();
