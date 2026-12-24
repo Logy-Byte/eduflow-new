@@ -45,6 +45,7 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
   List<dynamic> _classes = [];
   List<dynamic> _logs = [];
   List<dynamic> _campaigns = [];
+  List<dynamic> _dueCampaigns = [];
   List<dynamic> _optOuts = [];
 
   final _dndCtrl = TextEditingController();
@@ -87,6 +88,134 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
     super.dispose();
   }
 
+  static String _shortWhen(dynamic iso) {
+    if (iso == null) return '';
+    final text = iso.toString().replaceFirst('T', ' ').split('.').first;
+    return text.length > 16 ? text.substring(0, 16) : text;
+  }
+
+  static bool _isDue(Map c) {
+    final at = c['send_at'];
+    if (at == null) return false;
+    final when = DateTime.tryParse(at.toString());
+    if (when == null) return false;
+    return when.isBefore(DateTime.now());
+  }
+
+  String _scheduleLine(Map c) {
+    final at = c['send_at'];
+    if (at == null) return 'Not scheduled';
+    final repeat = '${c['repeat'] ?? 'none'}';
+    final runs = (c['run_count'] as num?)?.toInt() ?? 0;
+    final parts = [
+      _isDue(c) ? 'DUE NOW' : 'Next run ${_shortWhen(at)}',
+      if (repeat != 'none') repeat,
+      if (c['last_run_at'] != null) 'last ${_shortWhen(c['last_run_at'])}',
+      if (runs > 0) '$runs run(s)',
+    ];
+    return parts.join(' · ');
+  }
+
+  /// Queues a campaign for a date and time, optionally repeating.
+  Future<void> _scheduleCampaign(Map c) async {
+    final now = DateTime.now();
+    final existing = c['send_at'] == null
+        ? null
+        : DateTime.tryParse(c['send_at'].toString());
+    final day = await showDatePicker(
+      context: context,
+      initialDate: existing ?? now.add(const Duration(days: 1)),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 730)),
+      helpText: 'Send this campaign on',
+    );
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(
+          existing ?? DateTime(now.year, now.month, now.day, 9)),
+      helpText: 'At what time',
+    );
+    if (time == null || !mounted) return;
+    final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    if (!at.isAfter(DateTime.now())) {
+      EduFlowToast.showError(context, 'Pick a time in the future.');
+      return;
+    }
+    var repeat = '${c['repeat'] ?? 'none'}';
+    if (!['none', 'daily', 'weekly', 'monthly'].contains(repeat)) {
+      repeat = 'none';
+    }
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Repeat'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final option in const ['none', 'daily', 'weekly', 'monthly'])
+              ListTile(
+                dense: true,
+                selected: option == repeat,
+                title: Text(option == 'none' ? 'Once' : option),
+                trailing: option == repeat
+                    ? const Icon(Icons.check_rounded, size: 18)
+                    : null,
+                onTap: () => Navigator.pop(ctx, option),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    try {
+      await ApiService().put('/communications/campaigns/${c['id']}/schedule',
+          {'send_at': at.toIso8601String(), 'repeat': chosen});
+      if (!mounted) return;
+      EduFlowToast.showSuccess(context,
+          'Scheduled for ${_shortWhen(at.toIso8601String())}${chosen == 'none' ? '' : ' · $chosen'}');
+      _loadData();
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    }
+  }
+
+  Future<void> _sendDueNow() async {
+    final count = _dueCampaigns.length;
+    if (count == 0) return;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Send $count due campaign(s) now?'),
+        content: const Text(
+            'Each one goes out on its own channel to its audience, and a repeating campaign moves to its next date. This cannot be undone.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Send now')),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    try {
+      final res =
+          await ApiService().post('/communications/campaigns/dispatch-due', {});
+      if (!mounted) return;
+      final sent = res is Map ? res['dispatched'] : null;
+      EduFlowToast.showSuccess(context, 'Dispatched ${sent ?? 0} campaign(s).');
+      _loadData();
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    }
+  }
+
   Future<void> _loadData() async {
     setState(() => _loading = true);
     final results = await Future.wait<dynamic>([
@@ -95,6 +224,7 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
       ApiService().get('/communications/logs').catchError((_) => const []),
       ApiService().get('/communications/campaigns').catchError((_) => const []),
       ApiService().get('/communications/opt-out').catchError((_) => const []),
+      ApiService().get('/communications/campaigns/due').catchError((_) => const []),
     ]);
     if (!mounted) return;
     setState(() {
@@ -109,6 +239,7 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
       _logs = results[2] is List ? results[2] as List : [];
       _campaigns = results[3] is List ? results[3] as List : [];
       _optOuts = results[4] is List ? results[4] as List : [];
+      _dueCampaigns = results[5] is List ? results[5] as List : [];
       _loading = false;
     });
   }
@@ -713,6 +844,29 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
                 ],
               ),
               const SizedBox(height: 10),
+              if (_dueCampaigns.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.schedule_send_rounded,
+                          size: 18, color: Color(0xFFF59E0B)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${_dueCampaigns.length} campaign(s) are due now.',
+                          style: const TextStyle(
+                              fontSize: 12.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (canSend)
+                        FilledButton(
+                          onPressed: _sendDueNow,
+                          child: const Text('Send due now'),
+                        ),
+                    ],
+                  ),
+                ),
               if (_campaigns.isEmpty)
                 const Text('No campaigns saved yet.')
               else
@@ -737,6 +891,15 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
                                     fontSize: 12,
                                     color: TierPalette.textSecondary(isDark)),
                               ),
+                              Text(
+                                _scheduleLine(c),
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: _isDue(c)
+                                        ? const Color(0xFFF59E0B)
+                                        : TierPalette.textSecondary(isDark)),
+                              ),
                             ],
                           ),
                         ),
@@ -744,6 +907,25 @@ class _CommunicationsScreenState extends State<CommunicationsScreen> {
                           Wrap(
                             spacing: 4,
                             children: [
+                              TextButton(
+                                onPressed: () => _scheduleCampaign(c),
+                                child: Text(c['send_at'] == null
+                                    ? 'Schedule'
+                                    : 'Reschedule'),
+                              ),
+                              if (c['send_at'] != null)
+                                TextButton(
+                                  onPressed: () async {
+                                    await ApiService().put(
+                                        '/communications/campaigns/${c['id']}/schedule',
+                                        {'send_at': null});
+                                    if (!mounted) return;
+                                    EduFlowToast.showSuccess(
+                                        context, 'Schedule cleared.');
+                                    _loadData();
+                                  },
+                                  child: const Text('Unschedule'),
+                                ),
                               if (st == 'active')
                                 TextButton(
                                   onPressed: () async {
