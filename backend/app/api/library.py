@@ -8,7 +8,15 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, has_any_permission, require_permission
 from app.core.db import get_db
-from app.models import BookIssue, BookReservation, LibraryBook, User
+from app.models import (
+    BookIssue,
+    BookReservation,
+    LibraryBook,
+    SchoolClass,
+    StudentProfile,
+    TeacherProfile,
+    User,
+)
 from app.schemas.schemas import BookIssueRequest, LibraryBookCreate, LibraryBookOut, ReturnBookRequest
 
 router = APIRouter(prefix="/library", tags=["Library Management"])
@@ -56,6 +64,134 @@ async def add_book(
     await db.commit()
     await db.refresh(book)
     return book
+
+
+@router.get("/scan")
+async def scan_code(
+    code: str,
+    user: User = Depends(require_permission("library.issue")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Resolve one scanned code to a book or a person, for the issue desk.
+
+    A scanner types a code and presses enter, so this takes whatever it read:
+    an ISBN, a copy label like BK-12, a student admission number or a staff
+    employee code. It answers with what the code is and what is currently on loan
+    against it, so the desk can issue or take a return without a search.
+    """
+    raw = (code or "").strip()
+    if not raw:
+        raise HTTPException(status_code=422, detail="Scan or type a code first")
+
+    book = None
+    if raw.upper().startswith("BK-"):
+        try:
+            book_id = int(raw[3:])
+        except ValueError:
+            book_id = None
+        if book_id is not None:
+            book = (
+                await db.execute(
+                    select(LibraryBook).where(
+                        LibraryBook.id == book_id,
+                        LibraryBook.organization_id == user.organization_id,
+                    )
+                )
+            ).scalar_one_or_none()
+    if book is None:
+        book = (
+            await db.execute(
+                select(LibraryBook).where(
+                    LibraryBook.organization_id == user.organization_id,
+                    LibraryBook.isbn == raw,
+                )
+            )
+        ).scalars().first()
+
+    person = None
+    profile = (
+        await db.execute(
+            select(StudentProfile, User.full_name, SchoolClass.name, SchoolClass.section)
+            .join(User, User.id == StudentProfile.user_id)
+            .outerjoin(SchoolClass, SchoolClass.id == StudentProfile.class_id)
+            .where(
+                StudentProfile.organization_id == user.organization_id,
+                StudentProfile.admission_number == raw,
+            )
+        )
+    ).first()
+    if profile:
+        student, full_name, class_name, section = profile
+        person = {
+            "kind": "student",
+            "user_id": student.user_id,
+            "student_id": student.id,
+            "name": full_name,
+            "class_name": f"{class_name} - {section}" if class_name else None,
+        }
+    if person is None:
+        staff = (
+            await db.execute(
+                select(User.id, User.full_name)
+                .join(TeacherProfile, TeacherProfile.user_id == User.id)
+                .where(
+                    TeacherProfile.organization_id == user.organization_id,
+                    TeacherProfile.employee_code == raw,
+                )
+            )
+        ).first()
+        if staff:
+            person = {
+                "kind": "staff",
+                "user_id": staff.id,
+                "student_id": None,
+                "name": staff.full_name,
+                "class_name": None,
+            }
+
+    if book is None and person is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Nothing here matches that code. A book is its ISBN or BK-<number>; "
+                "a student is their admission number; a teacher is their employee code."
+            ),
+        )
+
+    open_issues = []
+    query = select(BookIssue).options(selectinload(BookIssue.book)).where(
+        BookIssue.organization_id == user.organization_id,
+        BookIssue.status == "issued",
+    )
+    if book is not None:
+        query = query.where(BookIssue.book_id == book.id)
+    else:
+        query = query.where(BookIssue.user_id == person["user_id"])
+    for issue in (await db.execute(query.order_by(BookIssue.due_date))).scalars().all():
+        open_issues.append({
+            "issue_id": issue.id,
+            "book_id": issue.book_id,
+            "title": issue.book.title if issue.book else None,
+            "user_id": issue.user_id,
+            "issue_date": issue.issue_date,
+            "due_date": issue.due_date,
+            "overdue": bool(issue.due_date and issue.due_date < date.today()),
+        })
+
+    return {
+        "code": raw,
+        "book": None if book is None else {
+            "id": book.id,
+            "title": book.title,
+            "author": book.author,
+            "isbn": book.isbn,
+            "available_copies": book.available_copies,
+            "total_copies": book.total_copies,
+            "rack_number": book.rack_number,
+        },
+        "person": person,
+        "open_issues": open_issues,
+    }
 
 
 @router.post("/issue")
