@@ -11,7 +11,15 @@ from app.core.attendance_stats import summarize
 from app.core.db import get_db
 from app.core.notifications.absentee_scheduler import dispatch_absentee_notifications, scheduler_config
 from app.core.notifications.comms_service import comms_service
-from app.models import InstitutionSettings, SchoolClass, StudentAttendance, StudentProfile, User
+from app.models import (
+    InstitutionSettings,
+    SchoolClass,
+    StudentAttendance,
+    StudentProfile,
+    Subject,
+    TimetableSlot,
+    User,
+)
 from app.schemas.schemas import BatchAttendanceRequest, StudentAttendanceOut
 
 router = APIRouter(prefix="/attendance", tags=["Attendance Hub"])
@@ -92,6 +100,97 @@ async def get_class_attendance(
         }
         for r in records
     ]
+
+
+@router.get("/periods")
+async def class_periods(
+    class_id: int,
+    date_param: Optional[date] = Query(default=None, alias="date"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The periods this class actually has on that day, from the timetable.
+
+    Marking attendance used to mean picking a period number from a dropdown, which
+    let a school mark a period that does not exist. This answers with the timetable's
+    own periods for that weekday, what is taught in each, and whether attendance has
+    already been marked for it.
+    """
+    if not await _class_in_org(db, class_id, user.organization_id):
+        raise HTTPException(status_code=404, detail="Class not found")
+    day = date_param or date.today()
+
+    slots = (
+        await db.execute(
+            select(TimetableSlot, Subject)
+            .outerjoin(Subject, Subject.id == TimetableSlot.subject_id)
+            .where(
+                TimetableSlot.organization_id == user.organization_id,
+                TimetableSlot.class_id == class_id,
+                TimetableSlot.day_of_week == day.weekday(),
+            )
+            .order_by(TimetableSlot.period_number)
+        )
+    ).all()
+
+    teachers = {}
+    teacher_ids = {slot.teacher_id for slot, _subject in slots if slot.teacher_id}
+    if teacher_ids:
+        teachers = {
+            uid: name
+            for uid, name in (
+                await db.execute(
+                    select(User.id, User.full_name).where(User.id.in_(teacher_ids))
+                )
+            ).all()
+        }
+
+    marked = {
+        period: count
+        for period, count in (
+            await db.execute(
+                select(StudentAttendance.period, func.count(StudentAttendance.id))
+                .where(
+                    StudentAttendance.organization_id == user.organization_id,
+                    StudentAttendance.class_id == class_id,
+                    StudentAttendance.date == day,
+                    StudentAttendance.period.isnot(None),
+                )
+                .group_by(StudentAttendance.period)
+            )
+        ).all()
+    }
+    total_students = (
+        await db.execute(
+            select(func.count(StudentProfile.id)).where(
+                StudentProfile.organization_id == user.organization_id,
+                StudentProfile.class_id == class_id,
+                (StudentProfile.status.is_(None)) | (StudentProfile.status != "archived"),
+            )
+        )
+    ).scalar() or 0
+
+    return {
+        "class_id": class_id,
+        "date": day,
+        "timetable_exists": bool(slots),
+        "students": total_students,
+        "periods": [
+            {
+                "period_number": slot.period_number,
+                "start_time": slot.start_time,
+                "end_time": slot.end_time,
+                "subject_name": subject.name if subject else None,
+                "teacher_name": teachers.get(slot.teacher_id),
+                "slot_type": slot.slot_type,
+                "marked": marked.get(slot.period_number, 0),
+                "students": total_students,
+                "complete": total_students > 0
+                and marked.get(slot.period_number, 0) >= total_students,
+            }
+            for slot, subject in slots
+        ],
+    }
 
 
 @router.post("/batch")

@@ -373,6 +373,9 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
   bool _signIn = false;
   String _query = '';
   List<dynamic> _students = [];
+  // The periods this class actually has today, from the timetable.
+  List<Map<String, dynamic>> _periods = [];
+  bool _timetableExists = false;
   Map<int, String> _recorded = {}, _draft = {}, _baseline = {};
   bool _baselineNotify = true;
   int _revision = 0;
@@ -389,8 +392,38 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
     _load();
   }
 
+  /// Reads the class's own timetable for the day, so a period that does not
+  /// exist cannot be marked.
+  Future<void> _loadPeriods() async {
+    if (!widget.periodMode) return;
+    try {
+      final res = await ApiService().get('/attendance/periods', queryParams: {
+        'class_id': widget.classId,
+        'date': _day(_date),
+      });
+      if (!mounted) return;
+      final periods = res is Map && res['periods'] is List
+          ? (res['periods'] as List)
+              .map((e) => e as Map<String, dynamic>)
+              .toList()
+          : <Map<String, dynamic>>[];
+      setState(() {
+        _periods = periods;
+        _timetableExists = res is Map && res['timetable_exists'] == true;
+        // Sit on the first period the timetable actually has.
+        if (periods.isNotEmpty &&
+            !periods.any((p) => p['period_number'] == _period)) {
+          _period = periods.first['period_number'] as int;
+        }
+      });
+    } catch (_) {
+      // The sheet still works without the timetable; the dropdown falls back.
+    }
+  }
+
   Future<void> _load() async {
     final request = ++_request, date = _date, period = _period;
+    _loadPeriods();
     setState(() {
       _loading = true;
       _error = null;
@@ -643,10 +676,32 @@ class _ClassAttendancePageState extends State<_ClassAttendancePage> {
                     DropdownButtonFormField<int>(
                         value: _period,
                         isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Period'),
+                        decoration: InputDecoration(
+                            labelText: 'Period',
+                            helperText: _timetableExists
+                                ? 'From the timetable'
+                                : 'No timetable for this day, so periods are unlabelled'),
                         items: [
-                          for (var p = 1; p <= 8; p++)
-                            DropdownMenuItem(value: p, child: Text('Period $p'))
+                          if (_periods.isEmpty)
+                            for (var p = 1; p <= 8; p++)
+                              DropdownMenuItem(
+                                  value: p, child: Text('Period $p'))
+                          else
+                            for (final period in _periods)
+                              DropdownMenuItem(
+                                value: period['period_number'] as int,
+                                child: Text([
+                                  'Period ${period['period_number']}',
+                                  if (period['start_time'] != null)
+                                    '${period['start_time']}-${period['end_time']}',
+                                  if (period['subject_name'] != null)
+                                    period['subject_name'].toString(),
+                                  if (period['complete'] == true)
+                                    'marked'
+                                  else if ((period['marked'] as int? ?? 0) > 0)
+                                    'partly marked',
+                                ].join(' · ')),
+                              ),
                         ],
                         onChanged: _saving ? null : _changePeriod),
                   const SizedBox(height: 12),
