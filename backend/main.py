@@ -68,6 +68,7 @@ from app.api.substitutions import router as substitutions_router
 from app.api.accounting import router as accounting_router
 from app.api.staff_documents import router as staff_documents_router
 from app.api.recruitment import router as recruitment_router
+from app.api.guardians import router as guardians_router
 from app.api.certificates import router as certificates_router, public_router as certificates_public_router
 from app.api.communications import router as communications_router
 from app.api.promotions import router as promotions_router
@@ -246,7 +247,7 @@ for r in (
     promotions_router, events_router, admissions_router, payments_router, programmes_router, houses_router,
     transport_router, hostel_router, campus_ops_router,
     institution_settings_router, notification_matrix_router, notification_policy_router,
-    saved_reports_router, compliance_router, report_cards_router, board_imports_router, substitutions_router, accounting_router, staff_documents_router, recruitment_router, mfa_router, api_keys_router, uploads_router, push_router, bell_schedules_router, id_cards_router, chat_direct_router, achievements_router, health_records_router, campaign_schedule_router, revaluation_router, transcript_router, grade_scales_router, fee_defaulters_router, attendance_corrections_router, fee_statement_router, public_admissions_router, transport_billing_router, inventory_router, billing_router, transport_live_router,
+    saved_reports_router, compliance_router, report_cards_router, board_imports_router, substitutions_router, accounting_router, staff_documents_router, recruitment_router, guardians_router, mfa_router, api_keys_router, uploads_router, push_router, bell_schedules_router, id_cards_router, chat_direct_router, achievements_router, health_records_router, campaign_schedule_router, revaluation_router, transcript_router, grade_scales_router, fee_defaulters_router, attendance_corrections_router, fee_statement_router, public_admissions_router, transport_billing_router, inventory_router, billing_router, transport_live_router,
 ):
     app.include_router(r, prefix="/api")
 
