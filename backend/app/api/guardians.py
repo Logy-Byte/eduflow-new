@@ -98,6 +98,28 @@ async def _children_of(db: AsyncSession, guardian_id: int) -> list:
     ]
 
 
+@router.get("")
+async def search_guardians(
+    search: Optional[str] = None,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Adults already on file, so a sibling is linked rather than typed again."""
+    query = select(Guardian).where(Guardian.organization_id == user.organization_id)
+    if search:
+        term = f"%{search.strip().lower()}%"
+        query = query.where(
+            func.lower(Guardian.full_name).like(term)
+            | func.lower(Guardian.phone).like(term)
+        )
+    rows = (await db.execute(query.order_by(Guardian.full_name).limit(50))).scalars().all()
+    out = []
+    for row in rows:
+        entry = _guardian_out(row, await _children_of(db, row.id))
+        out.append(entry)
+    return out
+
+
 @router.get("/students/{student_id}")
 async def guardians_for_student(
     student_id: int,
