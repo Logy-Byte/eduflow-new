@@ -47,6 +47,7 @@ import 'screens/campus_ops_screen.dart';
 import 'screens/compliance_screen.dart';
 import 'screens/board_import_screen.dart';
 import 'screens/public_application_screen.dart';
+import 'screens/public_certificate_screen.dart';
 import 'screens/accounting_screen.dart';
 import 'screens/admissions_screen.dart';
 import 'screens/id_cards_screen.dart';
@@ -149,6 +150,14 @@ class _AppStartupScreenState extends State<AppStartupScreen> {
       return PublicApplicationScreen(slug: publicSlug);
     }
 
+    // A certificate carries a verification code, either as /verify/<code> or as
+    // ?verify=<code>. The person checking it is a bank, an employer or another
+    // school, so it must work signed out and is checked before any auth path.
+    final verifyCode = _certificateVerifyCode();
+    if (verifyCode != null && verifyCode.isNotEmpty) {
+      return PublicCertificateScreen(code: verifyCode);
+    }
+
     final resetToken = Uri.base.queryParameters['reset_token'];
     if (resetToken != null && resetToken.isNotEmpty && !_resetHandled) {
       return ResetPasswordScreen(
@@ -190,6 +199,17 @@ class _AppStartupScreenState extends State<AppStartupScreen> {
       previewCredentials: widget.previewCredentials,
     );
   }
+}
+
+/// The verification code a public certificate link carries, if this page is one.
+String? _certificateVerifyCode() {
+  final query = Uri.base.queryParameters['verify'];
+  if (query != null && query.trim().isNotEmpty) return query.trim();
+  final segments = Uri.base.pathSegments;
+  if (segments.length >= 2 && segments.first.toLowerCase() == 'verify') {
+    return segments[1].trim();
+  }
+  return null;
 }
 
 /// The school slug a public admission link names, if this page is one.
