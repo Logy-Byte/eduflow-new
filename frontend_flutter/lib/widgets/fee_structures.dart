@@ -1,3 +1,4 @@
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
@@ -17,7 +18,7 @@ Future<FeeStructureAction?> showFeeStructuresDialog(
     builder: (ctx) => EduFlowDataPage(
       title: const Text('Fee structures'),
       body: SizedBox(
-        width: 480,
+        width: double.infinity,
         child: structures.isEmpty
             ? const Text('No fees are set for any class yet.')
             : ListView(
@@ -52,7 +53,7 @@ Future<FeeStructureAction?> showFeeStructuresDialog(
 }
 
 Future<Map<String, dynamic>?> showFeeCategoryForm(BuildContext context) =>
-    showEduFlowPage<Map<String, dynamic>>(
+    showEduFlowForm<Map<String, dynamic>>(
         context: context, builder: (_) => const _FeeCategoryForm());
 
 class _FeeCategoryForm extends StatefulWidget {
@@ -82,13 +83,14 @@ class _FeeCategoryFormState extends State<_FeeCategoryForm> {
         body: Form(
           key: key,
           onChanged: () => setState(() {}),
-          autovalidateMode: AutovalidateMode.onUserInteraction,
+          autovalidateMode: AutovalidateMode.onUnfocus,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             TextFormField(
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               controller: name,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
-                labelText: 'Category name *',
+                label: StudentFormLabel('Category name', required: true),
                 hintText: 'e.g. Tuition Fee or Library',
                 prefixIcon: EduFlowIcon(Icons.label_outline_rounded, size: 20),
               ),
@@ -111,16 +113,19 @@ class _FeeCategoryFormState extends State<_FeeCategoryForm> {
               onPressed: () => Navigator.of(context).maybePop(),
               child: const Text('Cancel')),
           const SizedBox(width: 8),
-          FilledButton(
-            onPressed: () {
-              if (!key.currentState!.validate()) return;
-              final d = desc.text.trim();
-              Navigator.pop(context, {
-                'name': name.text.trim(),
-                if (d.isNotEmpty) 'description': d
-              });
-            },
-            child: const Text('Save'),
+          FilledButton.icon(
+            icon: const EduFlowIcon(Icons.save_outlined),
+            onPressed: name.text.trim().isEmpty
+                ? null
+                : () {
+                    if (!key.currentState!.validate()) return;
+                    final d = desc.text.trim();
+                    Navigator.pop(context, {
+                      'name': name.text.trim(),
+                      if (d.isNotEmpty) 'description': d
+                    });
+                  },
+            label: const Text('Save'),
           ),
         ],
       ));
@@ -132,7 +137,7 @@ Future<Map<String, dynamic>?> showFeeStructureForm(
   required List<dynamic> classes,
   required List<dynamic> categories,
 }) =>
-    showEduFlowPage<Map<String, dynamic>>(
+    showEduFlowForm<Map<String, dynamic>>(
         context: context,
         builder: (_) =>
             _FeeStructureForm(classes: classes, categories: categories));
@@ -169,13 +174,13 @@ class _FeeStructureFormState extends State<_FeeStructureForm> {
         body: Form(
           key: key,
           onChanged: () => setState(() {}),
-          autovalidateMode: AutovalidateMode.onUserInteraction,
+          autovalidateMode: AutovalidateMode.onUnfocus,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             EduFlowSearchSelect<int>(
               value: classId,
               isExpanded: true,
               decoration: const InputDecoration(
-                labelText: 'Class *',
+                label: StudentFormLabel('Class', required: true),
                 prefixIcon: EduFlowIcon(Icons.school_outlined, size: 20),
               ),
               items: [
@@ -192,7 +197,7 @@ class _FeeStructureFormState extends State<_FeeStructureForm> {
               value: catId,
               isExpanded: true,
               decoration: InputDecoration(
-                labelText: 'Fee category *',
+                label: StudentFormLabel('Fee category', required: true),
                 helperMaxLines: 2,
                 helperText: widget.categories.isEmpty
                     ? 'No categories yet. Close this and tap New category first.'
@@ -210,17 +215,18 @@ class _FeeStructureFormState extends State<_FeeStructureForm> {
             ),
             const SizedBox(height: 14),
             TextFormField(
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               controller: amount,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
-                labelText: 'Amount (INR) *',
+                label: StudentFormLabel('Amount (INR)', required: true),
                 hintText: 'e.g. 5000',
                 prefixIcon: EduFlowIcon(Icons.currency_rupee_rounded, size: 20),
               ),
               validator: (v) {
                 final n = double.tryParse((v ?? '').trim());
-                return (n == null || n <= 0)
+                return (n == null || !n.isFinite || n <= 0)
                     ? 'Enter an amount greater than zero'
                     : null;
               },
@@ -230,7 +236,7 @@ class _FeeStructureFormState extends State<_FeeStructureForm> {
               value: frequency,
               isExpanded: true,
               decoration: const InputDecoration(
-                labelText: 'Charged *',
+                label: StudentFormLabel('Charged', required: true),
                 prefixIcon: EduFlowIcon(Icons.event_repeat_outlined, size: 20),
               ),
               items: const [
@@ -248,17 +254,24 @@ class _FeeStructureFormState extends State<_FeeStructureForm> {
               onPressed: () => Navigator.of(context).maybePop(),
               child: const Text('Cancel')),
           const SizedBox(width: 8),
-          FilledButton(
-            onPressed: () {
-              if (!key.currentState!.validate()) return;
-              Navigator.pop(context, {
-                'class_id': classId,
-                'fee_category_id': catId,
-                'amount': double.parse(amount.text.trim()),
-                'frequency': frequency,
-              });
-            },
-            child: const Text('Save'),
+          FilledButton.icon(
+            icon: const EduFlowIcon(Icons.save_outlined),
+            onPressed: classId == null ||
+                    catId == null ||
+                    frequency == null ||
+                    double.tryParse(amount.text.trim())?.isFinite != true ||
+                    (double.tryParse(amount.text.trim()) ?? 0) <= 0
+                ? null
+                : () {
+                    if (!key.currentState!.validate()) return;
+                    Navigator.pop(context, {
+                      'class_id': classId,
+                      'fee_category_id': catId,
+                      'amount': double.parse(amount.text.trim()),
+                      'frequency': frequency,
+                    });
+                  },
+            label: const Text('Save'),
           ),
         ],
       ));

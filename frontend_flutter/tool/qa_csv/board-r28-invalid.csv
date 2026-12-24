@@ -1,0 +1,5 @@
+admission_number,subject,max_marks,marks_obtained
+QA-ADM-0001,Mathematics,100,87.5
+QA-ADM-0001,Mathematics,100,99
+QA-ADM-0005,Mathematics,100,101
+QA-NOT-A-REAL-STUDENT,English,100,65

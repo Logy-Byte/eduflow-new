@@ -14,6 +14,8 @@ import 'package:eduflow_app/screens/inter_school_events_screen.dart';
 import 'package:eduflow_app/screens/chat_screen.dart';
 import 'package:eduflow_app/screens/notification_policy_screen.dart';
 import 'package:eduflow_app/screens/missing_documents_screen.dart';
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/rounded_expandable_search.dart';
 
 class _ReadOnlyAuth extends AuthProvider {
   @override
@@ -79,13 +81,13 @@ void main() {
   final cases = <(Widget, String)>[
     (const StudentsScreen(), 'Search students…'),
     (const TeachersScreen(), 'No faculty'),
-    (const NoticesScreen(), 'Announcements'),
-    (const CommunicationsScreen(), 'Communications hub'),
+    (const NoticesScreen(), 'Example notice'),
+    (const CommunicationsScreen(), 'Delivery Logs'),
     (const HolidaysEventsScreen(), 'Month'),
     (const InterSchoolEventsScreen(), 'Inter-campus quiz'),
     (const ChatScreen(), 'general-announcements'),
-    (const NotificationPolicyScreen(), 'Delivery rules'),
-    (const MissingDocumentsScreen(), 'Required documents'),
+    (const NotificationPolicyScreen(), '1 delivery rule'),
+    (const MissingDocumentsScreen(), 'Missing documents'),
   ];
   for (final brightness in [Brightness.light, Brightness.dark]) {
     for (final entry in cases) {
@@ -108,6 +110,17 @@ void main() {
           }
           if (entry.$1 is StudentsScreen) {
             expect(find.text('Add student'), findsNothing);
+          }
+          if (entry.$1 is MissingDocumentsScreen) {
+            expect(find.byType(RoundedExpandableSearch), findsOneWidget);
+            expect(find.byType(EduFlowSearchSelect<int>), findsOneWidget);
+            expect(find.text('1 record missing documents'), findsOneWidget);
+            expect(find.text('Example student'), findsOneWidget);
+            expect(find.textContaining('Admission form'), findsNothing);
+            await tester.tap(find.text('Example student'));
+            await tester.pumpAndSettle();
+            expect(find.text('Document requirements'), findsOneWidget);
+            expect(find.textContaining('Admission form'), findsOneWidget);
           }
           if (entry.$1 is InterSchoolEventsScreen) {
             expect(find.text('Accept'), findsOneWidget);

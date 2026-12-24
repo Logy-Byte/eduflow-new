@@ -1,3 +1,11 @@
+import '../widgets/eduflow_identity_banner.dart';
+import '../core/responsive_layout.dart';
+import '../widgets/read_only_record_page.dart';
+import 'package:intl/intl.dart';
+import '../widgets/eduflow_record_title.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/eduflow_pull_refresh.dart';
+import '../state/hierarchy_provider.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -10,14 +18,18 @@ import '../widgets/api_error_notice.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/faculty_edit_form.dart';
+import '../widgets/faculty_form.dart';
 import '../widgets/faculty_weekly_timetable.dart';
 import '../widgets/attendance_month_calendar.dart';
+import 'timetable_screen.dart';
 
 class TeacherDetailScreen extends StatefulWidget {
   final int teacherId;
   final String title;
+  final Object? titleHeroTag;
   final bool canManage;
   final List<dynamic> departments;
+  final List<dynamic> referenceTeachers;
   final VoidCallback? onUpdated;
 
   const TeacherDetailScreen({
@@ -25,7 +37,9 @@ class TeacherDetailScreen extends StatefulWidget {
     required this.teacherId,
     required this.title,
     this.canManage = false,
+    this.titleHeroTag,
     this.departments = const [],
+    this.referenceTeachers = const [],
     this.onUpdated,
   });
 
@@ -38,6 +52,7 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
   late final TabController _tabs;
   Map<String, dynamic>? _data;
   bool _loading = true;
+  bool _archiving = false;
   String? _error;
 
   @override
@@ -95,8 +110,12 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
     if (t == null) return;
     final id = HierarchyAdapter.asInt(t['id']);
     if (id == null) return;
-    final body = await showFacultyEditForm(context, teacher: t,
-        onSubmit: (values) async {
+    final body = await showFacultyEditForm(context,
+        teacher: t,
+        references:
+            FacultyReferenceChoices.load([t, ...widget.referenceTeachers]),
+        fallback: FacultyReferenceChoices.fromTeachers(
+            [t, ...widget.referenceTeachers]), onSubmit: (values) async {
       if (!_canEditNow(scope))
         throw StateError(
             'Faculty permissions or campus changed. Open the form again.');
@@ -106,6 +125,68 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
     widget.onUpdated?.call();
     EduFlowToast.showSuccess(context, 'Faculty profile updated.');
     _load();
+  }
+
+  Future<void> _archiveRecord(String name) async {
+    final auth = context.read<AuthProvider?>();
+    if (!widget.canManage ||
+        auth == null ||
+        !auth.hasPermission('teachers.manage') ||
+        _archiving) return;
+    final scope = (auth.user?.id, auth.org?.id, auth.slug, auth.activeCampusId);
+    bool allowed() {
+      if (!mounted) return false;
+      final current = context.read<AuthProvider?>();
+      return current != null &&
+          current.hasPermission('teachers.manage') &&
+          (
+                current.user?.id,
+                current.org?.id,
+                current.slug,
+                current.activeCampusId
+              ) ==
+              scope;
+    }
+
+    setState(() => _archiving = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Archive faculty?'),
+          content: Text(
+              'Archive $name? Their login will be disabled, but attendance, timetable, payroll and other records are retained. Reassign any class teacher duties first.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel')),
+            FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: Theme.of(ctx).colorScheme.error,
+                    foregroundColor: Theme.of(ctx).colorScheme.onError),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Archive faculty')),
+          ],
+        ),
+      );
+      if (confirmed != true || !allowed()) return;
+      final result = await ApiService().delete('/teachers/${widget.teacherId}');
+      if (!allowed()) return;
+      if (result is! Map || result['archived'] != true)
+        throw StateError('Archive not confirmed');
+      EduFlowToast.showSuccess(context, 'Faculty archived.');
+      await HierarchyProvider.maybeOf(context, listen: false)
+          ?.refreshAll(force: true);
+      if (allowed() && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(true);
+      } else if (allowed()) {
+        await _load();
+      }
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _archiving = false);
+    }
   }
 
   @override
@@ -118,20 +199,34 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
     final name = (t['full_name'] ?? widget.title).toString();
 
     return Scaffold(
-      appBar: AppBar(leading: EduFlowBackButton.maybe(context), 
-        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      appBar: AppBar(
+        toolbarHeight: MediaQuery.textScalerOf(context).scale(16) > 20
+            ? 78
+            : EduFlowResponsive.headerHeight(MediaQuery.sizeOf(context).width),
+        leading: EduFlowBackButton.maybe(context),
+        title: EduFlowRecordTitle(
+            title: name,
+            maxLines: 2,
+            tag: widget.titleHeroTag,
+            style: Theme.of(context)
+                .textTheme
+                .titleLarge!
+                .copyWith(fontWeight: FontWeight.w700)),
         actions: [
           if (canEdit && t.isNotEmpty)
             IconButton(
               onPressed: _editTeacher,
               icon: const EduFlowIcon(Icons.edit_outlined),
               tooltip: 'Edit Faculty',
+              style: eduFlowDetailActionStyle(context),
             ),
-          IconButton(
-            onPressed: _load,
-            icon: const EduFlowIcon(Icons.refresh_rounded),
-            tooltip: 'Refresh',
-          ),
+          if (canEdit && t.isNotEmpty && t['status'] != 'archived')
+            IconButton(
+              onPressed: _archiving ? null : () => _archiveRecord(name),
+              icon: const EduFlowIcon(Icons.archive_outlined),
+              tooltip: 'Delete / archive',
+              style: eduFlowDetailActionStyle(context),
+            ),
         ],
         bottom: TabBar(
           controller: _tabs,
@@ -146,23 +241,32 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
           ],
         ),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: ApiErrorNotice(message: _error!, onRetry: _load),
-                )
-              : TabBarView(
-                  controller: _tabs,
-                  children: [
-                    _buildProfileTab(isDark),
-                    _buildClassesSubjectsTab(isDark),
-                    _buildTimetableTab(isDark),
-                    _buildAttendanceLeavesTab(isDark),
-                    _buildPayrollActivityTab(isDark),
-                  ],
-                ),
+      body: Center(
+          child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: EduFlowResponsive.recordMaxWidth),
+        child: EduFlowPullRefresh(
+          onRefresh: _load,
+          enabled: !_loading && !_archiving,
+          child: _loading
+              ? const Center(child: EduFlowLoadingIndicator())
+              : _error != null
+                  ? Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: ApiErrorNotice(message: _error!, onRetry: _load),
+                    )
+                  : TabBarView(
+                      controller: _tabs,
+                      children: [
+                        _buildProfileTab(isDark),
+                        _buildClassesSubjectsTab(isDark),
+                        _buildTimetableTab(isDark,
+                            auth?.hasPermission('timetable.manage') ?? false),
+                        _buildAttendanceLeavesTab(isDark),
+                        _buildPayrollActivityTab(isDark),
+                      ],
+                    ),
+        ),
+      )),
     );
   }
 
@@ -176,7 +280,33 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
 
   String _value(dynamic v) =>
       v == null || v.toString().trim().isEmpty ? '—' : v.toString().trim();
-  String _money(dynamic v) => v == null ? '—' : '₹${_value(v)}';
+  String _label(dynamic v) {
+    final raw = _value(v).replaceAll('_', ' ');
+    return raw.isEmpty ? raw : raw[0].toUpperCase() + raw.substring(1);
+  }
+
+  String _date(dynamic v) {
+    final d = DateTime.tryParse('$v');
+    return d == null ? _value(v) : DateFormat('dd MMM yyyy').format(d);
+  }
+
+  String _money(dynamic v) {
+    final amount = v is num ? v : num.tryParse('$v');
+    if (amount == null || !amount.isFinite) return '—';
+    return NumberFormat.currency(
+      locale: 'en_IN',
+      symbol: '₹',
+      decimalDigits: amount == amount.truncate() ? 0 : 2,
+    ).format(amount);
+  }
+
+  String _payrollMonth(dynamic v) {
+    final raw = _value(v);
+    final date = DateTime.tryParse(
+        RegExp(r'^\d{4}-\d{2}$').hasMatch(raw) ? '$raw-01' : raw);
+    return date == null ? raw : DateFormat.yMMMM().format(date);
+  }
+
   Map<String, dynamic> _map(dynamic data) =>
       data is Map ? Map<String, dynamic>.from(data) : {};
   List<Map<String, dynamic>> _items(dynamic data) => data is List
@@ -266,37 +396,48 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
                         TextStyle(fontSize: 12, color: _cs.onSurfaceVariant)),
               ])));
   Widget _record(String title, String subtitle, IconData icon,
-          {String? badge, Color? iconColor}) =>
-      Padding(
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                    color: _cs.primaryContainer,
-                    borderRadius: BorderRadius.circular(10)),
-                child: EduFlowIcon(icon,
-                    size: 18, color: iconColor ?? _cs.onPrimaryContainer)),
-            const SizedBox(width: 10),
-            Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  Text(title,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700, fontSize: 13.5)),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(subtitle,
-                        style: TextStyle(
-                            color: _cs.onSurfaceVariant, fontSize: 12))
-                  ],
-                  if (badge != null && badge.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    EduFlowStatusBadge(label: badge)
-                  ],
-                ])),
-          ]));
+          {String? badge, Color? iconColor, Map<String, Object?>? details}) =>
+      InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: details == null
+              ? null
+              : () => showReadOnlyRecord(context,
+                  heading: 'Faculty record',
+                  title: title,
+                  icon: icon,
+                  fields: details),
+          child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child:
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                        color: _cs.primaryContainer,
+                        borderRadius: BorderRadius.circular(10)),
+                    child: EduFlowIcon(icon,
+                        size: 18, color: iconColor ?? _cs.onPrimaryContainer)),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text(title,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 13.5)),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(subtitle,
+                            style: TextStyle(
+                                color: _cs.onSurfaceVariant, fontSize: 12))
+                      ],
+                      if (badge != null && badge.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        EduFlowStatusBadge(label: badge)
+                      ],
+                    ])),
+                if (details != null) const EduFlowIcon(Icons.chevron_right),
+              ])));
   Widget _records(List<Widget> children) => EduFlowCard(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -324,100 +465,92 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
     final role = _joined([t['designation'], t['department_name']]);
     String count(String key) =>
         _data?[key] is List ? _value((_data![key] as List).length) : '—';
-    return RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-            key: const PageStorageKey('faculty-profile'),
-            padding: const EdgeInsets.all(16),
-            children: [
-              EduFlowCard(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                    Center(
-                        child: CircleAvatar(
-                            key: const ValueKey('faculty-avatar'),
-                            radius: 44,
-                            backgroundColor: _cs.primaryContainer,
-                            foregroundColor: _cs.onPrimaryContainer,
-                            child: Text(initials,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 30)))),
-                    const SizedBox(height: 12),
-                    Text(name,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.w800)),
-                    if (role.isNotEmpty)
-                      Text(role,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: _cs.onSurfaceVariant)),
-                    if (t['is_active'] is bool) ...[
-                      const SizedBox(height: 10),
-                      Center(
-                          child: EduFlowStatusBadge(
-                              label: t['is_active'] == true
-                                  ? 'ACTIVE'
-                                  : 'INACTIVE'))
-                    ],
-                    const SizedBox(height: 14),
-                    Divider(height: 1, color: _cs.outlineVariant),
-                    const SizedBox(height: 12),
-                    _heading('Faculty identity', Icons.badge_outlined),
-                    _kv('Employee code', _value(t['employee_code']),
-                        glyph: 'Tag01'),
-                  ])),
-              const SizedBox(height: 12),
-              LayoutBuilder(builder: (context, c) {
-                final columns = c.maxWidth >= 630
-                    ? 4
-                    : MediaQuery.textScalerOf(context).scale(14) > 23
-                        ? 1
-                        : 2;
-                final cell = (c.maxWidth - (columns - 1) * 8) / columns;
-                return Wrap(spacing: 8, runSpacing: 8, children: [
-                  _metric('Classes', count('assigned_classes'),
-                      Icons.school_outlined, cell),
-                  _metric('Subjects', count('assigned_subjects'),
-                      Icons.menu_book_outlined, cell),
-                  _metric('Weekly Periods', count('timetable'),
-                      Icons.schedule_outlined, cell),
-                  _metric('Attendance Days', _value(att['present']),
-                      Icons.fact_check_outlined, cell),
-                ]);
-              }),
-              const SizedBox(height: 12),
-              _section('Professional details', Icons.work_outline_rounded, [
-                _kv('Department', _value(t['department_name']),
-                    glyph: 'Building01'),
-                _kv('Designation', _value(t['designation']), glyph: 'Work'),
-                _kv('Qualification', _value(t['qualification']),
-                    glyph: 'Certificate01'),
-                _kv('Specialization', _value(t['specialization']),
-                    glyph: 'BookOpen01'),
-                _kv('Employment Type', _value(t['employment_type']),
-                    glyph: 'Contact01'),
-                _kv('Joining Date', _value(t['joining_date']),
-                    glyph: 'CalendarCheck01'),
-                _kv('Shift', _value(t['shift_name']), glyph: 'TimeSchedule'),
-                _kv('Max Weekly Hours', _value(t['max_weekly_hours']),
-                    glyph: 'Clock01'),
-                _kv(
-                    'Status',
-                    t['is_active'] is bool
-                        ? (t['is_active'] == true ? 'ACTIVE' : 'INACTIVE')
-                        : '—',
-                    glyph: 'Shield02'),
-              ]),
-              const SizedBox(height: 12),
-              _section('Contact information', Icons.contact_mail_outlined, [
-                _kv('Email', _value(t['email']), glyph: 'FacultyEmail'),
-                _kv('Phone', _value(t['phone']), glyph: 'FacultyPhone'),
-              ]),
-            ]));
+    return ListView(
+        key: const PageStorageKey('faculty-profile'),
+        padding: const EdgeInsets.all(16),
+        children: [
+          EduFlowCard(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                EduFlowIdentityBanner(
+                  role: 'Faculty',
+                  title: widget.titleHeroTag == null ? name : null,
+                  subtitle: role.isEmpty ? 'Faculty' : role,
+                  status: t['is_active'] is bool
+                      ? (t['is_active'] == true ? 'ACTIVE' : 'INACTIVE')
+                      : null,
+                  avatar: CircleAvatar(
+                    key: const ValueKey('faculty-avatar'),
+                    radius: 32,
+                    backgroundColor: _cs.primaryContainer,
+                    foregroundColor: _cs.onPrimaryContainer,
+                    child: Text(initials,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 23)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Divider(height: 1, color: _cs.outlineVariant),
+                const SizedBox(height: 12),
+                _heading('Faculty identity', Icons.badge_outlined),
+                _kv('Employee code', _value(t['employee_code']),
+                    glyph: 'Tag01'),
+              ])),
+          const SizedBox(height: 12),
+          LayoutBuilder(builder: (context, c) {
+            final columns = c.maxWidth >= 630
+                ? 4
+                : MediaQuery.textScalerOf(context).scale(14) > 23
+                    ? 1
+                    : 2;
+            final cell = (c.maxWidth - (columns - 1) * 8) / columns;
+            return Wrap(spacing: 8, runSpacing: 8, children: [
+              _metric('Classes', count('assigned_classes'),
+                  Icons.school_outlined, cell),
+              _metric('Subjects', count('assigned_subjects'),
+                  Icons.menu_book_outlined, cell),
+              _metric('Weekly Periods', count('timetable'),
+                  Icons.schedule_outlined, cell),
+              _metric('Attendance Days', _value(att['present']),
+                  Icons.fact_check_outlined, cell),
+            ]);
+          }),
+          const SizedBox(height: 12),
+          _section('Professional details', Icons.work_outline_rounded, [
+            _kv('Department', _value(t['department_name']),
+                glyph: 'Building01'),
+            _kv('Designation', _value(t['designation']), glyph: 'Work'),
+            _kv('Qualification', _value(t['qualification']),
+                glyph: 'Certificate01'),
+            _kv('Specialization', _value(t['specialization']),
+                glyph: 'BookOpen01'),
+            _kv('Employment Type', _label(t['employment_type']),
+                glyph: 'Contact01'),
+            _kv('Joining Date', _value(t['joining_date']),
+                glyph: 'CalendarCheck01'),
+            _kv('Shift', _value(t['shift_name']), glyph: 'TimeSchedule'),
+            _kv('Max Weekly Hours', _value(t['max_weekly_hours']),
+                glyph: 'Clock01'),
+            if (widget.canManage &&
+                context
+                        .read<AuthProvider?>()
+                        ?.hasPermission('teachers.manage') ==
+                    true)
+              _kv('Hourly Rate', _value(t['hourly_rate']), glyph: 'Payment01'),
+            _kv(
+                'Status',
+                t['is_active'] is bool
+                    ? (t['is_active'] == true ? 'ACTIVE' : 'INACTIVE')
+                    : '—',
+                glyph: 'Shield02'),
+          ]),
+          const SizedBox(height: 12),
+          _section('Contact information', Icons.contact_mail_outlined, [
+            _kv('Email', _value(t['email']), glyph: 'FacultyEmail'),
+            _kv('Phone', _value(t['phone']), glyph: 'FacultyPhone'),
+          ]),
+        ]);
   }
 
   Widget _buildClassesSubjectsTab(bool isDark) {
@@ -454,10 +587,40 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
     ]);
   }
 
-  Widget _buildTimetableTab(bool isDark) {
+  Future<void> _manageTimetable() async {
+    final auth = context.read<AuthProvider?>();
+    if (auth == null || !auth.hasPermission('timetable.manage')) return;
+    final scope = _scope(auth);
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (ctx) => Scaffold(
+              appBar: AppBar(
+                  leading: EduFlowBackButton.maybe(ctx),
+                  title: const Text('Manage timetable')),
+              body: const TimetableScreen(),
+            )));
+    if (mounted &&
+        context.read<AuthProvider?>() != null &&
+        _scope(context.read<AuthProvider>()) == scope) await _load();
+  }
+
+  Widget _buildTimetableTab(bool isDark, bool canManageTimetable) {
     final timetable = _items(_data?['timetable']);
     return ListView(padding: const EdgeInsets.all(16), children: [
       _heading('Weekly timetable', Icons.calendar_month_outlined),
+      if (canManageTimetable) ...[
+        Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.icon(
+                onPressed: _manageTimetable,
+                icon:
+                    const EduFlowIcon(Icons.calendar_month_outlined, size: 18),
+                label: const Text('Manage timetable'))),
+        const SizedBox(height: 6),
+        Text('Add or remove sessions in the class timetable.',
+            style: Theme.of(context).textTheme.bodySmall,
+            textAlign: TextAlign.end),
+        const SizedBox(height: 12),
+      ],
       if (timetable.isEmpty)
         _empty('attendance', 'No timetable lectures assigned yet.',
             'Scheduled lectures and room details will appear here.')
@@ -527,7 +690,11 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
       ]),
       const SizedBox(height: 16),
       _heading('Monthly attendance', Icons.calendar_month_outlined),
-      AttendanceMonthCalendar(records: logs, approvedLeaves: leaves),
+      Center(
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: AttendanceMonthCalendar(
+                  records: logs, approvedLeaves: leaves))),
       const SizedBox(height: 16),
       _heading('Recent Attendance Logs', Icons.history_rounded),
       if (logs.isEmpty)
@@ -550,13 +717,20 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
             leaves,
             'start_date',
             (lv) => _record(
-                _value(lv['leave_type']),
-                _joined([
-                  '${_value(lv['start_date'])} to ${_value(lv['end_date'])}',
-                  lv['reason']
-                ]),
-                Icons.event_busy_outlined,
-                badge: lv['status']?.toString().toUpperCase())),
+                    _label(lv['leave_type']),
+                    _joined([
+                      '${_date(lv['start_date'])} to ${_date(lv['end_date'])}',
+                      lv['reason']
+                    ]),
+                    Icons.event_busy_outlined,
+                    badge: lv['status']?.toString().toUpperCase(),
+                    details: {
+                      'Leave type': _label(lv['leave_type']),
+                      'Start date': _date(lv['start_date']),
+                      'End date': _date(lv['end_date']),
+                      'Reason': lv['reason'],
+                      'Status': _label(lv['status'])
+                    })),
     ]);
   }
 
@@ -574,10 +748,16 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
             payslips,
             'month',
             (ps) => _record(
-                'Month: ${_value(ps['month'])}',
-                'Gross: ${_money(ps['gross_salary'])} · Net: ${_money(ps['net_salary'])}',
-                Icons.receipt_long_outlined,
-                badge: ps['status']?.toString().toUpperCase())),
+                    '${_payrollMonth(ps['month'])} payslip',
+                    'Gross: ${_money(ps['gross_salary'])} · Net: ${_money(ps['net_salary'])}',
+                    Icons.receipt_long_outlined,
+                    badge: ps['status']?.toString().toUpperCase(),
+                    details: {
+                      'Month': _payrollMonth(ps['month']),
+                      'Gross salary': _money(ps['gross_salary']),
+                      'Net salary': _money(ps['net_salary']),
+                      'Status': _label(ps['status'])
+                    })),
       const SizedBox(height: 16),
       _heading('Assignments Created', Icons.assignment_outlined),
       assignments.isEmpty
@@ -588,7 +768,13 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
                 _record(
                     _value(a['title']),
                     _joined([a['class_name'], a['subject_name']]),
-                    Icons.assignment_outlined)
+                    Icons.assignment_outlined,
+                    details: {
+                      'Class': a['class_name'],
+                      'Subject': a['subject_name'],
+                      'Description': a['description'],
+                      'Due date': _date(a['due_date'])
+                    })
             ]),
       const SizedBox(height: 16),
       _heading('Recent Activity', Icons.history_rounded),
@@ -599,7 +785,7 @@ class _TeacherDetailScreenState extends State<TeacherDetailScreen>
         ..._dated(
             activity,
             'created_at',
-            (ac) => _record(_value(ac['action']), _value(ac['created_at']),
+            (ac) => _record(_value(ac['action']), _date(ac['created_at']),
                 Icons.history_rounded)),
     ]);
   }

@@ -134,7 +134,8 @@ void main() {
               ]))),
             )));
     await t.tap(find.text('Theme'));
-    await t.pump(const Duration(milliseconds: 35));
+    await t
+        .pump(ThemeModeReveal.captureBudget + const Duration(milliseconds: 5));
     expect(dark, isTrue);
     await t.tap(find.text('Other action'));
     expect(tapped, 1);

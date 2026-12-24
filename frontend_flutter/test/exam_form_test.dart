@@ -24,7 +24,7 @@ Future<void> chooseDate(
     WidgetTester t, Finder field, int year, int month, int day) async {
   await t.tap(field);
   await t.pumpAndSettle();
-  final yearField = find.widgetWithText(DropdownButtonFormField<int>, 'Year');
+  final yearField = find.byKey(const ValueKey('eduflow-year-select'));
   await t.tap(yearField);
   await t.pumpAndSettle();
   final yearItem = find.text('$year').last;

@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/student_form_controls.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,14 +92,18 @@ void main() {
       await t.pumpAndSettle();
       expect(auth.isAuthenticated, isFalse);
       expect(seen.where((p) => p.endsWith('/auth/login')), isEmpty);
-      final pw = find.byWidgetPredicate(
-          (w) => w is TextField && w.decoration?.labelText == 'Password');
+      final pw = find.byWidgetPredicate((w) =>
+          w is TextField &&
+          w.decoration?.label is StudentFormLabel &&
+          (w.decoration!.label as StudentFormLabel).text == 'Password');
       await t.enterText(pw, 'wrong-sample-password');
+      await t.pumpAndSettle();
       final login = find.text('Sign In to Campus  ›');
       await t.ensureVisible(login);
       await t.tap(login);
       await t.pumpAndSettle();
       expect(auth.isAuthenticated, isFalse);
+      expect(seen.where((p) => p.endsWith('/auth/login')), hasLength(1));
       expect(find.byType(MainNavigationHub), findsNothing);
       await t.ensureVisible(fill);
       await t.tap(fill);

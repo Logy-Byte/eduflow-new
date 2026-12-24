@@ -1,5 +1,27 @@
 import 'package:flutter/material.dart';
 
+const double eduFlowScrollbarGutter = 8;
+
+/// Desktop automatic scrollbars reserve the same gutter as explicit ones.
+/// Horizontal scrollers retain platform behavior.
+class EduFlowGutterScrollBehavior extends MaterialScrollBehavior {
+  const EduFlowGutterScrollBehavior();
+  @override
+  Widget buildScrollbar(
+      BuildContext context, Widget child, ScrollableDetails details) {
+    final result = super.buildScrollbar(context, child, details);
+    if (result is! Scrollbar ||
+        axisDirectionToAxis(details.direction) != Axis.vertical) return result;
+    return Scrollbar(
+      controller: details.controller,
+      child: Padding(
+          padding:
+              const EdgeInsetsDirectional.only(end: eduFlowScrollbarGutter),
+          child: child),
+    );
+  }
+}
+
 /// A single 2dp scrollbar for a scrollable surface with a shared controller.
 /// The builder receives the controller so the scrollbar tracks the actual list.
 class EduFlowThinScrollbar extends StatefulWidget {
@@ -51,9 +73,14 @@ class _EduFlowThinScrollbarState extends State<EduFlowThinScrollbar> {
             .onSurfaceVariant
             .withValues(alpha: .55),
         interactive: false,
+        crossAxisMargin: 1,
         child: ScrollConfiguration(
             behavior:
                 ScrollConfiguration.of(context).copyWith(scrollbars: false),
-            child: widget.builder(context, _controller)));
+            child: Padding(
+                key: const ValueKey('eduflow-scrollbar-content-gutter'),
+                padding: const EdgeInsetsDirectional.only(
+                    end: eduFlowScrollbarGutter),
+                child: widget.builder(context, _controller))));
   }
 }

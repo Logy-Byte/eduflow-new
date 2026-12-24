@@ -1,3 +1,4 @@
+import 'package:eduflow_app/widgets/student_form_controls.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +31,7 @@ class _TestAuth extends AuthProvider {
       'subjects.manage',
       'notices.manage',
       'settings.manage',
+      'certificates.manage',
     ],
   });
 
@@ -131,8 +133,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(
-          find.text('Tenant Scope Active · Tier 1 Governance'), findsOneWidget);
+      expect(find.text('Active Institution Boundary'), findsOneWidget);
       expect(find.text('Greenwood Academy'), findsOneWidget);
     }, () {
       return MockClient((req) async {
@@ -174,14 +175,21 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Tier 1 · Platform Level Governance'), findsOneWidget);
+      expect(find.text('Platform Governance'), findsOneWidget);
       expect(find.text('Global Tenant Portfolio Mix'), findsOneWidget);
       expect(find.text('Oakridge University'), findsWidgets);
       expect(
           find.text('Tenant Telemetry & Governance Inspector'), findsOneWidget);
       expect(find.text('Platform RBAC Permission Matrix (1 Modules)'),
           findsOneWidget);
+      final menu = find.byTooltip('Institution actions').first;
+      await tester.ensureVisible(menu);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
       expect(find.text('Suspend'), findsOneWidget);
+      expect(find.text('Resend Invite'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Suspend'))).pop();
+      await tester.pumpAndSettle();
     }, () {
       return MockClient((req) async {
         if (req.url.path.endsWith('/platform/organizations')) {
@@ -320,6 +328,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('OFFICIAL STUDENT IDENTITY CARD'), findsNothing);
+      await tester.tap(find.text('Aarav Sharma'));
+      await tester.pumpAndSettle();
       expect(find.text('OFFICIAL STUDENT IDENTITY CARD'), findsOneWidget);
       expect(
           find.text('Document Verification & KYC Checklist'), findsOneWidget);
@@ -331,6 +342,9 @@ void main() {
       expect(find.text('Academic Transcript Studio'), findsOneWidget);
 
       await tester.tap(find.text('Certifications'));
+      await tester.pumpAndSettle();
+      expect(find.text('Transfer Cert (TC)'), findsNothing);
+      await tester.tap(find.text('Issue credential'));
       await tester.pumpAndSettle();
       expect(find.text('Transfer Cert (TC)'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -505,8 +519,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('Edit exam'), findsNothing);
-      expect(find.byTooltip('Delete exam'), findsNothing);
+      expect(find.byTooltip('Exam actions'), findsNothing);
       await tester.tap(find.text('Midterm 2026'));
       await tester.pumpAndSettle();
       expect(find.text('Examination details'), findsOneWidget);
@@ -584,16 +597,38 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Send Categorized Email, SMS, Voice Call or WhatsApp'),
-          findsOneWidget);
-      await tester.tap(find.text('Send via EMAIL'));
+      expect(find.text('Delivery Logs'), findsOneWidget);
+      expect(find.text('Send via EMAIL'), findsNothing);
+      await tester.tap(find.text('New message'));
+      await tester.pumpAndSettle();
+      expect(find.text('Message channel'), findsOneWidget);
+      final send = find.widgetWithText(FilledButton, 'Send via EMAIL');
+      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      final subject = find.byWidgetPredicate((w) =>
+          w is TextField &&
+          w.decoration?.label is StudentFormLabel &&
+          (w.decoration!.label as StudentFormLabel).text ==
+              'Email Subject / Title');
+      await tester.ensureVisible(subject);
+      await tester.enterText(subject, 'Sample fee reminder');
+      final message = find.byKey(const ValueKey('communication-message-input'));
+      await tester.ensureVisible(message);
+      await tester.enterText(
+          message, 'Synthetic notice with no real recipient');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(send);
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(emailDispatched, isFalse);
+      expect(find.text('Review recipients'), findsOneWidget);
+      await tester.tap(find.text('Send now'));
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
       expect(emailDispatched, isTrue);
 
-      await tester.tap(find.textContaining('Delivery Logs'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('EMAIL · fees'), findsOneWidget);
+      expect(find.text('Delivery Logs'), findsOneWidget);
+      expect(find.text('parent@school.edu'), findsOneWidget);
+      expect(find.textContaining('Email · Fees & Receipts'), findsOneWidget);
     }, () {
       return MockClient((req) async {
         if (req.url.path.endsWith('/communications/categories')) {
@@ -658,6 +693,12 @@ void main() {
       expect(find.text('Student leave requests'), findsOneWidget);
       expect(find.textContaining('Aarav Sharma'), findsOneWidget);
 
+      final leave = find.text('Aarav Sharma');
+      await tester.ensureVisible(leave);
+      await tester.pumpAndSettle();
+      await tester.tap(leave);
+      await tester.pumpAndSettle();
+      expect(find.text('Leave request'), findsOneWidget);
       final approveBtn = find.text('Approve');
       await tester.ensureVisible(approveBtn);
       await tester.pumpAndSettle();

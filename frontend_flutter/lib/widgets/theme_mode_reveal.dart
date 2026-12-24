@@ -18,7 +18,14 @@ class ThemeModeReveal extends StatefulWidget {
 
   final bool dark;
 
-  /// [revealing] disables MaterialApp's simultaneous theme interpolation.
+  /// Give the transition time to travel across the screen in either
+  /// direction, while staying responsive on slower raster backends.
+  static const revealDuration = Duration(milliseconds: 580);
+  static const captureBudget = Duration(milliseconds: 72);
+  static const fallbackDuration = Duration(milliseconds: 460);
+
+  /// [revealing] disables MaterialApp's simultaneous theme interpolation
+  /// while a picture is present, or for an explicitly reduced-motion toggle.
   final Widget Function(BuildContext context, bool revealing) builder;
 
   /// Allows deterministic frame tests without replacing the actual theme tree.
@@ -44,8 +51,7 @@ class ThemeModeReveal extends StatefulWidget {
     final media = MediaQuery.maybeOf(context);
     if (media != null &&
         (media.disableAnimations || media.accessibleNavigation)) {
-      host._interrupt();
-      toggle();
+      host._applyWithoutMotion(toggle);
       return;
     }
     unawaited(host._start(globalPosition ?? centerOf(context), toggle,
@@ -86,6 +92,12 @@ class _ThemeRevealTriggerState extends State<ThemeRevealTrigger> {
         onPointerDown: (event) {
           _lastDown = event.position;
           _lastDownAt = DateTime.now();
+          // The host can distinguish a deliberate theme reversal from
+          // ordinary input that should dismiss a picture of the old UI.
+          context
+              .getInheritedWidgetOfExactType<_RevealScope>()
+              ?.host
+              ._themePointer = event.pointer;
         },
         onPointerCancel: (_) {
           _lastDown = null;
@@ -107,18 +119,21 @@ enum _RevealPhase { idle, capturing, waitingForTheme, animating }
 class _ThemeModeRevealState extends State<ThemeModeReveal>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _boundaryKey = GlobalKey(debugLabel: 'theme-reveal-source');
-  late final _controller = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 360))
-    ..addStatusListener((status) {
-      if (status == AnimationStatus.completed) _finish();
-    });
+  late final _controller =
+      AnimationController(vsync: this, duration: ThemeModeReveal.revealDuration)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) _finish();
+        });
   _RevealPhase _phase = _RevealPhase.idle;
   bool get _busy => _phase != _RevealPhase.idle;
   int _generation = 0;
   ui.Image? _snapshot;
   Offset _origin = Offset.zero;
-  Size _capturedSize = Size.zero;
   bool _sourceDark = false;
+  bool _overlayExpanding = true;
+  int? _themePointer;
+  bool _immediate = false;
+  int _immediateGeneration = 0;
   Timer? _waitTimer;
   VoidCallback? _pendingToggle;
 
@@ -136,8 +151,11 @@ class _ThemeModeRevealState extends State<ThemeModeReveal>
   Future<void> _start(
       Offset? globalPosition, VoidCallback toggle, double deviceRatio) async {
     if (!mounted) return;
-    // Never drop rapid toggles. Finish any previous effect then apply this tap.
-    if (_busy) {
+    // Never drop rapid requests. If a capture or pending provider update
+    // hasn't settled yet, apply both requested actions without retaining a
+    // stale frame. During an active reveal, capture the *composed* frame
+    // instead: reversal starts at exactly what the person can currently see.
+    if (_busy && _phase != _RevealPhase.animating) {
       _interrupt();
       toggle();
       return;
@@ -147,26 +165,30 @@ class _ThemeModeRevealState extends State<ThemeModeReveal>
         !boundary.attached ||
         !boundary.hasSize ||
         boundary.size.isEmpty) {
+      _interrupt();
       toggle();
       return;
     }
 
+    // Freeze only the mask while we take a new bounded picture. The live
+    // app is always interactive, and an ordinary navigation tap cancels it.
+    if (_phase == _RevealPhase.animating) _controller.stop();
     final generation = ++_generation;
     _sourceDark = widget.dark;
-    _capturedSize = boundary.size;
+    final captureSize = boundary.size;
     final candidate = globalPosition == null
-        ? _capturedSize.center(Offset.zero)
+        ? captureSize.center(Offset.zero)
         : boundary.globalToLocal(globalPosition);
-    _origin = Offset(candidate.dx.clamp(0.0, _capturedSize.width),
-        candidate.dy.clamp(0.0, _capturedSize.height));
+    final captureOrigin = Offset(candidate.dx.clamp(0.0, captureSize.width),
+        candidate.dy.clamp(0.0, captureSize.height));
     _pendingToggle = toggle;
     _phase = _RevealPhase.capturing;
 
-    // Capture the already-painted frame immediately, without waiting for
-    // another layout/paint cycle. Low-resolution retained image and a tight
-    // budget keep the optional reveal from blocking the actual theme change.
+    // A bounded retained frame keeps the effect inexpensive on phones.
+    // A slower GPU has a little more time to capture than a single frame;
+    // if it cannot finish, the live MaterialApp interpolates instead.
     final ratio = math.min(math.min(deviceRatio, .85),
-        math.sqrt(420000 / (_capturedSize.width * _capturedSize.height)));
+        math.sqrt(420000 / (captureSize.width * captureSize.height)));
     var expired = false;
     ui.Image? picture;
     try {
@@ -176,7 +198,7 @@ class _ThemeModeRevealState extends State<ThemeModeReveal>
           throw StateError('Theme reveal capture superseded');
         }
         return image;
-      }).timeout(const Duration(milliseconds: 32), onTimeout: () {
+      }).timeout(ThemeModeReveal.captureBudget, onTimeout: () {
         expired = true;
         throw TimeoutException('Theme capture timed out');
       });
@@ -200,10 +222,14 @@ class _ThemeModeRevealState extends State<ThemeModeReveal>
       _finish();
       return;
     }
+    final previous = _snapshot;
     setState(() {
       _snapshot = picture;
+      _origin = captureOrigin;
+      _overlayExpanding = !_sourceDark;
       _phase = _RevealPhase.waitingForTheme;
     });
+    _releaseAfterFrame(previous);
     _controller.value = 0;
     final action = _takeToggle();
     action?.call();
@@ -245,8 +271,29 @@ class _ThemeModeRevealState extends State<ThemeModeReveal>
     }
   }
 
+  void _applyWithoutMotion(VoidCallback toggle) {
+    _interrupt();
+    if (!mounted) return;
+    _immediate = true;
+    final generation = ++_immediateGeneration;
+    toggle();
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && generation == _immediateGeneration) {
+        setState(() => _immediate = false);
+      }
+    });
+  }
+
   // Pointer input may interrupt the optional picture effect. The underlying
-  // app remains live, so a subsequent tap immediately shows its own result.
+  // app remains live, so a subsequent non-theme tap immediately shows its
+  // own result. Theme controls themselves can retarget the retained frame.
+  void _onPointerDown(PointerDownEvent event) {
+    final onThemeControl = _themePointer == event.pointer;
+    _themePointer = null;
+    if (!onThemeControl && _busy) _interrupt();
+  }
+
   void _interrupt() {
     if (!_busy || !mounted) return;
     final pending = _takeToggle();
@@ -274,10 +321,14 @@ class _ThemeModeRevealState extends State<ThemeModeReveal>
     _pendingToggle = null;
     _phase = _RevealPhase.idle;
     if (rebuild && mounted) setState(() {});
-    if (image != null) {
-      // Release after the last picture from the previous frame is removed.
-      WidgetsBinding.instance.addPostFrameCallback((_) => image.dispose());
-    }
+    _releaseAfterFrame(image);
+  }
+
+  void _releaseAfterFrame(ui.Image? image) {
+    if (image == null) return;
+    // The prior painter may still be scheduled for paint. Retire the image
+    // only once it no longer participates in that frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => image.dispose());
   }
 
   @override
@@ -294,33 +345,43 @@ class _ThemeModeRevealState extends State<ThemeModeReveal>
   @override
   Widget build(BuildContext context) {
     return _RevealScope(
-        host: this,
+      host: this,
+      child: RepaintBoundary(
+        key: _boundaryKey,
         child: Stack(
-            fit: StackFit.expand,
-            alignment: Alignment.topLeft,
-            textDirection: TextDirection.ltr,
-            children: [
-              Listener(
-                  behavior: HitTestBehavior.translucent,
-                  onPointerDown: (_) {
-                    if (_phase == _RevealPhase.animating) _interrupt();
-                  },
-                  child: RepaintBoundary(
-                      key: _boundaryKey,
-                      child: widget.builder(context, _snapshot != null))),
-              if (_snapshot case final picture?)
-                Positioned.fill(
-                    child: IgnorePointer(
-                        child: ExcludeSemantics(
-                            child: RepaintBoundary(
-                                child: CustomPaint(
-                                    key: const ValueKey('theme-reveal-overlay'),
-                                    painter: ThemeRevealMaskPainter(
-                                        image: picture,
-                                        origin: _origin,
-                                        expanding: !_sourceDark,
-                                        progress: _controller))))))
-            ]));
+          fit: StackFit.expand,
+          alignment: Alignment.topLeft,
+          textDirection: TextDirection.ltr,
+          children: [
+            Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: _onPointerDown,
+              child: RepaintBoundary(
+                child: widget.builder(context, _snapshot != null || _immediate),
+              ),
+            ),
+            if (_snapshot case final picture?)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        key: const ValueKey('theme-reveal-overlay'),
+                        painter: ThemeRevealMaskPainter(
+                          image: picture,
+                          origin: _origin,
+                          expanding: _overlayExpanding,
+                          progress: _controller,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -365,7 +426,7 @@ class ThemeRevealMaskPainter extends CustomPainter {
     if (amplitude.abs() < .01) {
       return Path()..addOval(Rect.fromCircle(center: origin, radius: radius));
     }
-    const steps = 48;
+    const steps = 36;
     final pts = List<Offset>.generate(steps, (i) {
       final theta = 2 * math.pi * i / steps;
       final perturb = math.sin(theta * 3 + time * math.pi) * .62 +

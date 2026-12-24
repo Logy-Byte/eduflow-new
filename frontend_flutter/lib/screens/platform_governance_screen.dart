@@ -1,11 +1,17 @@
+import '../widgets/eduflow_content_width.dart';
+import '../core/responsive_layout.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import '../widgets/eduflow_spring_switch.dart';
 import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import 'package:eduflow_app/widgets/eduflow_field_glyph.dart';
 import '../widgets/rounded_expandable_search.dart';
 import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:intl/intl.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
 import '../core/friendly_error.dart';
@@ -30,6 +36,8 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
   bool _isLoading = true;
   bool _isSuperAdmin = false;
   String _search = '';
+  String _permissionQuery = '';
+  final _searchController = TextEditingController();
   String _statusFilter = 'All';
   String _categoryFilter = 'All';
   int _page = 0;
@@ -40,6 +48,12 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
   Map<String, dynamic>? _dnsInfo;
   Map<String, dynamic>? _selectedOrg;
   String? _error;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -373,20 +387,15 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
-      appBar: AppBar(
-        leading: EduFlowBackButton.maybe(context),
-        title: const Text('Platform Governance',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh governance data',
-            icon: const EduFlowIcon(Icons.refresh_rounded),
-            onPressed: _loadAll,
-          ),
-        ],
-      ),
+      appBar: context.findAncestorWidgetOfExactType<AppShell>() != null
+          ? null
+          : AppBar(
+              leading: EduFlowBackButton.maybe(context),
+              title: const Text('Platform Governance',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            ),
       floatingActionButton: _isSuperAdmin
           ? EduFlowAdaptiveFab(
               onPressed: _openOnboardingWizard,
@@ -394,11 +403,11 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
               label: const Text('Onboard tenant'),
             )
           : null,
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadAll,
-              child: SingleChildScrollView(
+      body: EduFlowPullRefresh(
+        onRefresh: _loadAll,
+        child: _isLoading
+            ? const Center(child: EduFlowLoadingIndicator())
+            : SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(
                     isDesktop ? 24 : 18,
@@ -408,9 +417,15 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
                         hasFab: _isSuperAdmin)),
                 child: _isSuperAdmin
                     ? _buildSuperAdminConsole(auth, isDark, isDesktop)
-                    : _buildTenantScopeView(auth, isDark),
+                    : Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: EduFlowResponsive.recordMaxWidth),
+                          child: _buildTenantScopeView(auth, isDark),
+                        ),
+                      ),
               ),
-            ),
+      ),
     );
   }
 
@@ -458,28 +473,17 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _headerBanner(
-          title: 'Tier 1 · Platform Level Governance',
-          subtitle:
-              'Manage institutions, subscriptions and access across the platform.',
-          badge: 'MULTIPLE SUPER ADMINS',
-          color: TierPalette.platformCyan,
-          trailing: Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              _bannerPill(
-                Icons.verified_user_rounded,
-                'Overseer: ${auth.user?.fullName ?? 'Platform Admin'}',
-              ),
-              _bannerPill(
-                Icons.shield_rounded,
-                'Cross-Tenant Isolation Enforced',
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
+        RoundedExpandableSearch(
+            key: const ValueKey('tenant-search'),
+            controller: _searchController,
+            initiallyExpanded: true,
+            hintText: 'Name, slug or owner email',
+            tooltip: 'Search tenants',
+            onChanged: (v) => setState(() {
+                  _search = v.trim();
+                  _page = 0;
+                })),
+        const SizedBox(height: 12),
         EduFlowCard(
           padding: const EdgeInsets.all(12),
           child: LayoutBuilder(builder: (context, constraints) {
@@ -514,16 +518,6 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
         _sectionHeading(Icons.domain_rounded, 'Institutions',
             '${filtered.length} matching tenants'),
         const SizedBox(height: 8),
-        RoundedExpandableSearch(
-            key: const ValueKey('tenant-search'),
-            initiallyExpanded: true,
-            hintText: 'Name, slug or owner email',
-            tooltip: 'Search tenants',
-            onChanged: (v) => setState(() {
-                  _search = v.trim();
-                  _page = 0;
-                })),
-        const SizedBox(height: 12),
         Wrap(
           spacing: 12,
           runSpacing: 8,
@@ -720,19 +714,13 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
             final isSelected = selectable &&
                 HierarchyAdapter.asInt(_selectedOrg?['id']) ==
                     HierarchyAdapter.asInt(org['id']);
-            final counts = org['user_counts'] is Map
-                ? (org['user_counts'] as Map)
-                    .entries
-                    .map((e) => '${e.value} ${e.key}')
-                    .join(' · ')
-                : '0 users';
-
             return GestureDetector(
               onTap: selectable
                   ? () => setState(() => _selectedOrg = org)
                   : () => _openTenantDetails(org),
               child: Container(
-                padding: const EdgeInsets.all(15),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: TierPalette.surfaceCard(isDark),
                   borderRadius: BorderRadius.circular(18),
@@ -781,38 +769,28 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        const EduFlowIcon(Icons.chevron_right_rounded,
-                            size: 20),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Plan: ${org['plan'] ?? 'Trial'} (${org['subscription_status'] ?? 'trial'}) · $counts',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: TierPalette.textSecondary(isDark),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: () => _toggleTenantActive(org),
-                          icon: EduFlowIcon(
-                            active
-                                ? Icons.block_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 16,
-                          ),
-                          label: Text(active ? 'Suspend' : 'Reactivate'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () => _resendInvite(org),
-                          icon: const EduFlowIcon(Icons.mail_outline_rounded,
-                              size: 16),
-                          label: const Text('Resend Invite'),
+                        PopupMenuButton<String>(
+                          tooltip: 'Institution actions',
+                          icon: const EduFlowIcon(Icons.more_vert_rounded,
+                              size: 22),
+                          onSelected: (action) {
+                            if (action == 'toggle') _toggleTenantActive(org);
+                            if (action == 'invite') _resendInvite(org);
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                                value: 'toggle',
+                                child: EduFlowActionLabel(
+                                    icon: active
+                                        ? Icons.block_rounded
+                                        : Icons.play_arrow_rounded,
+                                    label: active ? 'Suspend' : 'Reactivate')),
+                            const PopupMenuItem(
+                                value: 'invite',
+                                child: EduFlowActionLabel(
+                                    icon: Icons.mail_outline_rounded,
+                                    label: 'Resend Invite')),
+                          ],
                         ),
                       ],
                     ),
@@ -824,18 +802,15 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
         ),
         if (filtered.length > _pageSize || _pageSize != 10) ...[
           const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerRight,
-            child: EduFlowPaginator(
-              totalItems: filtered.length,
-              page: page,
-              pageSize: _pageSize,
-              onPageChanged: (value) => setState(() => _page = value),
-              onPageSizeChanged: (value) => setState(() {
-                _pageSize = value;
-                _page = 0;
-              }),
-            ),
+          EduFlowPaginator(
+            totalItems: filtered.length,
+            page: page,
+            pageSize: _pageSize,
+            onPageChanged: (value) => setState(() => _page = value),
+            onPageSizeChanged: (value) => setState(() {
+              _pageSize = value;
+              _page = 0;
+            }),
           ),
         ],
       ],
@@ -850,18 +825,21 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
           leading: const EduFlowBackButton(),
           title: const Text('Institution details'),
         ),
-        body: ListView(
+        body: EduFlowContentWidth(child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            _buildTenantInspectorPane(dark, details: org, showActions: false)
+            _buildTenantInspectorPane(dark,
+                details: org, beforeAction: () => Navigator.pop(ctx))
           ],
-        ),
+        )),
       );
     }));
   }
 
   Widget _buildTenantInspectorPane(bool isDark,
-      {Map<String, dynamic>? details, bool showActions = true}) {
+      {Map<String, dynamic>? details,
+      bool showActions = true,
+      VoidCallback? beforeAction}) {
     final org = details ?? _selectedOrg;
     if (org == null) {
       return const EduFlowCard(
@@ -930,7 +908,7 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
           ),
           _scopeRow(
             'Subscription Plan',
-            '${org['plan'] ?? 'Trial'} · ${(org['subscription_status'] ?? 'trial').toString().toUpperCase()}',
+            '${org['plan'] ?? 'Plan not available'} · ${_statusLabel(org['subscription_status'])}',
             isDark,
           ),
           _scopeRow(
@@ -987,7 +965,10 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
               runSpacing: 8,
               children: [
                 FilledButton.icon(
-                  onPressed: () => _toggleTenantActive(org),
+                  onPressed: () {
+                    beforeAction?.call();
+                    _toggleTenantActive(org);
+                  },
                   icon: EduFlowIcon(
                     active ? Icons.block_rounded : Icons.play_arrow_rounded,
                     size: 16,
@@ -995,7 +976,10 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
                   label: Text(active ? 'Suspend Tenant' : 'Reactivate Tenant'),
                 ),
                 OutlinedButton.icon(
-                  onPressed: () => _resendInvite(org),
+                  onPressed: () {
+                    beforeAction?.call();
+                    _resendInvite(org);
+                  },
                   icon: const EduFlowIcon(Icons.mail_outline_rounded, size: 16),
                   label: const Text('Dispatch Setup Invite'),
                 ),
@@ -1009,22 +993,9 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
 
   Widget _buildTenantScopeView(AuthProvider auth, bool isDark) {
     final org = auth.org;
-    final dnsVerified = _dnsInfo?['dns_verified'] == true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _headerBanner(
-          title: 'Tenant Scope Active · Tier 1 Governance',
-          subtitle: _error ??
-              'Your institution’s access boundary, domain and subscription details.',
-          badge: 'TENANT SECURITY SCOPE',
-          color: TierPalette.orgTeal,
-          trailing: _bannerPill(
-            dnsVerified ? Icons.verified_rounded : Icons.dns_rounded,
-            dnsVerified ? 'Custom DNS Verified' : 'Subdomain Tenant Routing',
-          ),
-        ),
-        const SizedBox(height: 16),
         EduFlowCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1032,6 +1003,13 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
               _sectionHeading(Icons.security_rounded,
                   'Active Institution Boundary', 'Read-only details'),
               const SizedBox(height: 10),
+              if (_error != null) Text(_error!),
+              _scopeRow(
+                  'DNS status',
+                  _dnsInfo?['dns_verified'] == true
+                      ? 'Custom DNS verified'
+                      : 'Subdomain tenant routing',
+                  isDark),
               _scopeRow('Organization', org?.name ?? 'Demo Preview Workspace',
                   isDark),
               _scopeRow(
@@ -1055,7 +1033,7 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
               ),
               _scopeRow(
                 'Plan & Status',
-                '${org?.planName ?? 'Academy'} (${(org?.subscriptionStatus ?? 'trial').toUpperCase()})',
+                '${org?.planName ?? 'Plan not available'} · ${_statusLabel(org?.subscriptionStatus)}',
                 isDark,
               ),
             ],
@@ -1067,7 +1045,34 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
     );
   }
 
+  String _statusLabel(dynamic value) {
+    final raw = value?.toString().replaceAll('_', ' ').trim();
+    if (raw == null || raw.isEmpty) return 'Status not available';
+    return raw[0].toUpperCase() + raw.substring(1).toLowerCase();
+  }
+
+  String _planPrice(Map plan) {
+    final currency = plan['currency']?.toString();
+    final amount = num.tryParse('${plan['monthly_price']}');
+    if (amount == null || !amount.isFinite) return 'Price not available';
+    final value =
+        NumberFormat.decimalPattern(currency == 'INR' ? 'en_IN' : null)
+            .format(amount);
+    return currency == 'INR'
+        ? '₹$value / month'
+        : '${currency ?? ''} $value / month'.trim();
+  }
+
   Widget _plansAndCatalogSection(bool isDark) {
+    final auth = context.watch<AuthProvider>();
+    final q = _permissionQuery.trim().toLowerCase();
+    final groups = _permGroups
+        .where((g) =>
+            q.isEmpty ||
+            '${g['module']} ${g['label']} ${g['permissions']}'
+                .toLowerCase()
+                .contains(q))
+        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1080,9 +1085,7 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
             child: Column(children: [
               for (var i = 0; i < _plans.length; i++) ...[
                 if (i > 0) const Divider(height: 1),
-                _scopeRow(
-                    '${_plans[i]['name']}',
-                    '${_plans[i]['currency'] ?? 'INR'} ${_plans[i]['monthly_price'] ?? 0} / mo',
+                _scopeRow('${_plans[i]['name']}', _planPrice(_plans[i] as Map),
                     isDark,
                     icon: Icons.credit_card_rounded),
               ],
@@ -1108,7 +1111,14 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          ..._permGroups.map((g) {
+          RoundedExpandableSearch(
+              initiallyExpanded: true,
+              hintText: 'Search permission catalog',
+              tooltip: 'Search permission catalog',
+              onChanged: (value) => setState(() => _permissionQuery = value)),
+          const SizedBox(height: 10),
+          if (groups.isEmpty) const Text('No matching permissions'),
+          ...groups.map((g) {
             final perms =
                 g['permissions'] is List ? g['permissions'] as List : const [];
             return Padding(
@@ -1154,7 +1164,13 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
                         perms[i] is Map
                             ? '${perms[i]['label'] ?? perms[i]['key']}'
                             : '${perms[i]}',
-                        perms[i] is Map ? '${perms[i]['key'] ?? ''}' : '',
+                        perms[i] is Map &&
+                                (perms[i]['key']?.toString().isNotEmpty ??
+                                    false)
+                            ? (auth.hasPermission(perms[i]['key'].toString())
+                                ? '${perms[i]['key']} · Granted to your account'
+                                : '${perms[i]['key']} · Not granted to your account')
+                            : 'Access not available',
                         isDark,
                         icon: Icons.key_rounded,
                       ),
@@ -1169,97 +1185,7 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
     );
   }
 
-  Widget _bannerPill(IconData icon, String label) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          EduFlowIcon(icon, size: 13, color: scheme.primary),
-          const SizedBox(width: 6),
-          Flexible(
-              child: Text(
-            label,
-            style: TextStyle(
-              color: scheme.onSurface,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
-          )),
-        ],
-      ),
-    );
-  }
-
-  Widget _headerBanner({
-    required String title,
-    required String subtitle,
-    required String badge,
-    required Color color,
-    Widget? trailing,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: scheme.primary.withValues(alpha: .10),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              badge,
-              style: TextStyle(
-                color: scheme.primary,
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.8,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            style: TextStyle(
-              color: scheme.onSurface,
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: TextStyle(
-              color: scheme.onSurfaceVariant,
-              fontSize: 12.5,
-              height: 1.35,
-            ),
-          ),
-          if (trailing != null) ...[
-            const SizedBox(height: 12),
-            trailing,
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _fieldIcon(IconData icon) {
+  Widget _fieldIcon(IconData icon, {String? label}) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
       width: 36,
@@ -1269,14 +1195,16 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
         borderRadius: BorderRadius.circular(10),
       ),
       alignment: Alignment.center,
-      child: EduFlowIcon(icon, size: 20, color: scheme.primary),
+      child: label != null && EduFlowFieldGlyph.nameFor(label) != null
+          ? EduFlowFieldGlyph(label, color: scheme.primary)
+          : EduFlowIcon(icon, size: 20, color: scheme.primary),
     );
   }
 
   Widget _sectionHeading(IconData icon, String title, String subtitle) {
     final scheme = Theme.of(context).colorScheme;
     return Row(children: [
-      _fieldIcon(icon),
+      _fieldIcon(icon, label: title),
       const SizedBox(width: 10),
       Expanded(
           child:
@@ -1321,14 +1249,14 @@ class _PlatformGovernanceScreenState extends State<PlatformGovernanceScreen> {
           'Subscription Plan' || 'Plan & Status' => Icons.credit_card_rounded,
           'Lifecycle State' => Icons.verified_user_rounded,
           'Primary Contact' => Icons.mail_outline_rounded,
-          _ => Icons.info_outline_rounded,
+          _ => Icons.description_outlined,
         };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _fieldIcon(fieldIcon),
+          _fieldIcon(fieldIcon, label: icon == null ? k : null),
           const SizedBox(width: 10),
           Expanded(
               child: Column(

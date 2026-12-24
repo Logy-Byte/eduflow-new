@@ -1,3 +1,17 @@
+import '../core/responsive_layout.dart';
+import '../widgets/eduflow_record_title.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/eduflow_spring_switch.dart';
+import '../widgets/student_form_controls.dart';
+import '../widgets/service_directory_controls.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/module_directory_row.dart';
+import '../widgets/eduflow_paginator.dart';
+import '../widgets/eduflow_date_picker.dart';
+import '../widgets/eduflow_ui_components.dart';
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/eduflow_form_sheet.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import '../widgets/eduflow_module_scaffold.dart';
 import '../widgets/eduflow_scroll_fab.dart';
 import 'package:flutter/material.dart';
@@ -11,7 +25,14 @@ import '../widgets/eduflow_toast.dart';
 /// Health and counselling records for one student: immunisations, allergies, clinic visits
 /// and the notes staff must be trusted with.
 class HealthRecordsScreen extends StatefulWidget {
-  const HealthRecordsScreen({super.key});
+  const HealthRecordsScreen(
+      {super.key,
+      this.selectFirstStudent = false,
+      this.initialStudent,
+      this.titleHeroTag});
+  final bool selectFirstStudent;
+  final Map<String, dynamic>? initialStudent;
+  final Object? titleHeroTag;
 
   @override
   State<HealthRecordsScreen> createState() => _HealthRecordsScreenState();
@@ -32,12 +53,26 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
   List<dynamic> _records = [];
   bool _loadingStudents = true;
   bool _isLoading = false;
+  int _requestGeneration = 0;
   String? _kindFilter;
+  String _query = '';
+  String _studentQuery = '';
+  final _studentSearchController = TextEditingController();
+  int _studentPage = 0, _studentPageSize = 10;
+  List<dynamic> get _shownRecords => filterServiceDirectory(_records, _query,
+      ['title', 'details', 'kind', 'recorded_on', 'follow_up_on']);
 
   @override
   void initState() {
     super.initState();
+    _student = widget.initialStudent;
     _loadStudents();
+  }
+
+  @override
+  void dispose() {
+    _studentSearchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadStudents() async {
@@ -48,7 +83,20 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
       setState(() {
         _students = res is List ? res : [];
         _loadingStudents = false;
+        if (_student != null) {
+          final id = _student!['id'];
+          _student = _students
+              .whereType<Map<String, dynamic>>()
+              .where((s) => s['id'] == id)
+              .firstOrNull;
+        }
+        if (widget.selectFirstStudent &&
+            _student == null &&
+            _students.isNotEmpty) {
+          _student = _students.whereType<Map<String, dynamic>>().firstOrNull;
+        }
       });
+      if (_student != null) await _load();
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingStudents = false);
@@ -64,19 +112,20 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
   Future<void> _load() async {
     final student = _student;
     if (student == null) return;
+    final generation = ++_requestGeneration;
     setState(() => _isLoading = true);
     try {
       final res = await ApiService().get(
         '/health/students/${student['id']}',
         queryParams: {if (_kindFilter != null) 'kind': _kindFilter},
       );
-      if (!mounted) return;
+      if (!mounted || generation != _requestGeneration) return;
       setState(() {
         _records = res is List ? res : [];
         _isLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _requestGeneration) return;
       setState(() => _isLoading = false);
       _toast(friendlyError(e));
     }
@@ -85,7 +134,7 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
   Future<void> _add() async {
     final student = _student;
     if (student == null) return;
-    final values = await showDialog<Map<String, dynamic>>(
+    final values = await showEduFlowForm<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => _HealthRecordDialog(kinds: _kinds),
     );
@@ -99,7 +148,9 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
     }
   }
 
-  Future<void> _delete(Map<String, dynamic> record) async {
+  Future<bool> _delete(Map<String, dynamic> record) async {
+    if (!context.read<AuthProvider>().hasPermission('students.manage'))
+      return false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -115,18 +166,27 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              EduFlowIcon(Icons.delete_outline, size: 18),
+              SizedBox(width: 8),
+              Text('Delete')
+            ]),
           ),
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true ||
+        !mounted ||
+        !context.read<AuthProvider>().hasPermission('students.manage'))
+      return false;
     try {
       await ApiService().delete('/health/records/${record['id']}');
       _toast('Record deleted');
       await _load();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
@@ -136,6 +196,14 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
     return cls == null || cls.isEmpty ? name : '$name · $cls';
   }
 
+  static IconData _kindGlyph(String kind) => switch (kind) {
+        'immunisation' => Icons.vaccines_outlined,
+        'allergy' => Icons.warning_amber_outlined,
+        'condition' => Icons.favorite_border,
+        'clinic_visit' => Icons.medical_services_outlined,
+        'counselling' => Icons.psychology_outlined,
+        _ => Icons.description_outlined
+      };
   static String _kindLabel(String kind) {
     switch (kind) {
       case 'clinic_visit':
@@ -145,243 +213,335 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
     }
   }
 
+  void _clearStudent() {
+    if (widget.initialStudent != null) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    setState(() {
+      _requestGeneration++;
+      _student = null;
+      _records = [];
+      _query = '';
+      _kindFilter = null;
+      _isLoading = false;
+    });
+  }
+
+  void _chooseStudent(Map<String, dynamic> student, [Object? identity]) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      settings: const RouteSettings(name: '/health/student'),
+      builder: (_) =>
+          HealthRecordsScreen(initialStudent: student, titleHeroTag: identity),
+    ));
+  }
+
+  Widget _studentDirectory() {
+    final rows = filterServiceDirectory(_students, _studentQuery, [
+      'full_name',
+      'class_name',
+      'roll_number',
+      'admission_number'
+    ]).whereType<Map<String, dynamic>>().toList();
+    final page = _studentPage.clamp(
+        0, rows.isEmpty ? 0 : (rows.length - 1) ~/ _studentPageSize);
+    final shown =
+        rows.skip(page * _studentPageSize).take(_studentPageSize).toList();
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ServiceDirectorySearch(
+            hint: 'Search students…',
+            key: const ValueKey('health-student-search'),
+            onChanged: (q) => setState(() {
+              _studentQuery = q;
+              _studentPage = 0;
+            }),
+            // Retain query for returning from a record.
+            controller: _studentSearchController,
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: rows.isEmpty
+                ? const ServiceDirectoryEmpty(
+                    icon: Icons.people_outline, title: 'No matching students')
+                : EduFlowModuleListView.separated(
+                    adaptiveDirectory: true,
+                    key: ValueKey('health-students-page-$page'),
+                    itemCount: shown.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (context, i) {
+                      final student = shown[i];
+                      return ModuleDirectoryRow(
+                        title: student['full_name']?.toString() ?? 'Student',
+                        caption: student['class_name']?.toString(),
+                        icon: Icons.person_outline,
+                        menuTooltip: 'Student health actions',
+                        onOpenWithIdentity: (identity) =>
+                            _chooseStudent(student, identity),
+                      );
+                    },
+                  ),
+          ),
+          if (rows.length > 10 || _studentPageSize != 10)
+            EduFlowPaginator(
+                totalItems: rows.length,
+                page: page,
+                pageSize: _studentPageSize,
+                onPageChanged: (p) => setState(() => _studentPage = p),
+                onPageSizeChanged: (size) => setState(() {
+                      _studentPageSize = size;
+                      _studentPage = 0;
+                    })),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final canManage = auth.hasPermission('students.manage');
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return EduFlowModuleScaffold(
-      title: 'Health records',
+      maxContentWidth: EduFlowResponsive.directoryMaxWidth,
+      title: widget.initialStudent == null
+          ? 'Health records'
+          : (widget.initialStudent!['full_name'] ?? 'Student').toString(),
+      titleHeroTag: widget.titleHeroTag,
+      detailRoute: widget.initialStudent != null,
       subtitle: 'Student health history and school clinic notes',
       icon: Icons.health_and_safety_outlined,
-      onReload: _student == null ? null : _load,
+      refreshEnabled: !_loadingStudents && !_isLoading,
+      onReload: _student == null ? _loadStudents : _load,
       floatingActionButton: canManage && _student != null
           ? EduFlowAdaptiveFab(
               onPressed: _add,
-              icon: const Icon(Icons.add),
+              icon: const EduFlowIcon(Icons.add),
               label: const Text('Add record'),
             )
           : null,
       body: _loadingStudents
-          ? const Center(child: CircularProgressIndicator())
-          : Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+          ? const Center(child: EduFlowLoadingIndicator())
+          : _student == null
+              ? _studentDirectory()
+              : Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        width: MediaQuery.sizeOf(context).width < 600
-                            ? double.infinity
-                            : 380,
-                        child: Autocomplete<Map<String, dynamic>>(
-                          displayStringForOption: _label,
-                          optionsBuilder: (value) {
-                            final query = value.text.trim().toLowerCase();
-                            final all = _students
-                                .map((s) => s as Map<String, dynamic>)
-                                .toList();
-                            if (query.isEmpty) return all.take(20);
-                            return all
-                                .where((s) =>
-                                    _label(s).toLowerCase().contains(query))
-                                .take(20);
-                          },
-                          onSelected: (s) {
-                            setState(() => _student = s);
-                            _load();
-                          },
-                          fieldViewBuilder:
-                              (context, controller, focusNode, onSubmit) {
-                            return TextField(
-                              controller: controller,
-                              focusNode: focusNode,
+                      ServiceDirectorySearch(
+                        hint: 'Search health records…',
+                        key: ValueKey(_student?['id']),
+                        onChanged: (v) => setState(() => _query = v),
+                      ),
+                      const SizedBox(height: 10),
+                      if (widget.initialStudent == null)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: _clearStudent,
+                            icon: const EduFlowIcon(Icons.arrow_back_rounded),
+                            label: const Text('All students'),
+                          ),
+                        ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: double.infinity,
+                            child: EduFlowSearchSelect<Map<String, dynamic>>(
+                              value: _student,
                               decoration: const InputDecoration(
                                 labelText: 'Student',
-                                hintText: 'Search by name or class',
-                                isDense: true,
-                                prefixIcon:
-                                    Icon(Icons.person_search_rounded, size: 20),
+                                prefixIcon: EduFlowIcon(
+                                    Icons.person_search_rounded,
+                                    size: 20),
                               ),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      DropdownButton<String?>(
-                        value: _kindFilter,
-                        hint: const Text('All kinds'),
-                        items: [
-                          const DropdownMenuItem<String?>(
-                              value: null, child: Text('All kinds')),
-                          ..._kinds.map((k) => DropdownMenuItem<String?>(
-                              value: k, child: Text(_kindLabel(k)))),
-                        ],
-                        onChanged: (v) {
-                          setState(() => _kindFilter = v);
-                          if (_student != null) _load();
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Expanded(
-                    child: _student == null
-                        ? Center(
-                            child: Text(
-                              'Pick a student to see their health record: immunisations, allergies, conditions, clinic visits and staff notes.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  color:
-                                      isDark ? Colors.white60 : Colors.black54),
+                              items: [
+                                for (final raw in _students)
+                                  DropdownMenuItem<Map<String, dynamic>>(
+                                    value: raw as Map<String, dynamic>,
+                                    child: Text(_label(raw)),
+                                  ),
+                              ],
+                              onChanged: (s) {
+                                setState(() {
+                                  _requestGeneration++;
+                                  _student = s;
+                                  _records = [];
+                                  _query = "";
+                                  _isLoading = false;
+                                });
+                                if (s != null) _load();
+                              },
                             ),
-                          )
-                        : _isLoading
-                            ? const Center(child: CircularProgressIndicator())
-                            : _records.isEmpty
-                                ? Center(
-                                    child: Text(
-                                      'No health record for this student yet.',
-                                      style: TextStyle(
-                                          fontSize: 13,
-                                          color: isDark
-                                              ? Colors.white60
-                                              : Colors.black54),
-                                    ),
-                                  )
-                                : ListView.separated(
-                                    itemCount: _records.length,
-                                    separatorBuilder: (_, __) =>
-                                        const SizedBox(height: 10),
-                                    itemBuilder: (context, i) {
-                                      final record =
-                                          _records[i] as Map<String, dynamic>;
-                                      final confidential =
-                                          record['confidential'] == true;
-                                      final followUp =
-                                          record['follow_up_on']?.toString();
-                                      final on = record['recorded_on']
-                                          ?.toString()
-                                          .split('T')
-                                          .first;
-                                      return EduFlowModuleCard(
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(16),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 3),
-                                                    decoration: BoxDecoration(
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .primary
-                                                          .withValues(
-                                                              alpha: 0.10),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              10),
-                                                    ),
-                                                    child: Text(
-                                                      _kindLabel(record['kind']
+                          ),
+                          EduFlowFilterMenu<String>(
+                            items: ['all', ..._kinds],
+                            selectedItem: _kindFilter ?? 'all',
+                            labelBuilder: (kind) =>
+                                kind == 'all' ? 'All kinds' : _kindLabel(kind),
+                            prefix: 'Record type',
+                            onSelected: (v) {
+                              setState(
+                                  () => _kindFilter = v == 'all' ? null : v);
+                              if (_student != null) _load();
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: _student == null
+                            ? const ServiceDirectoryEmpty(
+                                icon: Icons.health_and_safety_outlined,
+                                title: 'Choose a student',
+                                message:
+                                    'Select a student to view their authorised health records.')
+                            : _isLoading
+                                ? const Center(child: EduFlowLoadingIndicator())
+                                : _shownRecords.isEmpty
+                                    ? ServiceDirectoryEmpty(
+                                        icon: Icons.health_and_safety_outlined,
+                                        title: _query.trim().isEmpty
+                                            ? 'No health record for this student yet.'
+                                            : 'No records match that search.',
+                                        message: _query.trim().isEmpty
+                                            ? 'Records and clinic visits appear here.'
+                                            : 'Try another search.')
+                                    : EduFlowModuleListView.separated(
+                                        adaptiveDirectory: true,
+                                        itemCount: _shownRecords.length,
+                                        separatorBuilder: (_, __) =>
+                                            const SizedBox(height: 10),
+                                        itemBuilder: (context, i) {
+                                          final record = _shownRecords[i]
+                                              as Map<String, dynamic>;
+                                          final confidential =
+                                              record['confidential'] == true ||
+                                                  record['is_confidential'] ==
+                                                      true;
+                                          final followUp =
+                                              record['follow_up_on']
+                                                  ?.toString();
+                                          final on = record['recorded_on']
+                                              ?.toString()
+                                              .split('T')
+                                              .first;
+                                          final scheme =
+                                              Theme.of(context).colorScheme;
+                                          final privacy = isDark
+                                              ? Colors.orange.shade300
+                                              : Colors.orange.shade800;
+                                          return EduFlowModuleCard(
+                                            child: ServiceRecordTile(
+                                              leading: CircleAvatar(
+                                                radius: 20,
+                                                backgroundColor: scheme.primary
+                                                    .withValues(alpha: .12),
+                                                child: EduFlowIcon(
+                                                    _kindGlyph(record['kind']
+                                                            ?.toString() ??
+                                                        ''),
+                                                    color: scheme.primary,
+                                                    size: 20),
+                                              ),
+                                              title: EduFlowRecordTitle(
+                                                  title: record['title']
+                                                          ?.toString() ??
+                                                      'Health record',
+                                                  tag: record['id'] == null
+                                                      ? null
+                                                      : 'health-record-${record['id']}',
+                                                  maxLines: 2,
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w600)),
+                                              dense: true,
+                                              onTap: () async {
+                                                await showReadOnlyRecord(
+                                                  context,
+                                                  heading: 'Health record',
+                                                  titleHeroTag: record['id'] ==
+                                                          null
+                                                      ? null
+                                                      : 'health-record-${record['id']}',
+                                                  title: record['title']
+                                                          ?.toString() ??
+                                                      'Health record',
+                                                  icon: _kindGlyph(
+                                                      record['kind']
                                                               ?.toString() ??
                                                           ''),
-                                                      style: TextStyle(
-                                                          fontSize: 10,
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                          color:
-                                                              Theme.of(context)
-                                                                  .colorScheme
-                                                                  .primary),
-                                                    ),
-                                                  ),
-                                                  if (confidential) ...[
-                                                    const SizedBox(width: 6),
-                                                    Icon(Icons.lock_outline,
-                                                        size: 14,
-                                                        color: Colors
-                                                            .orange.shade800),
-                                                    const SizedBox(width: 4),
+                                                  fields: {
+                                                    'Student':
+                                                        _label(_student!),
+                                                    'Type': _kindLabel(
+                                                        record['kind']
+                                                                ?.toString() ??
+                                                            ''),
+                                                    'Confidential': confidential
+                                                        ? 'Yes'
+                                                        : 'No',
+                                                    'Details':
+                                                        record['details'],
+                                                    'Date': on,
+                                                    'Follow up': followUp,
+                                                  },
+                                                  canDelete: canManage,
+                                                  onDelete: canManage
+                                                      ? () => _delete(record)
+                                                      : null,
+                                                );
+                                              },
+                                              subtitle: Wrap(
+                                                spacing: 6,
+                                                runSpacing: 4,
+                                                children: [
+                                                  Text(_kindLabel(record['kind']
+                                                          ?.toString() ??
+                                                      '')),
+                                                  if (confidential)
                                                     Text('Confidential',
                                                         style: TextStyle(
-                                                            fontSize: 10,
-                                                            color: Colors.orange
-                                                                .shade800)),
-                                                  ],
-                                                  const Spacer(),
-                                                  if (canManage)
-                                                    PopupMenuButton<String>(
+                                                            color: privacy)),
+                                                ],
+                                              ),
+                                              trailing: canManage
+                                                  ? PopupMenuButton<String>(
+                                                      icon: const EduFlowIcon(
+                                                          Icons
+                                                              .more_vert_rounded),
                                                       tooltip: 'Record actions',
-                                                      padding: EdgeInsets.zero,
-                                                      onSelected: (v) =>
-                                                          v == 'delete'
-                                                              ? _delete(record)
-                                                              : null,
+                                                      onSelected: (v) {
+                                                        if (v == 'delete')
+                                                          _delete(record);
+                                                      },
                                                       itemBuilder: (_) =>
                                                           const [
                                                         PopupMenuItem(
                                                             value: 'delete',
-                                                            child:
-                                                                Text('Delete')),
+                                                            child: EduFlowActionLabel(
+                                                                icon: Icons
+                                                                    .delete_outline,
+                                                                label:
+                                                                    'Delete')),
                                                       ],
-                                                    ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 6),
-                                              Text(
-                                                  record['title']?.toString() ??
-                                                      '',
-                                                  style: const TextStyle(
-                                                      fontSize: 14,
-                                                      fontWeight:
-                                                          FontWeight.bold)),
-                                              if (record['details'] !=
-                                                  null) ...[
-                                                const SizedBox(height: 4),
-                                                Text(
-                                                    record['details']
-                                                        .toString(),
-                                                    style: TextStyle(
-                                                        fontSize: 12,
-                                                        color: isDark
-                                                            ? Colors.white70
-                                                            : Colors.black87)),
-                                              ],
-                                              const SizedBox(height: 6),
-                                              Text(
-                                                [
-                                                  if (on != null) on,
-                                                  if (followUp != null)
-                                                    'Follow up $followUp',
-                                                ].join(' · '),
-                                                style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: isDark
-                                                        ? Colors.white54
-                                                        : Colors.black45),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
+                                                    )
+                                                  : null,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
     );
   }
 }
@@ -415,111 +575,123 @@ class _HealthRecordDialogState extends State<_HealthRecordDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      title: const Text('Add a health record'),
-      content: SizedBox(
-        width: 420,
+    return EduFlowFormSheet(
+      title: 'Add a health record',
+      icon: Icons.health_and_safety_outlined,
+      body: SizedBox(
+        width: double.infinity,
         child: Form(
           key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                DropdownButtonFormField<String>(
-                  value: _kind,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Kind'),
-                  items: widget.kinds
-                      .map((k) => DropdownMenuItem(
-                            value: k,
-                            child: Text(k == 'clinic_visit'
-                                ? 'Clinic visit'
-                                : k[0].toUpperCase() + k.substring(1)),
-                          ))
-                      .toList(),
-                  onChanged: (v) => setState(() {
-                    _kind = v ?? 'note';
-                    if (_kind == 'counselling') _confidential = true;
-                  }),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _title,
-                  decoration: const InputDecoration(
-                      labelText: 'Title', hintText: 'e.g. Tetanus booster'),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Give the record a title'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _details,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                      labelText: 'Details (optional)',
-                      hintText: 'What happened, what was given, what to watch'),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: _recordedOn ?? DateTime.now(),
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime(2100),
-                          );
-                          if (picked != null) {
-                            setState(() => _recordedOn = picked);
-                          }
-                        },
-                        icon: const Icon(Icons.event_rounded, size: 16),
-                        label: Text(_recordedOn == null
-                            ? 'Recorded today'
-                            : _date(_recordedOn!)),
-                      ),
+          autovalidateMode: AutovalidateMode.onUnfocus,
+          onChanged: () => setState(() {}),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              EduFlowSearchSelect<String>(
+                value: _kind,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    label: StudentFormLabel('Kind', required: true),
+                    prefixIcon:
+                        EduFlowIcon(Icons.medical_services_outlined, size: 22)),
+                items: widget.kinds
+                    .map((k) => DropdownMenuItem(
+                          value: k,
+                          child: Text(k == 'clinic_visit'
+                              ? 'Clinic visit'
+                              : k[0].toUpperCase() + k.substring(1)),
+                        ))
+                    .toList(),
+                onChanged: (v) => setState(() {
+                  _kind = v ?? 'note';
+                  if (_kind == 'counselling') _confidential = true;
+                }),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                controller: _title,
+                decoration: const InputDecoration(
+                    label: StudentFormLabel('Title', required: true),
+                    hintText: 'e.g. Tetanus booster',
+                    prefixIcon: EduFlowIcon(Icons.title_rounded, size: 22)),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Give the record a title'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _details,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                    labelText: 'Details (optional)',
+                    hintText: 'What happened, what was given, what to watch',
+                    prefixIcon: EduFlowIcon(Icons.notes_rounded, size: 22)),
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final fieldWidth = width < 400 ? width : (width - 8) / 2;
+                return Wrap(spacing: 8, runSpacing: 8, children: [
+                  SizedBox(
+                    width: fieldWidth,
+                    child: ServiceDateField(
+                      label: 'Recorded date',
+                      onTap: () async {
+                        final picked = await showEduFlowDatePicker(
+                          context: context,
+                          initialDate: _recordedOn ?? DateTime.now(),
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) {
+                          setState(() => _recordedOn = picked);
+                        }
+                      },
+                      icon: Icons.event_rounded,
+                      value: _recordedOn == null
+                          ? 'Recorded today'
+                          : _date(_recordedOn!),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: _followUpOn ??
-                                DateTime.now().add(const Duration(days: 30)),
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime(2100),
-                          );
-                          if (picked != null) {
-                            setState(() => _followUpOn = picked);
-                          }
-                        },
-                        icon: const Icon(Icons.update_rounded, size: 16),
-                        label: Text(_followUpOn == null
-                            ? 'Follow-up date'
-                            : _date(_followUpOn!)),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                CheckboxListTile(
-                  value: _confidential,
-                  contentPadding: EdgeInsets.zero,
-                  onChanged: (v) => setState(() => _confidential = v ?? false),
-                  title: const Text('Confidential',
-                      style: TextStyle(fontSize: 13)),
-                  subtitle: const Text(
-                    'Only staff who manage student records can see this note',
-                    style: TextStyle(fontSize: 11),
                   ),
+                  SizedBox(
+                    width: fieldWidth,
+                    child: ServiceDateField(
+                      label: 'Follow-up date',
+                      onTap: () async {
+                        final picked = await showEduFlowDatePicker(
+                          context: context,
+                          initialDate: _followUpOn ??
+                              DateTime.now().add(const Duration(days: 30)),
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) {
+                          setState(() => _followUpOn = picked);
+                        }
+                      },
+                      icon: Icons.update_rounded,
+                      value: _followUpOn == null
+                          ? 'Follow-up date'
+                          : _date(_followUpOn!),
+                    ),
+                  ),
+                ]);
+              }),
+              const SizedBox(height: 8),
+              EduFlowSpringSwitchTile(
+                value: _confidential,
+                contentPadding: EdgeInsets.zero,
+                onChanged: (v) => setState(() => _confidential = v),
+                title:
+                    const Text('Confidential', style: TextStyle(fontSize: 13)),
+                subtitle: const Text(
+                  'Only staff who manage student records can see this note',
+                  style: TextStyle(fontSize: 11),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -528,20 +700,24 @@ class _HealthRecordDialogState extends State<_HealthRecordDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            Navigator.pop(context, {
-              'kind': _kind,
-              'title': _title.text.trim(),
-              if (_details.text.trim().isNotEmpty)
-                'details': _details.text.trim(),
-              if (_recordedOn != null) 'recorded_on': _date(_recordedOn!),
-              if (_followUpOn != null) 'follow_up_on': _date(_followUpOn!),
-              'is_confidential': _confidential,
-            });
-          },
-          child: const Text('Add record'),
+        FilledButton.icon(
+          icon: const EduFlowIcon(Icons.add_rounded),
+          onPressed: _title.text.trim().isEmpty
+              ? null
+              : () {
+                  if (!_key.currentState!.validate()) return;
+                  Navigator.pop(context, {
+                    'kind': _kind,
+                    'title': _title.text.trim(),
+                    if (_details.text.trim().isNotEmpty)
+                      'details': _details.text.trim(),
+                    if (_recordedOn != null) 'recorded_on': _date(_recordedOn!),
+                    if (_followUpOn != null)
+                      'follow_up_on': _date(_followUpOn!),
+                    'is_confidential': _confidential,
+                  });
+                },
+          label: const Text('Add record'),
         ),
       ],
     );

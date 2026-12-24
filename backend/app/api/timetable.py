@@ -1,3 +1,4 @@
+import re
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -5,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, require_permission, has_any_permission
 from app.core.db import get_db
 from app.models import ClassRoom, SchoolClass, Shift, Subject, TeacherProfile, TimetableSlot, User
 from app.schemas.schemas import TimetableSlotCreate, TimetableSlotOut
@@ -72,6 +73,8 @@ async def list_timetable(
             "class_name": class_map.get(s.class_id),
             "subject_id": s.subject_id,
             "subject_name": s.subject.name if s.subject else ("Leisure / Free Period" if (s.slot_type or "regular") == "leisure" else None),
+            "subject_color_key": s.subject.color_key if s.subject else None,
+            "supports_update": True,
             "shift_id": s.shift_id,
             "shift_name": s.shift.name if s.shift else None,
             "teacher_id": s.teacher_id,
@@ -96,11 +99,18 @@ async def get_teacher_availability(
     end_time: Optional[str] = Query(default=None),
     class_id: Optional[int] = Query(default=None),
     shift_id: Optional[int] = Query(default=None),
+    exclude_slot_id: Optional[int] = Query(default=None),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Return every faculty member with shift compatibility and period/time clash status."""
     org_id = user.organization_id
+    if exclude_slot_id is not None:
+        if not has_any_permission(user, "timetable.manage"):
+            raise HTTPException(status_code=403, detail="Timetable management required")
+        own = await db.execute(select(TimetableSlot.id).where(TimetableSlot.id == exclude_slot_id, TimetableSlot.organization_id == org_id))
+        if own.scalar_one_or_none() is None:
+            raise HTTPException(status_code=404, detail="Timetable slot not found")
     target_shift_id = shift_id
     if target_shift_id is None and class_id is not None:
         cls_obj = (
@@ -122,7 +132,7 @@ async def get_teacher_availability(
         .options(selectinload(TimetableSlot.subject))
         .where(TimetableSlot.organization_id == org_id, TimetableSlot.day_of_week == day_of_week)
     )
-    day_slots = day_slots_res.scalars().all()
+    day_slots = [s for s in day_slots_res.scalars().all() if s.id != exclude_slot_id]
     c_ids = {sl.class_id for sl in day_slots}
     c_map: Dict[int, str] = {}
     if c_ids:
@@ -173,6 +183,36 @@ async def create_timetable_slot(
     user: User = Depends(require_permission("timetable.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    return await _save_timetable_slot(data, user, db)
+
+
+@router.put("/{slot_id}", response_model=TimetableSlotOut)
+async def update_timetable_slot(
+    slot_id: int,
+    data: TimetableSlotCreate,
+    user: User = Depends(require_permission("timetable.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(select(TimetableSlot).where(
+        TimetableSlot.id == slot_id, TimetableSlot.organization_id == user.organization_id
+    ).with_for_update())
+    slot = res.scalar_one_or_none()
+    if slot is None:
+        raise HTTPException(status_code=404, detail="Timetable slot not found")
+    return await _save_timetable_slot(data, user, db, existing=slot)
+
+
+async def _save_timetable_slot(
+    data: TimetableSlotCreate,
+    user: User,
+    db: AsyncSession,
+    existing: Optional[TimetableSlot] = None,
+):
+    if not 0 <= data.day_of_week <= 6 or not 1 <= data.period_number <= 12:
+        raise HTTPException(status_code=422, detail="Invalid timetable day or period")
+    clock = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    if not clock.fullmatch(data.start_time.strip()) or not clock.fullmatch(data.end_time.strip()) or data.start_time.strip() >= data.end_time.strip():
+        raise HTTPException(status_code=422, detail="Use ordered 24-hour start/end times")
     slot_type = (data.slot_type or "regular").strip().lower()
     if slot_type not in ("regular", "leisure"):
         raise HTTPException(status_code=422, detail="slot_type must be 'regular' or 'leisure'")
@@ -237,6 +277,8 @@ async def create_timetable_slot(
     day_label = day_names[data.day_of_week] if 0 <= data.day_of_week < len(day_names) else f"Day {data.day_of_week}"
 
     for es in existing_slots:
+        if existing is not None and es.id == existing.id:
+            continue
         same_period = es.period_number == data.period_number and (
             resolved_shift_id is None or es.shift_id is None or es.shift_id == resolved_shift_id
         )
@@ -268,8 +310,7 @@ async def create_timetable_slot(
                     detail=f"Batch Clash: This class/batch already has '{sub_name}' scheduled for Period {es.period_number} ({es.start_time}-{es.end_time}) on {day_label}.",
                 )
 
-    slot = TimetableSlot(
-        organization_id=user.organization_id,
+    values = dict(
         class_id=data.class_id,
         subject_id=None if slot_type == "leisure" else data.subject_id,
         shift_id=resolved_shift_id,
@@ -281,7 +322,13 @@ async def create_timetable_slot(
         end_time=data.end_time.strip(),
         slot_type=slot_type,
     )
-    db.add(slot)
+    if existing is None:
+        slot = TimetableSlot(organization_id=user.organization_id, **values)
+        db.add(slot)
+    else:
+        slot = existing
+        for key, value in values.items():
+            setattr(slot, key, value)
     await db.commit()
     await db.refresh(slot)
 
@@ -315,6 +362,8 @@ async def create_timetable_slot(
         "class_name": f"{cls_obj.name} - {cls_obj.section}" if cls_obj else None,
         "subject_id": slot.subject_id,
         "subject_name": sub.name if sub else ("Leisure / Free Period" if slot_type == "leisure" else None),
+        "subject_color_key": sub.color_key if sub else None,
+        "supports_update": True,
         "shift_id": slot.shift_id,
         "shift_name": shift_name,
         "teacher_id": slot.teacher_id,

@@ -1,6 +1,16 @@
+import '../core/responsive_layout.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/service_directory_controls.dart';
+import '../widgets/module_directory_row.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/eduflow_search_select.dart';
+import '../widgets/eduflow_icon.dart';
+import '../widgets/eduflow_form_sheet.dart';
 import '../widgets/eduflow_scroll_fab.dart';
 
 import 'package:flutter/material.dart';
+import '../widgets/student_form_controls.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_service.dart';
@@ -13,7 +23,8 @@ import '../widgets/eduflow_ui_components.dart';
 /// Push notifications: which phones are registered, whether the server can send,
 /// and a way to prove the wiring without waiting for a real event.
 class PushScreen extends StatefulWidget {
-  const PushScreen({super.key});
+  const PushScreen({super.key, this.detailRoute = false});
+  final bool detailRoute;
 
   @override
   State<PushScreen> createState() => _PushScreenState();
@@ -23,6 +34,18 @@ class _PushScreenState extends State<PushScreen> {
   static const _tabs = ['My devices', 'Send'];
 
   String _tab = 'My devices';
+  String _query = '';
+  List<dynamic> get _shownDevices => _devices
+      .where((r) =>
+          _query.trim().isEmpty ||
+          (r is Map &&
+              [r['platform'], r['token_tail']].any((v) =>
+                  v
+                      ?.toString()
+                      .toLowerCase()
+                      .contains(_query.trim().toLowerCase()) ==
+                  true)))
+      .toList();
   bool _isLoading = true;
   Map<String, dynamic> _status = {};
   List<dynamic> _devices = [];
@@ -32,8 +55,20 @@ class _PushScreenState extends State<PushScreen> {
   final _testBody = TextEditingController(text: 'This is a test from EduFlow.');
   final _sendTitle = TextEditingController();
   final _sendBody = TextEditingController();
+  final _testTitleKey = GlobalKey<FormFieldState<String>>();
+  final _testBodyKey = GlobalKey<FormFieldState<String>>();
+  final _sendTitleKey = GlobalKey<FormFieldState<String>>();
+  final _sendBodyKey = GlobalKey<FormFieldState<String>>();
+  final _sendPersonKey = GlobalKey<FormFieldState<int>>();
   int? _sendToId;
   bool _sending = false;
+  bool get _configured => _status['configured'] == true;
+  bool get _testValid =>
+      _testTitle.text.trim().isNotEmpty && _testBody.text.trim().isNotEmpty;
+  bool get _personValid =>
+      _sendToId != null &&
+      _sendTitle.text.trim().isNotEmpty &&
+      _sendBody.text.trim().isNotEmpty;
 
   @override
   void initState() {
@@ -90,7 +125,7 @@ class _PushScreenState extends State<PushScreen> {
   }
 
   Future<void> _registerDevice() async {
-    final device = await showDialog<Map<String, String>>(
+    final device = await showEduFlowModal<Map<String, String>>(
       context: context,
       builder: (ctx) => const _RegisterDeviceDialog(),
     );
@@ -144,6 +179,9 @@ class _PushScreenState extends State<PushScreen> {
   }
 
   Future<void> _sendTest() async {
+    if (!_configured || !_testValid || _sending) return;
+    _testTitleKey.currentState?.validate();
+    _testBodyKey.currentState?.validate();
     final title = _testTitle.text.trim();
     final body = _testBody.text.trim();
     if (title.isEmpty || body.isEmpty) {
@@ -166,6 +204,15 @@ class _PushScreenState extends State<PushScreen> {
   }
 
   Future<void> _sendToPerson() async {
+    if (!_configured ||
+        !_personValid ||
+        _sending ||
+        !(context.read<AuthProvider>().hasPermission('settings.manage') ||
+            context.read<AuthProvider>().hasPermission('communications.send')))
+      return;
+    _sendPersonKey.currentState?.validate();
+    _sendTitleKey.currentState?.validate();
+    _sendBodyKey.currentState?.validate();
     if (_sendToId == null) {
       _toast('Choose who to notify');
       return;
@@ -185,6 +232,8 @@ class _PushScreenState extends State<PushScreen> {
       });
       final sent = res is Map ? res['sent'] : null;
       _toast('Sent to $sent device(s)');
+      _sendTitleKey.currentState?.reset();
+      _sendBodyKey.currentState?.reset();
       _sendTitle.clear();
       _sendBody.clear();
     } catch (e) {
@@ -198,6 +247,14 @@ class _PushScreenState extends State<PushScreen> {
     if (value == null) return '';
     return value.toString().split('T').first;
   }
+
+  static String _platformName(dynamic platform) =>
+      switch (platform?.toString().toLowerCase()) {
+        'android' => 'Android',
+        'ios' => 'iPhone / iPad',
+        'web' => 'Web browser',
+        _ => 'Device'
+      };
 
   static IconData _platformIcon(dynamic platform) {
     switch (platform?.toString()) {
@@ -213,27 +270,38 @@ class _PushScreenState extends State<PushScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final canManage =
-        auth.hasPermission('settings.manage') ||
+    final canManage = auth.hasPermission('settings.manage') ||
         auth.hasPermission('communications.send');
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return EduFlowModuleScaffold(
+      detailRoute: widget.detailRoute,
+      maxContentWidth: EduFlowResponsive.focusedMaxWidth,
       title: 'Push notifications',
       subtitle: 'Phones that get alerts, and a way to prove they arrive',
       icon: Icons.notifications_active_outlined,
       onReload: _load,
+      refreshEnabled: !_isLoading && !_sending,
       floatingActionButton: _tab == 'My devices'
           ? EduFlowAdaptiveFab(
               onPressed: _registerDevice,
-              icon: const Icon(Icons.add),
+              icon: const EduFlowIcon(Icons.add),
               label: const Text('Register a device'),
             )
           : null,
       body: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (_tab == 'My devices') ...[
+              RoundedExpandableSearch(
+                initiallyExpanded: true,
+                hintText: 'Search devices…',
+                tooltip: 'Search devices',
+                onChanged: (q) => setState(() => _query = q),
+              ),
+              const SizedBox(height: 10),
+            ],
             EduFlowFilterTabs<String>(
               items: _tabs,
               selectedItem: _tab,
@@ -243,13 +311,19 @@ class _PushScreenState extends State<PushScreen> {
                 if (t == 'Send' && canManage) _loadPeople();
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            if (_tab == 'My devices' && !_isLoading) ...[
+              Text('Records: ${_shownDevices.length}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              const SizedBox(height: 10),
+            ],
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(child: EduFlowLoadingIndicator())
                   : _tab == 'My devices'
-                  ? _devicesTab(isDark)
-                  : _sendTab(isDark, canManage),
+                      ? _devicesTab(isDark)
+                      : _sendTab(isDark, canManage),
             ),
           ],
         ),
@@ -268,7 +342,7 @@ class _PushScreenState extends State<PushScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
+            EduFlowIcon(
               configured
                   ? Icons.check_circle_rounded
                   : Icons.info_outline_rounded,
@@ -290,7 +364,7 @@ class _PushScreenState extends State<PushScreen> {
                     configured
                         ? '$count device(s) registered for this school.'
                         : (message ??
-                              'Set the Firebase credentials in the backend environment to turn sending on. Registering devices already works.'),
+                            'Set the Firebase credentials in the backend environment to turn sending on. Registering devices already works.'),
                     style: TextStyle(
                       fontSize: 12,
                       color: isDark ? Colors.white70 : Colors.black54,
@@ -306,15 +380,18 @@ class _PushScreenState extends State<PushScreen> {
   }
 
   Widget _devicesTab(bool isDark) {
-    return ListView(
-      children: [
+    final devices = _shownDevices;
+    return EduFlowAdaptiveDirectoryList(
+      header: [
         _statusBanner(isDark),
         const SizedBox(height: 12),
-        if (_devices.isEmpty)
+        if (devices.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 40),
             child: Text(
-              'No device is registered to you yet. Register the phone that should get your alerts; the app hands out the device token when it starts.',
+              _query.trim().isNotEmpty
+                  ? 'No matching devices.'
+                  : 'No device is registered to you yet. Register the phone that should get your alerts; the app hands out the device token when it starts.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
@@ -322,34 +399,45 @@ class _PushScreenState extends State<PushScreen> {
               ),
             ),
           )
-        else
-          ..._devices.map((raw) {
-            final device = raw as Map<String, dynamic>;
-            return EduFlowModuleCard(
-              child: ListTile(
-                leading: Icon(_platformIcon(device['platform'])),
-                title: Text(
-                  '${device['platform']?.toString() ?? 'device'} · …${device['token_tail'] ?? ''}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  device['last_seen_at'] != null
-                      ? 'last seen ${_day(device['last_seen_at'])}'
-                      : 'not seen yet',
-                ),
-                trailing: TextButton(
-                  onPressed: () => _removeDevice(device),
-                  child: const Text('Remove'),
-                ),
-              ),
-            );
-          }),
       ],
+      itemCount: devices.length,
+      itemBuilder: (context, index) {
+        final device = devices[index] as Map<String, dynamic>;
+        final title =
+            '${_platformName(device['platform'])} · …${device['token_tail'] ?? ''}';
+        final lastSeen = device['last_seen_at'] != null
+            ? 'Last seen ${_day(device['last_seen_at'])}'
+            : 'Not seen yet';
+        final recordActions = <ModuleDirectoryAction>[
+          ModuleDirectoryAction(
+              Icons.delete_outline, 'Remove', () => _removeDevice(device),
+              destructive: true)
+        ];
+        void open([Object? identity]) => showReadOnlyRecord(context,
+            titleHeroTag: identity,
+            heading: 'Device details',
+            title: title,
+            icon: _platformIcon(device['platform']),
+            fields: {
+              'Platform': _platformName(device['platform']),
+              'Masked token': '…${device['token_tail'] ?? ''}',
+              'Last seen': lastSeen,
+            },
+            actions: recordActions);
+        return ModuleDirectoryRow(
+          title: title,
+          icon: _platformIcon(device['platform']),
+          caption: lastSeen,
+          menuTooltip: 'Device actions',
+          onOpenWithIdentity: open,
+          actions: recordActions,
+        );
+      },
     );
   }
 
   Widget _sendTab(bool isDark, bool canManage) {
-    return ListView(
+    return EduFlowModuleListView(
       children: [
         _statusBanner(isDark),
         const SizedBox(height: 12),
@@ -365,29 +453,43 @@ class _PushScreenState extends State<PushScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Goes only to the devices registered to you. If the server has no Firebase credentials it answers with the reason instead of pretending to send.',
+                  'Goes only to the devices registered to you. Sending is unavailable while server push is off.',
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark ? Colors.white60 : Colors.black54,
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextField(
+                TextFormField(
+                  key: _testTitleKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  validator: (v) =>
+                      (v ?? '').trim().isEmpty ? 'Enter a title' : null,
                   controller: _testTitle,
-                  decoration: const InputDecoration(labelText: 'Title'),
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                      label: StudentFormLabel('Title', required: true)),
                 ),
                 const SizedBox(height: 10),
-                TextField(
+                TextFormField(
+                  key: _testBodyKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  validator: (v) =>
+                      (v ?? '').trim().isEmpty ? 'Enter a message' : null,
                   controller: _testBody,
+                  onChanged: (_) => setState(() {}),
                   maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Message'),
+                  decoration: const InputDecoration(
+                      label: StudentFormLabel('Message', required: true)),
                 ),
                 const SizedBox(height: 12),
                 Align(
                   alignment: Alignment.centerRight,
                   child: FilledButton.icon(
-                    onPressed: _sending ? null : _sendTest,
-                    icon: const Icon(Icons.send_rounded, size: 18),
+                    onPressed: _sending || !_configured || !_testValid
+                        ? null
+                        : _sendTest,
+                    icon: const EduFlowIcon(Icons.send_rounded, size: 18),
                     label: const Text('Send test'),
                   ),
                 ),
@@ -416,10 +518,14 @@ class _PushScreenState extends State<PushScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
+                  EduFlowSearchSelect<int>(
+                    key: _sendPersonKey,
+                    validator: (v) => v == null ? 'Choose who to notify' : null,
+                    searchTitle: 'Choose person',
                     initialValue: _sendToId,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Person'),
+                    decoration: const InputDecoration(
+                        label: StudentFormLabel('Person', required: true)),
                     items: _people.map((raw) {
                       final person = raw as Map<String, dynamic>;
                       final label = [
@@ -434,22 +540,36 @@ class _PushScreenState extends State<PushScreen> {
                     onChanged: (v) => setState(() => _sendToId = v),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
+                  TextFormField(
+                    key: _sendTitleKey,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    validator: (v) =>
+                        (v ?? '').trim().isEmpty ? 'Enter a title' : null,
                     controller: _sendTitle,
-                    decoration: const InputDecoration(labelText: 'Title'),
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                        label: StudentFormLabel('Title', required: true)),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
+                  TextFormField(
+                    key: _sendBodyKey,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    validator: (v) =>
+                        (v ?? '').trim().isEmpty ? 'Enter a message' : null,
                     controller: _sendBody,
+                    onChanged: (_) => setState(() {}),
                     maxLines: 2,
-                    decoration: const InputDecoration(labelText: 'Message'),
+                    decoration: const InputDecoration(
+                        label: StudentFormLabel('Message', required: true)),
                   ),
                   const SizedBox(height: 12),
                   Align(
                     alignment: Alignment.centerRight,
                     child: FilledButton.icon(
-                      onPressed: _sending ? null : _sendToPerson,
-                      icon: const Icon(Icons.send_rounded, size: 18),
+                      onPressed: _sending || !_configured || !_personValid
+                          ? null
+                          : _sendToPerson,
+                      icon: const EduFlowIcon(Icons.send_rounded, size: 18),
                       label: const Text('Send notification'),
                     ),
                   ),
@@ -483,42 +603,41 @@ class _RegisterDeviceDialogState extends State<_RegisterDeviceDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      title: const Text('Register a device'),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Paste the device token the app shows when it starts. The same token registered again just refreshes it.',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _token,
-                decoration: const InputDecoration(labelText: 'Device token'),
-                validator: (v) => (v ?? '').trim().length < 8
-                    ? 'That token is too short'
-                    : null,
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _platform,
-                decoration: const InputDecoration(labelText: 'Platform'),
-                items: const [
-                  DropdownMenuItem(value: 'android', child: Text('Android')),
-                  DropdownMenuItem(value: 'ios', child: Text('iOS')),
-                  DropdownMenuItem(value: 'web', child: Text('Web')),
-                ],
-                onChanged: (v) => setState(() => _platform = v ?? 'android'),
-              ),
-            ],
-          ),
+    return EduFlowFormSheet(
+      title: 'Register a device',
+      icon: Icons.devices_outlined,
+      body: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Paste the device token the app shows when it starts. The same token registered again just refreshes it.',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              controller: _token,
+              decoration: const InputDecoration(
+                  label: StudentFormLabel('Device token', required: true)),
+              validator: (v) => (v ?? '').trim().length < 8
+                  ? 'That token is too short'
+                  : null,
+            ),
+            const SizedBox(height: 12),
+            EduFlowSearchSelect<String>(
+              initialValue: _platform,
+              decoration: const InputDecoration(labelText: 'Platform'),
+              items: const [
+                DropdownMenuItem(value: 'android', child: Text('Android')),
+                DropdownMenuItem(value: 'ios', child: Text('iOS')),
+                DropdownMenuItem(value: 'web', child: Text('Web')),
+              ],
+              onChanged: (v) => setState(() => _platform = v ?? 'android'),
+            ),
+          ],
         ),
       ),
       actions: [

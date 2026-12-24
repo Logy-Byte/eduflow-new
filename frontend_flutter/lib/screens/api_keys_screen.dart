@@ -1,7 +1,15 @@
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/service_directory_controls.dart';
+import '../widgets/module_directory_row.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/rounded_expandable_search.dart';
+import '../widgets/eduflow_icon.dart';
+import '../widgets/eduflow_form_sheet.dart';
 import '../widgets/eduflow_scroll_fab.dart';
 import '../widgets/eduflow_module_scaffold.dart';
 
 import 'package:flutter/material.dart';
+import '../widgets/student_form_controls.dart';
 import 'package:flutter/services.dart';
 
 import '../core/api_service.dart';
@@ -28,6 +36,29 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
   ];
 
   String _tab = 'Keys';
+  String _query = '';
+  List<dynamic> get _shownKeys => _keys
+      .where((r) =>
+          _query.trim().isEmpty ||
+          (r is Map &&
+              [r['name'], r['prefix']].any((v) =>
+                  v
+                      ?.toString()
+                      .toLowerCase()
+                      .contains(_query.trim().toLowerCase()) ==
+                  true)))
+      .toList();
+  List<dynamic> get _shownWebhooks => _webhooks
+      .where((r) =>
+          _query.trim().isEmpty ||
+          (r is Map &&
+              [r['url'], r['events']].any((v) =>
+                  v
+                      ?.toString()
+                      .toLowerCase()
+                      .contains(_query.trim().toLowerCase()) ==
+                  true)))
+      .toList();
   bool _isLoading = true;
   List<dynamic> _keys = [];
   List<dynamic> _webhooks = [];
@@ -64,7 +95,7 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
   }
 
   Future<void> _createKey() async {
-    final name = await showDialog<String>(
+    final name = await showEduFlowModal<String>(
       context: context,
       builder: (ctx) => const _NameDialog(
         title: 'Create an API key',
@@ -76,9 +107,8 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
     if (name == null) return;
     try {
       final res = await ApiService().post('/api-keys', {'name': name});
-      final key = res is Map<String, dynamic>
-          ? res['api_key']?.toString()
-          : null;
+      final key =
+          res is Map<String, dynamic> ? res['api_key']?.toString() : null;
       if (!mounted) return;
       if (key != null) {
         await showDialog<void>(
@@ -120,7 +150,7 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
     }
   }
 
-  Future<void> _revokeKey(Map<String, dynamic> key) async {
+  Future<bool> _revokeKey(Map<String, dynamic> key) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -142,18 +172,20 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true) return false;
     try {
       await ApiService().delete('/api-keys/${key['id']}');
       _toast('Key revoked');
       await _load();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
   Future<void> _addWebhook() async {
-    final values = await showDialog<Map<String, dynamic>>(
+    final values = await showEduFlowModal<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => _WebhookDialog(events: _events),
     );
@@ -182,7 +214,7 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
     }
   }
 
-  Future<void> _deleteWebhook(Map<String, dynamic> hook) async {
+  Future<bool> _deleteWebhook(Map<String, dynamic> hook) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -202,13 +234,15 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true) return false;
     try {
       await ApiService().delete('/webhooks/${hook['id']}');
       _toast('Webhook deleted');
       await _load();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
@@ -225,16 +259,30 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
       subtitle: 'Manage integration access and event notifications',
       icon: Icons.vpn_key_rounded,
       onReload: _load,
+      refreshEnabled: !_isLoading,
       floatingActionButton: EduFlowAdaptiveFab(
         onPressed: _tab == 'Keys' ? _createKey : _addWebhook,
-        icon: const Icon(Icons.add),
+        icon: const EduFlowIcon(Icons.add),
         label: Text(_tab == 'Keys' ? 'Create key' : 'Add webhook'),
       ),
       body: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            RoundedExpandableSearch(
+              initiallyExpanded: true,
+              hintText: 'Search keys or webhooks…',
+              tooltip: 'Search keys or webhooks',
+              onChanged: (q) => setState(() => _query = q),
+            ),
+            const SizedBox(height: 10),
+            if (!_isLoading)
+              Text(
+                  'Records: ${(_tab == 'Keys' ? _shownKeys : _shownWebhooks).length}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 10),
             EduFlowFilterTabs<String>(
               items: _tabs,
               selectedItem: _tab,
@@ -244,10 +292,10 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
             const SizedBox(height: 16),
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(child: EduFlowLoadingIndicator())
                   : _tab == 'Keys'
-                  ? _keysList(isDark)
-                  : _webhooksList(isDark),
+                      ? _keysList(isDark)
+                      : _webhooksList(isDark),
             ),
           ],
         ),
@@ -256,104 +304,104 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
   }
 
   Widget _keysList(bool isDark) {
-    if (_keys.isEmpty) {
-      return Center(
-        child: Text(
-          'No API keys yet. A key lets another system read or write this school\'s data as the person who created it.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 13,
-            color: isDark ? Colors.white60 : Colors.black54,
-          ),
-        ),
-      );
+    if (_shownKeys.isEmpty) {
+      return ServiceDirectoryEmpty(
+          icon: Icons.key_rounded,
+          title: _query.trim().isNotEmpty
+              ? 'No matching records.'
+              : 'No API keys yet. A key lets another system read or write this school\'s data as the person who created it.');
     }
-    return ListView.separated(
-      itemCount: _keys.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+    return EduFlowPagedModuleList(
+      totalItems: _shownKeys.length,
+      resetKey: (_tab, _query),
+      separatorBuilder: (_, __) => const SizedBox(height: 4),
       itemBuilder: (context, i) {
-        final key = _keys[i] as Map<String, dynamic>;
+        final key = _shownKeys[i] as Map<String, dynamic>;
         final revoked = key['revoked'] == true;
-        return EduFlowModuleCard(
-          child: ListTile(
-            leading: Icon(
-              Icons.key_rounded,
-              color: revoked ? Colors.grey : Colors.amber.shade800,
-            ),
-            title: Text(
-              key['name']?.toString() ?? 'Key',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            subtitle: Text(
-              [
-                '${key['prefix'] ?? ''}…',
-                'created ${_day(key['created_at'])}',
-                if (key['last_used_at'] != null)
-                  'last used ${_day(key['last_used_at'])}'
-                else
-                  'never used',
-                if (revoked) 'revoked ${_day(key['revoked_at'])}',
-              ].join(' · '),
-            ),
-            trailing: revoked
-                ? Text(
-                    'Revoked',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                  )
-                : TextButton(
-                    onPressed: () => _revokeKey(key),
-                    child: const Text('Revoke'),
-                  ),
-          ),
+        final title = key['name']?.toString() ?? 'Key';
+        // Keep the same masked metadata: no raw key material is exposed here.
+        final recordActions = <ModuleDirectoryAction>[
+          if (!revoked)
+            ModuleDirectoryAction(
+                Icons.block_rounded, 'Revoke', () => _revokeKey(key),
+                destructive: true, runFromDetail: () => _revokeKey(key))
+        ];
+        void open([Object? identity]) => showReadOnlyRecord(context,
+            titleHeroTag: identity,
+            heading: 'API key details',
+            title: title,
+            icon: Icons.key_rounded,
+            fields: {
+              'Masked prefix': '${key['prefix'] ?? ''}…',
+              'Created': _day(key['created_at']),
+              'Last used': key['last_used_at'] != null
+                  ? _day(key['last_used_at'])
+                  : 'Never used',
+              'Status': revoked ? 'Revoked' : 'Active',
+              'Revoked on': revoked ? _day(key['revoked_at']) : null,
+            },
+            actions: recordActions);
+        return ModuleDirectoryRow(
+          title: title,
+          icon: Icons.key_rounded,
+          caption:
+              '${key['prefix'] ?? ''}… · ${revoked ? 'Revoked' : 'Active'}',
+          captionColor: !revoked
+              ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
+              : null,
+          menuTooltip: 'API key actions',
+          onOpenWithIdentity: open,
+          actions: recordActions,
         );
       },
     );
   }
 
   Widget _webhooksList(bool isDark) {
-    if (_webhooks.isEmpty) {
-      return Center(
-        child: Text(
-          'No webhooks yet. A webhook tells another system when something happens here: a payment recorded, a student created, attendance marked.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 13,
-            color: isDark ? Colors.white60 : Colors.black54,
-          ),
-        ),
-      );
+    if (_shownWebhooks.isEmpty) {
+      return ServiceDirectoryEmpty(
+          icon: Icons.webhook_rounded,
+          title: _query.trim().isNotEmpty
+              ? 'No matching records.'
+              : 'No webhooks yet. A webhook tells another system when something happens here: a payment recorded, a student created, attendance marked.');
     }
-    return ListView.separated(
-      itemCount: _webhooks.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+    return EduFlowPagedModuleList(
+      totalItems: _shownWebhooks.length,
+      resetKey: (_tab, _query),
+      separatorBuilder: (_, __) => const SizedBox(height: 4),
       itemBuilder: (context, i) {
-        final hook = _webhooks[i] as Map<String, dynamic>;
+        final hook = _shownWebhooks[i] as Map<String, dynamic>;
         final events = hook['events'] is List
-            ? (hook['events'] as List).join(', ')
+            ? (hook['events'] as List)
+                .map((e) => _eventLabel(e.toString()))
+                .join(', ')
             : '';
-        return EduFlowModuleCard(
-          child: ListTile(
-            leading: const Icon(Icons.webhook_rounded),
-            title: Text(
-              hook['url']?.toString() ?? '',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            subtitle: Text(events.isEmpty ? 'No events selected' : events),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextButton(
-                  onPressed: () => _testWebhook(hook),
-                  child: const Text('Test'),
-                ),
-                IconButton(
-                  tooltip: 'Delete webhook',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _deleteWebhook(hook),
-                ),
-              ],
-            ),
-          ),
+        final title = hook['url']?.toString() ?? '';
+        final recordActions = <ModuleDirectoryAction>[
+          ModuleDirectoryAction(Icons.play_arrow_rounded, 'Test webhook',
+              () => _testWebhook(hook)),
+          ModuleDirectoryAction(Icons.delete_outline, 'Delete webhook',
+              () => _deleteWebhook(hook),
+              destructive: true, runFromDetail: () => _deleteWebhook(hook)),
+        ];
+        void open([Object? identity]) => showReadOnlyRecord(context,
+            titleHeroTag: identity,
+            heading: 'Webhook details',
+            title: title,
+            icon: Icons.webhook_rounded,
+            fields: {
+              'Events': events.isEmpty ? 'No events selected' : events,
+            },
+            actions: recordActions);
+        return ModuleDirectoryRow(
+          title: title,
+          icon: Icons.webhook_rounded,
+          caption: hook['events'] is List
+              ? '${(hook['events'] as List).length} event(s)'
+              : 'No events selected',
+          menuTooltip: 'Webhook actions',
+          onOpenWithIdentity: open,
+          actions: recordActions,
         );
       },
     );
@@ -389,15 +437,19 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      title: Text(widget.title),
-      content: Form(
+    return EduFlowFormSheet(
+      title: widget.title,
+      subtitle:
+          'The key acts with your account access. Keep it private; it can be revoked later.',
+      icon: Icons.key_outlined,
+      body: Form(
         key: _key,
         child: TextFormField(
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           controller: _name,
+          onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
-            labelText: widget.label,
+            label: StudentFormLabel(widget.label, required: true),
             hintText: widget.hint,
           ),
           validator: (v) =>
@@ -410,16 +462,27 @@ class _NameDialogState extends State<_NameDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            Navigator.pop(context, _name.text.trim());
-          },
+          onPressed: _name.text.trim().isEmpty
+              ? null
+              : () {
+                  if (!_key.currentState!.validate()) return;
+                  Navigator.pop(context, _name.text.trim());
+                },
           child: Text(widget.action),
         ),
       ],
     );
   }
 }
+
+String _eventLabel(String event) => switch (event) {
+      'fees.payment_recorded' => 'Fee payment recorded',
+      'fees.invoice_created' => 'Fee invoice created',
+      'student.created' => 'Student enrolled',
+      'attendance.marked' => 'Attendance marked',
+      'admission.application_received' => 'Admission application received',
+      _ => event.replaceAll(RegExp(r'[._]'), ' '),
+    };
 
 class _WebhookDialog extends StatefulWidget {
   final List<String> events;
@@ -433,6 +496,12 @@ class _WebhookDialogState extends State<_WebhookDialog> {
   final _key = GlobalKey<FormState>();
   final _url = TextEditingController();
   final Set<String> _chosen = {};
+  bool get _validUrl {
+    final uri = Uri.tryParse(_url.text.trim());
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
 
   @override
   void dispose() {
@@ -442,55 +511,53 @@ class _WebhookDialogState extends State<_WebhookDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      title: const Text('Add a webhook'),
-      content: SizedBox(
-        width: 440,
-        child: Form(
-          key: _key,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextFormField(
-                  controller: _url,
-                  decoration: const InputDecoration(
-                    labelText: 'URL',
-                    hintText: 'https://example.com/hooks/eduflow',
-                  ),
-                  validator: (v) {
-                    final text = (v ?? '').trim();
-                    if (!text.startsWith('http://') &&
-                        !text.startsWith('https://')) {
-                      return 'Enter a full http(s) URL';
+    return EduFlowFormSheet(
+      title: 'Add a webhook',
+      icon: Icons.key_outlined,
+      body: Form(
+        key: _key,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextFormField(
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                controller: _url,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  label: StudentFormLabel('URL', required: true),
+                  hintText: 'https://example.com/hooks/eduflow',
+                ),
+                validator: (v) {
+                  if (!_validUrl) {
+                    return 'Enter a full http(s) URL';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Which events to send',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              ...widget.events.map(
+                (event) => CheckboxListTile(
+                  value: _chosen.contains(event),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_eventLabel(event),
+                      style: const TextStyle(fontSize: 14)),
+                  onChanged: (v) => setState(() {
+                    if (v == true) {
+                      _chosen.add(event);
+                    } else {
+                      _chosen.remove(event);
                     }
-                    return null;
-                  },
+                  }),
                 ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Which events to send',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                ),
-                ...widget.events.map(
-                  (event) => CheckboxListTile(
-                    value: _chosen.contains(event),
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(event, style: const TextStyle(fontSize: 12)),
-                    onChanged: (v) => setState(() {
-                      if (v == true) {
-                        _chosen.add(event);
-                      } else {
-                        _chosen.remove(event);
-                      }
-                    }),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -500,13 +567,15 @@ class _WebhookDialogState extends State<_WebhookDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            Navigator.pop(context, {
-              'url': _url.text.trim(),
-              'events': _chosen.toList(),
-            });
-          },
+          onPressed: !_validUrl
+              ? null
+              : () {
+                  if (!_key.currentState!.validate()) return;
+                  Navigator.pop(context, {
+                    'url': _url.text.trim(),
+                    'events': _chosen.toList(),
+                  });
+                },
           child: const Text('Add webhook'),
         ),
       ],

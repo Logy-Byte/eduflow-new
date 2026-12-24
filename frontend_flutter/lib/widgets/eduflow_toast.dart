@@ -1,3 +1,4 @@
+import 'package:eduflow_app/core/responsive_layout.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -24,7 +25,7 @@ class EduFlowToast {
     ToastType? type,
     Duration duration = const Duration(milliseconds: 3200),
   }) {
-    if (!context.mounted) return;
+    if (!context.mounted || message.trim().isEmpty) return;
 
     // Infer type if omitted based on message content
     final resolvedType = type ?? _inferType(message);
@@ -35,7 +36,8 @@ class EduFlowToast {
     final overlay =
         Overlay.maybeOf(context, rootOverlay: true) ?? Overlay.of(context);
 
-    final isDesktop = MediaQuery.of(context).size.width >= 900;
+    final isDesktop =
+        EduFlowResponsive.usesDesktopRail(MediaQuery.of(context).size.width);
     final padding = MediaQuery.of(context).padding;
 
     // Position: below AppBar on mobile (with gap), or top of main content canvas on desktop
@@ -326,72 +328,79 @@ class _EduFlowToastWidgetState extends State<_EduFlowToastWidget>
       position: _slideAnim,
       child: FadeTransition(
         opacity: _fadeAnim,
-        child: Stack(
-          alignment: Alignment.centerLeft,
-          children: [
-            // A transient status message must not intercept a user's next
-            // tap or scroll. Only the explicit dismiss target is interactive.
-            IgnorePointer(
-              child: Semantics(
-                liveRegion: true,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(52, 11, 14, 11),
-                  constraints: const BoxConstraints(minHeight: 48),
-                  decoration: BoxDecoration(
-                    color: bgColor,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: borderColor, width: 1.2),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black
-                            .withValues(alpha: isDark ? 0.25 : 0.06),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      EduFlowIcon(iconData, color: iconColor, size: 20),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: Text(
-                          widget.message,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: textColor,
-                            letterSpacing: -0.1,
-                            height: 1.3,
-                          ),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              // A transient status message must not intercept a user's next
+              // tap or scroll. Only the explicit dismiss target is interactive.
+              IgnorePointer(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(52, 11, 14, 11),
+                    constraints: const BoxConstraints(minHeight: 48),
+                    decoration: BoxDecoration(
+                      color: bgColor,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: borderColor, width: 1.2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black
+                              .withValues(alpha: isDark ? 0.25 : 0.06),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        EduFlowIcon(iconData, color: iconColor, size: 20),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            widget.message,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(
+                                  decoration: TextDecoration.none,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: textColor,
+                                  letterSpacing: -0.1,
+                                  height: 1.3,
+                                ),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              left: 2,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: IconButton(
-                    tooltip: 'Dismiss notification',
-                    icon: EduFlowIcon(Icons.close_rounded,
-                        size: 18, color: textColor),
-                    onPressed: widget.onDismiss,
+              Positioned(
+                left: 2,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: IconButton(
+                      tooltip: 'Dismiss notification',
+                      icon: EduFlowIcon(Icons.close_rounded,
+                          size: 18, color: textColor),
+                      onPressed: widget.onDismiss,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

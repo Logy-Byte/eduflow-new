@@ -1,3 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'screens/accounting_screen.dart';
+import 'screens/concessions_screen.dart';
+import 'screens/substitution_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +15,9 @@ import 'state/auth_provider.dart';
 import 'state/hierarchy_provider.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/theme_mode_reveal.dart';
+import 'widgets/eduflow_toast.dart';
+import 'widgets/dashboard_reference_scene.dart';
+import 'widgets/eduflow_thin_scrollbar.dart';
 import 'screens/welcome_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/reset_password_screen.dart';
@@ -48,7 +60,6 @@ import 'screens/compliance_screen.dart';
 import 'screens/board_import_screen.dart';
 import 'screens/public_application_screen.dart';
 import 'screens/public_certificate_screen.dart';
-import 'screens/accounting_screen.dart';
 import 'screens/admissions_screen.dart';
 import 'screens/id_cards_screen.dart';
 import 'screens/guardians_screen.dart';
@@ -56,8 +67,6 @@ import 'screens/backups_screen.dart';
 import 'screens/library_scan_screen.dart';
 import 'screens/recruitment_screen.dart';
 import 'screens/staff_documents_screen.dart';
-import 'screens/concessions_screen.dart';
-import 'screens/substitution_screen.dart';
 import 'screens/report_cards_screen.dart';
 import 'screens/mfa_screen.dart';
 import 'screens/push_screen.dart';
@@ -84,7 +93,7 @@ void main() async {
   );
 }
 
-class EduFlowApp extends StatelessWidget {
+class EduFlowApp extends StatefulWidget {
   const EduFlowApp({
     super.key,
     this.showWelcome = false,
@@ -94,26 +103,63 @@ class EduFlowApp extends StatelessWidget {
   final ({String email, String password})? previewCredentials;
 
   @override
+  State<EduFlowApp> createState() => _EduFlowAppState();
+}
+
+class _EduFlowAppState extends State<EduFlowApp> {
+  bool _hasSignedIn = false;
+
+  @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-
+    if (auth.isAuthenticated) _hasSignedIn = true;
+    // A Navigator owns every pushed record, form and modal. Changing only its
+    // home widget on logout would leave protected routes above the login page.
+    // Reset the entire route stack at authentication/permission/tenant changes.
+    final permissions = [...?auth.user?.permissions]..sort();
+    final scope = (
+      auth.isAuthenticated,
+      auth.isAuthenticated ? auth.sessionEpoch : null,
+      auth.user?.id,
+      auth.org?.id,
+      auth.activeCampusId,
+      auth.user?.roleKey,
+      permissions.join(','),
+    );
+    HierarchyProvider.maybeOf(context, listen: false)?.syncRemoteScope(
+      auth.isAuthenticated
+          ? (
+              auth.sessionEpoch,
+              auth.user?.id,
+              auth.org?.id,
+              auth.activeCampusId,
+            )
+          : 'signed-out',
+    );
     final dark = auth.isDarkMode;
     return ThemeModeReveal(
+      // A captured old theme image may contain protected data. Dispose it on
+      // any auth generation change along with its Navigator.
+      key: ValueKey(scope),
       dark: dark,
       builder: (context, revealing) => MaterialApp(
+        key: ValueKey(scope),
         title: 'EduFlow — School & University OS',
         debugShowCheckedModeBanner: false,
         theme: AppConstants.themeFor(auth.accent, Brightness.light),
         darkTheme: AppConstants.themeFor(auth.accent, Brightness.dark),
         themeMode: dark ? ThemeMode.dark : ThemeMode.light,
-        // The radial reveal is the only transition during a theme toggle.
-        // Other appearance changes retain MaterialApp's normal interpolation.
+        scrollBehavior: const EduFlowGutterScrollBehavior(),
+        // The radial reveal is the only transition while a captured frame
+        // is present. Slow raster backends use an equally smooth live theme
+        // interpolation rather than visibly snapping to the new palette.
         themeAnimationDuration: revealing
             ? Duration.zero
-            : const Duration(milliseconds: 200),
+            : ThemeModeReveal.fallbackDuration,
+        themeAnimationCurve: Curves.easeInOutCubic,
         home: AppStartupScreen(
-          showWelcome: showWelcome,
-          previewCredentials: previewCredentials,
+          showWelcome: widget.showWelcome && !_hasSignedIn,
+          previewCredentials: widget.previewCredentials,
         ),
       ),
     );
@@ -137,6 +183,25 @@ class _AppStartupScreenState extends State<AppStartupScreen> {
   bool _welcomeComplete = false;
   bool _wasAuthenticated = false;
   bool _resetHandled = false;
+  bool _campusPrecached = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_campusPrecached) {
+      _campusPrecached = true;
+      // Start decoding while the signed-out gate or workspace renders; never
+      // block authentication, data requests, or the first layout.
+      final time = DashboardScreen.previewEnvironmentTime ?? DateTime.now();
+      for (final image in DashboardReferenceScene.providersFor(
+        time,
+        Theme.of(context).brightness == Brightness.dark,
+        mobile: MediaQuery.sizeOf(context).width < 700,
+      )) {
+        precacheImage(image, context, onError: (_, __) {});
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -169,11 +234,19 @@ class _AppStartupScreenState extends State<AppStartupScreen> {
     if (auth.isAuthenticated) {
       _wasAuthenticated = true;
       _welcomeComplete = true;
-      final scope = (auth.user?.id, auth.org?.id, auth.activeCampusId);
+      final scope = (
+        auth.sessionEpoch,
+        auth.user?.id,
+        auth.org?.id,
+        auth.activeCampusId,
+      );
       // A new workspace must never display the previous campus's cached API
       // data during its first frame or inherit a stale in-flight refresh.
       HierarchyProvider.maybeOf(context, listen: false)?.syncRemoteScope(scope);
-      return MainNavigationHub(key: ValueKey(scope));
+      return MainNavigationHub(
+        key: ValueKey(scope),
+        previewSampleData: widget.previewCredentials != null,
+      );
     }
 
     if (_wasAuthenticated) {
@@ -215,7 +288,8 @@ String? _certificateVerifyCode() {
 /// The school slug a public admission link names, if this page is one.
 String? _publicApplicationSlug() {
   final query = Uri.base.queryParameters['apply'];
-  if (query != null && query.trim().isNotEmpty) return query.trim().toLowerCase();
+  if (query != null && query.trim().isNotEmpty)
+    return query.trim().toLowerCase();
   final segments = Uri.base.pathSegments;
   if (segments.length >= 2 && segments.first.toLowerCase() == 'apply') {
     return segments[1].trim().toLowerCase();
@@ -224,7 +298,11 @@ String? _publicApplicationSlug() {
 }
 
 class MainNavigationHub extends StatefulWidget {
-  const MainNavigationHub({super.key});
+  const MainNavigationHub({super.key, this.previewSampleData = false});
+
+  // Identifies the isolated preview for callers. Student-linked destinations
+  // intentionally start at their directories regardless of this flag.
+  final bool previewSampleData;
 
   @override
   State<MainNavigationHub> createState() => _MainNavigationHubState();
@@ -233,8 +311,42 @@ class MainNavigationHub extends StatefulWidget {
 class _MainNavigationHubState extends State<MainNavigationHub> {
   late final List<int> _navigationStack;
   late final Map<int, Widget> _screenCache;
+  final List<LocalHistoryEntry> _moduleHistory = [];
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _isDrawerOpen = false;
+  bool _workspaceCanHandleBack = false;
+  Timer? _exitTimer;
+  bool get _exitArmed => _exitTimer?.isActive ?? false;
+
+  void _disarmExit() {
+    _exitTimer?.cancel();
+    _exitTimer = null;
+  }
+
+  @override
+  void dispose() {
+    _disarmExit();
+    super.dispose();
+  }
+
+  void _handleHomeBack() {
+    // Android can leave its activity. iOS must never terminate itself, and a
+    // browser host's close gesture is outside Flutter's control. No other
+    // destination may request an operating-system exit.
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (_exitArmed) {
+      _disarmExit();
+      EduFlowToast.dismiss(immediate: true);
+      SystemNavigator.pop();
+      return;
+    }
+    _exitTimer = Timer(const Duration(seconds: 2), _disarmExit);
+    EduFlowToast.show(
+      context,
+      'Press back again to exit',
+      duration: const Duration(seconds: 2),
+    );
+  }
 
   @override
   void initState() {
@@ -246,7 +358,54 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
   void _onNavigate(int index) {
     if (index < 0 || index >= AppShell.destinations.length) return;
     if (index == _navigationStack.last) return;
-
+    final auth = context.read<AuthProvider>();
+    if (auth.isAuthenticated &&
+        !auth.hasPermission(AppShell.destinations[index].permission))
+      return;
+    _disarmExit();
+    // Selecting the Home tab is an explicit return to the root, not another
+    // module page. Discard prior module history so Home's first back never
+    // unexpectedly returns to a previously visited directory.
+    if (index == 0) {
+      while (_moduleHistory.isNotEmpty) {
+        _moduleHistory.last.remove();
+      }
+      return;
+    }
+    // Sidebar and bottom navigation destinations are peers, not nested
+    // detail routes. Switching peers replaces the one module history entry;
+    // Back from any module root returns Home, not an unrelated prior tab.
+    if (_moduleHistory.isNotEmpty) {
+      setState(() {
+        _navigationStack[_navigationStack.length - 1] = index;
+        final retained = _screenCache.remove(index);
+        _screenCache[index] = retained ?? _screenFor(index);
+        // Retain a small working set while switching tabs but never mount 44
+        // busy directories in the background. Home is always preserved.
+        while (_screenCache.length > 6) {
+          final oldest = _screenCache.keys.firstWhere(
+            (key) => key != 0 && key != index,
+          );
+          _screenCache.remove(oldest);
+        }
+      });
+      return;
+    }
+    // Register a true route-local history entry with Flutter's Navigator,
+    // rather than relying on a virtual index alone. Dialog/detail routes are
+    // popped first, then the active module history entry, then Home's guard.
+    late final LocalHistoryEntry entry;
+    entry = LocalHistoryEntry(
+      impliesAppBarDismissal: false,
+      onRemove: () {
+        _moduleHistory.remove(entry);
+        if (mounted) _onBack();
+      },
+    );
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    _moduleHistory.add(entry);
+    route.addLocalHistoryEntry(entry);
     setState(() {
       _navigationStack.add(index);
       // Preserve back history as tiny route IDs, not a new mounted screen
@@ -257,17 +416,19 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
   }
 
   void _onBack() {
+    _disarmExit();
     if (_navigationStack.length <= 1) return;
     setState(() {
-      final removed = _navigationStack.removeLast();
-      if (removed != 0 && !_navigationStack.contains(removed)) {
-        _screenCache.remove(removed);
-      }
+      _navigationStack.removeLast();
+      // Returning Home completes the module session and discards offstage
+      // caches; retaining drafts while switching peers is a separate concern.
+      _screenCache.removeWhere((key, _) => key != 0);
     });
   }
 
   void _onDrawerChanged(bool isOpen) {
     if (_isDrawerOpen == isOpen) return;
+    _disarmExit();
     setState(() => _isDrawerOpen = isOpen);
   }
 
@@ -382,21 +543,25 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
 
   @override
   Widget build(BuildContext context) {
+    // Flutter's local-history entries (including the Scaffold drawer) are
+    // genuine route pops. While one exists let the Navigator remove it. The
+    // captured value prevents the final module pop from arming Home's exit
+    // guard in the same back event.
+    final hasInternalHistory = _navigationStack.length > 1 || _isDrawerOpen;
     return PopScope<Object?>(
-      canPop: _navigationStack.length == 1 && !_isDrawerOpen,
+      canPop: hasInternalHistory,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (_isDrawerOpen) {
-          _scaffoldKey.currentState?.closeDrawer();
-        } else if (_navigationStack.length > 1) {
-          _onBack();
-        }
+        if (didPop || hasInternalHistory || _workspaceCanHandleBack) return;
+        _handleHomeBack();
       },
       child: AppShell(
         selectedIndex: _navigationStack.last,
         onDestinationSelected: _onNavigate,
         scaffoldKey: _scaffoldKey,
         onDrawerChanged: _onDrawerChanged,
+        onWorkspaceBackAvailabilityChanged: (canPop) {
+          _workspaceCanHandleBack = canPop;
+        },
         // A full-screen opacity transition creates an extra compositor layer
         // and competes with the dock on slower GPUs. Render the destination
         // immediately; the dock and small controls provide local motion.

@@ -57,11 +57,11 @@ void main() {
   testWidgets('category needs a name', (t) async {
     Map<String, dynamic>? r;
     await _open(t, (c) async => r = await showFeeCategoryForm(c));
-    await t.tap(find.text('Save'));
-    await t.pumpAndSettle();
-    expect(find.text('Enter a name'), findsOneWidget);
+    final save = find.widgetWithText(FilledButton, 'Save');
+    expect(t.widget<FilledButton>(save).onPressed, isNull);
     await t.enterText(
         find.widgetWithText(TextFormField, 'Category name *'), ' Lab ');
+    await t.pumpAndSettle();
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(r, {'name': 'Lab'});
@@ -76,16 +76,13 @@ void main() {
             ], categories: [
               {'id': 2, 'name': 'Tuition'}
             ]));
-    await t.tap(find.text('Save'));
+    final save = find.widgetWithText(FilledButton, 'Save');
+    expect(t.widget<FilledButton>(save).onPressed, isNull);
+    await t.enterText(
+        find.widgetWithText(TextFormField, 'Amount (INR) *'), '-5');
     await t.pumpAndSettle();
-    for (final m in [
-      'Choose a class',
-      'Choose a category',
-      'Enter an amount greater than zero',
-      'Choose how often'
-    ]) {
-      expect(find.text(m), findsOneWidget);
-    }
+    expect(find.text('Enter an amount greater than zero'), findsOneWidget);
+    expect(t.widget<FilledButton>(save).onPressed, isNull);
     await t.tap(find.widgetWithText(EduFlowSearchSelect<int>, 'Class *'));
     await t.pumpAndSettle();
     await t.tap(find.text('Class - A').last);

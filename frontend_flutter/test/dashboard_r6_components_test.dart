@@ -53,7 +53,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('94%'), findsOneWidget);
     expect(find.text('82%'), findsOneWidget);
-    expect(find.text('INR 45000'), findsOneWidget);
+    expect(find.text('₹45,000'), findsOneWidget);
     expect(find.text('Enrollment bars'), findsOneWidget);
     expect(find.text('Class points'), findsOneWidget);
     expect(find.text('Bars'), findsNothing);

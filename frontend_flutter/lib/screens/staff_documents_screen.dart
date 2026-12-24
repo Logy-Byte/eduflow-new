@@ -160,7 +160,8 @@ class _StaffDocumentsScreenState extends State<StaffDocumentsScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return EduFlowModuleScaffold(
       title: 'Staff documents',
-      subtitle: 'Contracts, certificates and checks, with the ones about to lapse',
+      subtitle:
+          'Contracts, certificates and checks, with the ones about to lapse',
       icon: Icons.folder_shared_outlined,
       onReload: _load,
       floatingActionButton: canManage
@@ -173,11 +174,13 @@ class _StaffDocumentsScreenState extends State<StaffDocumentsScreen> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
                     children: [
                       FilterChip(
                         label: const Text('All documents',
@@ -188,7 +191,6 @@ class _StaffDocumentsScreenState extends State<StaffDocumentsScreen> {
                           _load();
                         },
                       ),
-                      const SizedBox(width: 8),
                       FilterChip(
                         label: const Text('Expiring in 60 days',
                             style: TextStyle(fontSize: 12)),
@@ -211,9 +213,8 @@ class _StaffDocumentsScreenState extends State<StaffDocumentsScreen> {
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                   fontSize: 13,
-                                  color: isDark
-                                      ? Colors.white60
-                                      : Colors.black54),
+                                  color:
+                                      isDark ? Colors.white60 : Colors.black54),
                             ),
                           )
                         : ListView.separated(
@@ -222,7 +223,8 @@ class _StaffDocumentsScreenState extends State<StaffDocumentsScreen> {
                                 const SizedBox(height: 10),
                             itemBuilder: (context, i) {
                               final document = _documents[i];
-                              final status = document['status']?.toString() ?? '';
+                              final status =
+                                  document['status']?.toString() ?? '';
                               final colour = _statusColour(status);
                               final days = document['days_to_expiry'];
                               return Card(
@@ -254,23 +256,28 @@ class _StaffDocumentsScreenState extends State<StaffDocumentsScreen> {
                                   trailing: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      if (status == 'expiring' || status == 'expired')
+                                      if (status == 'expiring' ||
+                                          status == 'expired')
                                         Padding(
                                           padding:
                                               const EdgeInsets.only(right: 6),
-                                          child: Icon(Icons.warning_amber_rounded,
-                                              color: colour, size: 18),
+                                          child: Icon(
+                                              Icons.warning_amber_rounded,
+                                              color: colour,
+                                              size: 18),
                                         ),
                                       if (canManage)
                                         IconButton(
                                           tooltip: 'Attach a file',
-                                          icon: const Icon(Icons.attach_file_rounded),
+                                          icon: const Icon(
+                                              Icons.attach_file_rounded),
                                           onPressed: () => _upload(document),
                                         ),
                                       if (canManage)
                                         IconButton(
                                           tooltip: 'Remove',
-                                          icon: const Icon(Icons.delete_outline),
+                                          icon:
+                                              const Icon(Icons.delete_outline),
                                           onPressed: () => _remove(document),
                                         ),
                                     ],
@@ -378,7 +385,8 @@ class _DocumentDialogState extends State<_DocumentDialog> {
                           final picked = await _pick(_issued);
                           if (picked != null) setState(() => _issued = picked);
                         },
-                        icon: const Icon(Icons.event_available_rounded, size: 16),
+                        icon:
+                            const Icon(Icons.event_available_rounded, size: 16),
                         label: Text(_issued == null
                             ? 'Issued on'
                             : _issued!.toIso8601String().split('T').first),
@@ -412,7 +420,8 @@ class _DocumentDialogState extends State<_DocumentDialog> {
                 TextFormField(
                   controller: _notes,
                   maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Notes (optional)'),
+                  decoration:
+                      const InputDecoration(labelText: 'Notes (optional)'),
                 ),
               ],
             ),

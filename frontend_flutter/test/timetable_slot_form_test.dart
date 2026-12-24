@@ -37,10 +37,10 @@ Future<void> _open(
 Future<void> _fill(WidgetTester tester,
     {String period = '2', String start = '09:00', String end = '09:45'}) async {
   await tester.enterText(
-      find.widgetWithText(TextFormField, 'Period number (1 to 8)'), period);
+      find.widgetWithText(TextFormField, 'Period number (1 to 8) *'), period);
   await tester.enterText(
-      find.widgetWithText(TextFormField, 'Start time'), start);
-  await tester.enterText(find.widgetWithText(TextFormField, 'End time'), end);
+      find.widgetWithText(TextFormField, 'Start time *'), start);
+  await tester.enterText(find.widgetWithText(TextFormField, 'End time *'), end);
 }
 
 void main() {
@@ -61,7 +61,7 @@ void main() {
 
     // Clearing the period is refused too.
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Period number (1 to 8)'), '');
+        find.widgetWithText(TextFormField, 'Period number (1 to 8) *'), '');
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a number from 1 to 8'), findsOneWidget);

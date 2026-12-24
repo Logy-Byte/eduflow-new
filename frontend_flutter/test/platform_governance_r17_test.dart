@@ -79,8 +79,7 @@ void main() {
           ));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          expect(
-              find.text('Tier 1 · Platform Level Governance'), findsOneWidget);
+          expect(find.text('Platform Governance'), findsOneWidget);
           final title = find.text('Institution 1').first;
           await tester.ensureVisible(title);
           await tester.tap(title);
@@ -92,12 +91,21 @@ void main() {
             await tester.tap(find.byTooltip('Back'));
             await tester.pumpAndSettle();
           }
-          expect(find.text('Suspend'), findsWidgets);
+          final menu = find.byTooltip('Institution actions').first;
+          await tester.ensureVisible(menu);
+          await tester.tap(menu);
+          await tester.pumpAndSettle();
+          expect(find.text('Suspend'), findsOneWidget);
+          expect(find.text('Resend Invite'), findsOneWidget);
+          Navigator.of(tester.element(find.text('Suspend'))).pop();
+          await tester.pumpAndSettle();
           final perms = find.text('Students & Admissions');
           await tester.ensureVisible(perms);
           await tester.tap(perms);
           await tester.pumpAndSettle();
-          expect(find.text('students.view'), findsOneWidget);
+          expect(find.text('View students'), findsOneWidget);
+          expect(find.text('students.view · Granted to your account'),
+              findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.tap(find.byType(FloatingActionButton));
           await tester.pumpAndSettle();

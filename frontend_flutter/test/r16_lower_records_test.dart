@@ -92,7 +92,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Edit book'), findsOneWidget);
     await t.enterText(
-        find.widgetWithText(TextFormField, 'Title'), 'Geometry revised');
+        find.widgetWithText(TextFormField, 'Title *'), 'Geometry revised');
     await t.pumpAndSettle();
     await t.ensureVisible(find.text('Cancel'));
     await t.tap(find.text('Cancel'));
@@ -164,7 +164,8 @@ void main() {
     await t.tap(find.text('Test event'));
     await t.pumpAndSettle();
     final toggle = find.byType(EduFlowSpringSwitchTile);
-    expect(t.widget<EduFlowSpringSwitchTile>(toggle).onChanged, isNull);
+    expect(toggle, findsNothing);
+    expect(find.text('Enabled'), findsOneWidget);
     await t.tap(find.byTooltip('Edit notification policy'));
     await t.pumpAndSettle();
     expect(t.widget<EduFlowSpringSwitchTile>(toggle).onChanged, isNotNull);

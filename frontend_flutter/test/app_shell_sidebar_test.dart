@@ -16,6 +16,46 @@ class _RestrictedAuth extends AuthProvider {
 }
 
 void main() {
+  test(
+      'sidebar follows school workflows and leaves settings last without changing routes',
+      () {
+    final order = AppShell.sidebarOrder;
+    expect(AppShell.settingsNestedDestinations, {34, 35});
+    expect(AppShell.destinations[34].title, 'Two-factor sign-in');
+    expect(AppShell.destinations[35].title, 'Push notifications');
+    expect(order.length, AppShell.destinations.length - 2);
+    final visibleIds =
+        Set<int>.from(List.generate(AppShell.destinations.length, (i) => i))
+          ..removeAll(AppShell.settingsNestedDestinations);
+    expect(order.toSet(), visibleIds);
+    expect(AppShell.destinations[34].permission,
+        AppShell.destinations[12].permission);
+    expect(AppShell.destinations[35].permission,
+        AppShell.destinations[12].permission);
+    final items = order.map((i) => AppShell.destinations[i]).toList();
+    expect(items.first.title, 'Dashboard');
+    expect(items.last.title, 'Settings');
+    expect(
+        items
+            .where((item) => item.section == 'Finance')
+            .map((item) => item.title),
+        ['Fees & Billing', 'Concessions', 'Accounting export']);
+    expect(items.map((item) => item.section).toSet().toList(), [
+      'Overview',
+      'Academics',
+      'Assessments',
+      'Student services',
+      'Campus life',
+      'Campus operations',
+      'Communication',
+      'Finance',
+      'Reports and compliance',
+      'Administration',
+      'Preferences',
+    ]);
+    expect(AppShell.bottomBarScreens, [0, 1, 2, 3, 4]);
+  });
+
   for (final width in [320.0, 390.0, 430.0, 900.0, 1024.0, 1200.0]) {
     testWidgets('direct sidebar at ${width.toInt()}px', (tester) async {
       tester.view.physicalSize = Size(width, 850);
@@ -62,10 +102,13 @@ void main() {
         expect(find.byKey(const ValueKey('phone-tab-Faculty')), findsNothing);
         expect(find.byKey(const ValueKey('phone-tab-Timetable')), findsNothing);
       }
-      // Home is now full-width on desktop too. All routes remain direct
-      // in the same hamburger drawer.
-      await tester.tap(find.byTooltip('Open navigation menu'));
-      await tester.pumpAndSettle();
+      // Compact has a drawer; desktop has the same persistent rail on Home.
+      if (width < 900) {
+        await tester.tap(find.byTooltip('Open navigation menu'));
+        await tester.pumpAndSettle();
+      } else {
+        expect(find.byTooltip('Collapse sidebar'), findsOneWidget);
+      }
       final academics = find.byKey(const ValueKey('sidebar-group-Academics'));
       expect(academics, findsOneWidget);
       expect(
@@ -82,7 +125,7 @@ void main() {
           findsOneWidget);
       expect(find.text('Change Password'), findsOneWidget);
       // No category click is needed to reveal destinations. Selecting one
-      // closes Home's drawer and opens the original route.
+      // closes the compact drawer or retains the desktop rail.
       await tester.tap(attendance);
       await tester.pumpAndSettle();
       expect(taps, [5]);

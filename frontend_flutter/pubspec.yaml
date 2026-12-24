@@ -32,14 +32,8 @@ flutter:
   assets:
     - assets/illustrations/student/
     - assets/illustrations/school-building.webp
-    - assets/illustrations/campus/afternoon-dark.svg.vec
-    - assets/illustrations/campus/afternoon.svg.vec
-    - assets/illustrations/campus/evening-dark.svg.vec
-    - assets/illustrations/campus/evening.svg.vec
-    - assets/illustrations/campus/morning-dark.svg.vec
-    - assets/illustrations/campus/morning.svg.vec
-    - assets/illustrations/campus/night-dark.svg.vec
-    - assets/illustrations/campus/night.svg.vec
+    - assets/illustrations/campus/layers/
+    - assets/illustrations/campus/layers/mobile/
     - assets/fonts/OFL.txt
     - assets/icons/hugeicons/
   fonts:

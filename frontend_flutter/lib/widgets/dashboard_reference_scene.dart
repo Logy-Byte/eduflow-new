@@ -1,11 +1,25 @@
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:vector_graphics/vector_graphics.dart';
 
-/// Original SVG artwork, not screenshot/raster. A single small painter handles
-/// animated atmosphere, isolated from the cached static picture.
+/// Original campus environment: the terrain and school/foreground geometry
+/// are pre-rendered as two compact transparent layers. Clouds, birds and
+/// windmills remain independent native animation, restoring the living scene.
 class DashboardReferenceScene extends StatelessWidget {
+  static String phaseName(DateTime now) => now.hour >= 6 && now.hour < 12
+      ? 'morning'
+      : now.hour >= 12 && now.hour < 17
+          ? 'afternoon'
+          : now.hour >= 17 && now.hour < 20
+              ? 'evening'
+              : 'night';
+  static List<AssetImage> providersFor(DateTime now, bool dark,
+      {bool mobile = false}) {
+    final base =
+        'assets/illustrations/campus/layers/${mobile ? 'mobile/' : ''}${phaseName(now)}${dark ? '-dark' : ''}';
+    return [AssetImage('$base-terrain.webp'), AssetImage('$base-campus.webp')];
+  }
+
   final bool dark;
   final DateTime now;
   final Animation<double> motion;
@@ -28,10 +42,6 @@ class DashboardReferenceScene extends StatelessWidget {
             : now.hour >= 17 && now.hour < 20
                 ? 2
                 : 3;
-    final asset = 'assets/illustrations/campus/' +
-        ['morning', 'afternoon', 'evening', 'night'][phase] +
-        (dark ? '-dark' : '') +
-        '.svg.vec';
     final sky = _sky(phase, dark), horizon = _horizon(phase, dark);
     final fog = phase == 3
         ? _c(0x182e47)
@@ -43,6 +53,7 @@ class DashboardReferenceScene extends StatelessWidget {
     return ExcludeSemantics(
         child: IgnorePointer(child: LayoutBuilder(builder: (context, c) {
       final size = Size(c.maxWidth, c.maxHeight);
+      final layers = providersFor(now, dark, mobile: size.width < 700);
       final scale = _sceneScale(size);
       return ClipRect(
           child: Stack(fit: StackFit.expand, children: [
@@ -59,11 +70,26 @@ class DashboardReferenceScene extends StatelessWidget {
             width: 1000 * scale,
             height: 493 * scale,
             child: RepaintBoundary(
-                child: VectorGraphic(
-                    loader: AssetBytesLoader(asset),
-                    fit: BoxFit.fill,
-                    excludeFromSemantics: true,
-                    key: ValueKey(asset)))),
+              child: _CampusLayerEdge(
+                fadeLeft: size.width > 1000 * scale + 1,
+                child: Stack(fit: StackFit.expand, children: [
+                  Image(
+                      key: const ValueKey('campus-terrain-layer'),
+                      image: layers[0],
+                      fit: BoxFit.fill,
+                      filterQuality: FilterQuality.low,
+                      gaplessPlayback: true,
+                      excludeFromSemantics: true),
+                  Image(
+                      key: const ValueKey('campus-school-layer'),
+                      image: layers[1],
+                      fit: BoxFit.fill,
+                      filterQuality: FilterQuality.low,
+                      gaplessPlayback: true,
+                      excludeFromSemantics: true),
+                ]),
+              ),
+            )),
         // A soft gradient over distant left-side terrain provides readable text,
         // without covering the school or introducing a hard scene seam.
         DecoratedBox(
@@ -90,6 +116,27 @@ class DashboardReferenceScene extends StatelessWidget {
       ]));
     })));
   }
+}
+
+/// The image layers are static, so the edge blend is cached with the
+/// surrounding repaint boundary rather than recomputed on every motion frame.
+class _CampusLayerEdge extends StatelessWidget {
+  const _CampusLayerEdge({required this.fadeLeft, required this.child});
+  final bool fadeLeft;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => fadeLeft
+      ? ShaderMask(
+          key: const ValueKey('campus-wide-edge-blend'),
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) => const LinearGradient(
+            colors: [Colors.transparent, Colors.white],
+            stops: [0, .25],
+          ).createShader(bounds),
+          child: child,
+        )
+      : child;
 }
 
 Color _c(int rgb) => Color(0xff000000 | rgb);

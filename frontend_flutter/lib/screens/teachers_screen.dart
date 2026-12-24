@@ -1,3 +1,8 @@
+import 'package:eduflow_app/core/responsive_layout.dart';
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_thin_scrollbar.dart';
+import '../widgets/eduflow_record_title.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import '../widgets/app_shell.dart';
@@ -124,7 +129,10 @@ class _TeachersScreenState extends State<TeachersScreen> {
     final auth = context.read<AuthProvider>();
     if (!auth.hasPermission('teachers.manage')) return;
     final scope = _scope(auth);
-    final values = await showFacultyForm(context, onSubmit: (values) async {
+    final values = await showFacultyForm(context,
+        references: FacultyReferenceChoices.load(_teachers),
+        fallback: FacultyReferenceChoices.fromTeachers(_teachers),
+        onSubmit: (values) async {
       _checkScope(scope);
       await ApiService().post('/teachers', values);
     });
@@ -142,7 +150,10 @@ class _TeachersScreenState extends State<TeachersScreen> {
     final scope = _scope(auth);
     final id = HierarchyAdapter.asInt(t['id']);
     if (id == null) return;
-    final values = await showFacultyEditForm(context, teacher: t,
+    final values = await showFacultyEditForm(context,
+        teacher: t,
+        references: FacultyReferenceChoices.load(_teachers),
+        fallback: FacultyReferenceChoices.fromTeachers(_teachers),
         onSubmit: (values) async {
       _checkScope(scope);
       await ApiService().put('/teachers/$id', values);
@@ -241,14 +252,15 @@ class _TeachersScreenState extends State<TeachersScreen> {
     final updated = await Navigator.push<bool>(
         context,
         PageRouteBuilder<bool>(
-          transitionDuration:
-              reduced ? Duration.zero : const Duration(milliseconds: 260),
+          transitionDuration: reduced ? Duration.zero : eduFlowIdentityForward,
           reverseTransitionDuration:
-              reduced ? Duration.zero : const Duration(milliseconds: 220),
+              reduced ? Duration.zero : eduFlowIdentityReverse,
           pageBuilder: (_, __, ___) => TeacherDetailScreen(
               teacherId: profile.profileId,
               title: profile.fullName,
+              titleHeroTag: "faculty-title-${profile.profileId}",
               canManage: canManage,
+              referenceTeachers: _teachers,
               onUpdated: () => changedInDetail = true),
           transitionsBuilder: (_, animation, __, child) => reduced
               ? child
@@ -370,6 +382,14 @@ class _TeachersScreenState extends State<TeachersScreen> {
       raw['department_name'],
       raw['employee_code']
     ].where((v) => v != null && v.toString().trim().isNotEmpty).join(' · ');
+    final avatarColors = <Color>[
+      cs.primary,
+      const Color(0xFF087E8B),
+      const Color(0xFF6D5DAB),
+      const Color(0xFFB45309),
+      const Color(0xFFBE457C)
+    ];
+    final avatarColor = avatarColors[p.profileId.abs() % avatarColors.length];
     final initials = p.fullName
         .trim()
         .split(RegExp(r'\s+'))
@@ -387,8 +407,10 @@ class _TeachersScreenState extends State<TeachersScreen> {
         child: Row(children: [
           CircleAvatar(
               radius: 20,
-              backgroundColor: cs.primaryContainer,
-              foregroundColor: cs.onPrimaryContainer,
+              backgroundColor: avatarColor.withValues(alpha: .15),
+              foregroundColor: Theme.of(context).brightness == Brightness.dark
+                  ? cs.onSurface
+                  : avatarColor,
               child: Text(initials,
                   style: const TextStyle(
                       fontWeight: FontWeight.w800, fontSize: 14))),
@@ -397,11 +419,16 @@ class _TeachersScreenState extends State<TeachersScreen> {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                Text(p.fullName,
+                EduFlowRecordTitle(
+                    title: p.fullName,
+                    tag: p.profileId <= 0
+                        ? null
+                        : "faculty-title-${p.profileId}",
+                    maxLines: 2,
                     style: Theme.of(context)
                         .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w800)),
+                        .titleSmall!
+                        .copyWith(fontWeight: FontWeight.w800)),
                 if (details.isNotEmpty)
                   Text(details,
                       style:
@@ -507,136 +534,259 @@ class _TeachersScreenState extends State<TeachersScreen> {
     final lastPage = filtered.isEmpty ? 0 : (filtered.length - 1) ~/ _pageSize;
     final page = _page.clamp(0, lastPage).toInt();
     final pageItems = filtered.skip(page * _pageSize).take(_pageSize).toList();
+    Widget paginator() => EduFlowPaginator(
+        totalItems: filtered.length,
+        page: page,
+        pageSize: _pageSize,
+        scrollToStart: false,
+        onPageChanged: (next) {
+          _resetListScroll();
+          setState(() => _page = next);
+        },
+        onPageSizeChanged: (size) {
+          _resetListScroll();
+          setState(() {
+            _pageSize = size;
+            _page = 0;
+          });
+        });
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      floatingActionButtonLocation: const EduFlowBoundedFabLocation(1120),
       floatingActionButton: canManage
           ? EduFlowAdaptiveFab(
               onPressed: _addFaculty,
               icon: const EduFlowIcon(Icons.add),
               label: const Text('Add faculty'))
           : null,
-      body: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (_isLoading) ...[
-            const LinearProgressIndicator(minHeight: 2),
-            const SizedBox(height: 8)
-          ],
-          if (_error != null) ...[
-            ApiErrorNotice(message: _error!, onRetry: _loadTeachers),
-            const SizedBox(height: 8)
-          ],
-          Row(children: [
-            Expanded(
-                child: RoundedExpandableSearch(
-                    hintText: 'Search faculty…',
-                    tooltip: 'Search faculty',
-                    initiallyExpanded: true,
-                    onChanged: (value) {
+      body: EduFlowPullRefresh(
+        onRefresh: _loadTeachers,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: EduFlowResponsive.directoryMaxWidth),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  16,
+                  12,
+                  16,
+                  16 +
+                      AppShell.tabletFabViewportClearance(context,
+                          hasFab: canManage)),
+              child: LayoutBuilder(builder: (context, bodyBounds) {
+                final labelledCsv = EduFlowResponsive.fitsInline(
+                    bodyBounds.maxWidth,
+                    MediaQuery.textScalerOf(context).scale(14),
+                    minimumWidth: EduFlowResponsive.labeledToolbarBreakpoint);
+                final inlineFilter = labelledCsv && bodyBounds.maxWidth >= 760;
+                Widget trackFilter() => EduFlowFilterMenu<String>(
+                    prefix: 'Track',
+                    items: HierarchyAdapter.departmentTrackFilters,
+                    selectedItem: _selectedTrack,
+                    labelBuilder: (s) => s,
+                    onSelected: (v) {
                       _resetListScroll();
                       setState(() {
-                        _query = value.trim().toLowerCase();
+                        _selectedTrack = v;
                         _page = 0;
                       });
-                    })),
-            if (canManage) ...[
-              const SizedBox(width: 8),
-              SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: IconButton.filledTonal(
-                      key: const ValueKey('faculty-csv-import'),
-                      tooltip: 'Import CSV',
-                      onPressed: _importFaculty,
-                      icon: const EduFlowIcon(Icons.upload_file_rounded,
-                          size: 22),
-                      style:
-                          IconButton.styleFrom(shape: const CircleBorder()))),
-            ]
-          ]),
-          const SizedBox(height: 10),
-          if (profiles.isNotEmpty) ...[
-            Text('Faculty directory',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w800)),
-            Text(
-                '${profiles.length} faculty · $crossWingCount cross-wing${average == null ? '' : ' · ${average.toStringAsFixed(0)}% average load'}',
-                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-            if (_partialData)
-              Text('Some teaching records are unavailable.',
-                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
-            const SizedBox(height: 10),
-            EduFlowFilterMenu<String>(
-                prefix: 'Track',
-                items: HierarchyAdapter.departmentTrackFilters,
-                selectedItem: _selectedTrack,
-                labelBuilder: (s) => s,
-                onSelected: (v) {
-                  _resetListScroll();
-                  setState(() {
-                    _selectedTrack = v;
-                    _page = 0;
-                  });
-                }),
-            const SizedBox(height: 12),
-          ],
-          Expanded(
-              child: RefreshIndicator(
-                  onRefresh: _loadTeachers,
-                  child: filtered.isEmpty
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: [
-                              const SizedBox(height: 50),
-                              EduFlowIcon(Icons.badge_outlined,
-                                  size: 48, color: cs.onSurfaceVariant),
-                              const SizedBox(height: 12),
-                              Text(
-                                  _error != null
-                                      ? 'Faculty records unavailable.'
-                                      : _isLoading
-                                          ? 'Loading faculty…'
-                                          : profiles.isEmpty
-                                              ? (canManage
-                                                  ? 'No faculty yet. Tap Add Faculty to create one.'
-                                                  : 'No faculty members listed.')
-                                              : 'No faculty match your search or filter.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: cs.onSurfaceVariant)),
-                            ])
-                      : ListView.separated(
-                          controller: _listScroll,
-                          padding: EdgeInsets.only(
-                              bottom: AppShell.floatingFabPadding(context,
-                                  hasFab: canManage)),
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          itemCount: pageItems.length + 1,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (_, i) {
-                            if (i < pageItems.length)
-                              return _facultyCard(pageItems[i], canManage);
-                            return EduFlowPaginator(
-                              totalItems: filtered.length,
-                              page: page,
-                              pageSize: _pageSize,
-                              onPageChanged: (next) {
-                                _resetListScroll();
-                                setState(() => _page = next);
-                              },
-                              onPageSizeChanged: (size) {
-                                _resetListScroll();
-                                setState(() {
-                                  _pageSize = size;
-                                  _page = 0;
-                                });
-                              },
-                            );
-                          }))),
-        ]),
+                    });
+                return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_isLoading) ...[
+                        const LinearProgressIndicator(minHeight: 2),
+                        const SizedBox(height: 8)
+                      ],
+                      if (_error != null) ...[
+                        ApiErrorNotice(
+                            message: _error!, onRetry: _loadTeachers),
+                        const SizedBox(height: 8)
+                      ],
+                      Row(children: [
+                        Expanded(
+                            child: RoundedExpandableSearch(
+                                hintText: 'Search faculty…',
+                                tooltip: 'Search faculty',
+                                initiallyExpanded: true,
+                                onChanged: (value) {
+                                  _resetListScroll();
+                                  setState(() {
+                                    _query = value.trim().toLowerCase();
+                                    _page = 0;
+                                  });
+                                })),
+                        if (inlineFilter && profiles.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 240),
+                              child: trackFilter()),
+                        ],
+                        if (canManage) ...[
+                          const SizedBox(width: 8),
+                          if (labelledCsv)
+                            Tooltip(
+                                message: 'Import CSV',
+                                child: FilledButton.tonalIcon(
+                                    key: const ValueKey('faculty-csv-import'),
+                                    onPressed: _importFaculty,
+                                    style: FilledButton.styleFrom(
+                                        minimumSize: const Size(0, 48)),
+                                    icon: const EduFlowIcon(
+                                        Icons.upload_file_rounded,
+                                        size: 20),
+                                    label: const Text('Import CSV')))
+                          else
+                            SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: IconButton.filledTonal(
+                                    key: const ValueKey('faculty-csv-import'),
+                                    tooltip: 'Import CSV',
+                                    onPressed: _importFaculty,
+                                    icon: const EduFlowIcon(
+                                        Icons.upload_file_rounded,
+                                        size: 22),
+                                    style: IconButton.styleFrom(
+                                        shape: const CircleBorder()))),
+                        ]
+                      ]),
+                      const SizedBox(height: 10),
+                      if (profiles.isNotEmpty) ...[
+                        Text(
+                            '${profiles.length} faculty · $crossWingCount cross-wing${average == null ? '' : ' · ${average.toStringAsFixed(0)}% average load'}',
+                            style: TextStyle(
+                                fontSize: 12, color: cs.onSurfaceVariant)),
+                        if (_partialData)
+                          Text('Some teaching records are unavailable.',
+                              style: TextStyle(
+                                  color: cs.onSurfaceVariant, fontSize: 12)),
+                        if (!inlineFilter) ...[
+                          const SizedBox(height: 10),
+                          if (labelledCsv)
+                            ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 260),
+                                child: trackFilter())
+                          else
+                            trackFilter(),
+                        ],
+                        const SizedBox(height: 12),
+                      ],
+                      Expanded(
+                          child: filtered.isEmpty
+                              ? ListView(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  children: [
+                                      const SizedBox(height: 50),
+                                      EduFlowIcon(Icons.badge_outlined,
+                                          size: 48, color: cs.onSurfaceVariant),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                          _error != null
+                                              ? 'Faculty records unavailable.'
+                                              : _isLoading
+                                                  ? 'Loading faculty…'
+                                                  : profiles.isEmpty
+                                                      ? (canManage
+                                                          ? 'No faculty yet. Tap Add Faculty to create one.'
+                                                          : 'No faculty members listed.')
+                                                      : 'No faculty match your search or filter.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                              color: cs.onSurfaceVariant)),
+                                    ])
+                              : EduFlowThinScrollbar(
+                                  controller: _listScroll,
+                                  builder: (context, controller) =>
+                                      LayoutBuilder(
+                                    builder: (context, bounds) {
+                                      final columns =
+                                          EduFlowResponsive.directoryColumns(
+                                              bounds.maxWidth,
+                                              MediaQuery.textScalerOf(context)
+                                                  .scale(14),
+                                              minimumCardWidth: 354,
+                                              maxColumns: 2);
+                                      final rowCount =
+                                          (pageItems.length + columns - 1) ~/
+                                              columns;
+                                      return ListView.separated(
+                                        controller: controller,
+                                        primary: false,
+                                        padding: EdgeInsets.only(
+                                            bottom: AppShell
+                                                        .tabletFabViewportClearance(
+                                                            context,
+                                                            hasFab: canManage) >
+                                                    0
+                                                ? 16
+                                                : AppShell.floatingFabPadding(
+                                                    context,
+                                                    hasFab: canManage)),
+                                        physics:
+                                            const AlwaysScrollableScrollPhysics(),
+                                        itemCount: rowCount + 1,
+                                        separatorBuilder: (_, __) =>
+                                            const SizedBox(height: 10),
+                                        itemBuilder: (_, row) {
+                                          if (row == rowCount)
+                                            return paginator();
+                                          if (columns == 1)
+                                            return _facultyCard(
+                                                pageItems[row], canManage);
+                                          final first = row * columns;
+                                          if (first + 1 == pageItems.length) {
+                                            return Align(
+                                              alignment: EduFlowResponsive
+                                                      .centerDirectoryRow(row)
+                                                  ? Alignment.center
+                                                  : AlignmentDirectional
+                                                      .centerStart,
+                                              child: SizedBox(
+                                                width: EduFlowResponsive
+                                                    .directoryCardWidth(
+                                                        bounds.maxWidth,
+                                                        columns),
+                                                child: _facultyCard(
+                                                    pageItems[first],
+                                                    canManage),
+                                              ),
+                                            );
+                                          }
+                                          return Row(
+                                            key: ValueKey(
+                                                'faculty-directory-row-$row'),
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Expanded(
+                                                  child: _facultyCard(
+                                                      pageItems[first],
+                                                      canManage)),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                  child: first + 1 <
+                                                          pageItems.length
+                                                      ? _facultyCard(
+                                                          pageItems[first + 1],
+                                                          canManage)
+                                                      : const SizedBox
+                                                          .shrink()),
+                                            ],
+                                          );
+                                        },
+                                      );
+                                    },
+                                  ),
+                                )),
+                    ]);
+              }),
+            ),
+          ),
+        ),
       ),
     );
   }

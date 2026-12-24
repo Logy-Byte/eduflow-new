@@ -8,6 +8,7 @@ import 'eduflow_form_sheet.dart';
 import 'eduflow_edit_guard.dart';
 import 'eduflow_toast.dart';
 import 'student_form_controls.dart';
+import 'student_personal_fields.dart';
 
 /// Multi-step non-blocking Student Registration & Class Enrollment modal.
 ///
@@ -25,7 +26,7 @@ Future<bool> showStudentRegistrationWizard(
   Future<List<dynamic>> Function()? loadClasses,
 }) async {
   var created = false;
-  final result = await showEduFlowPage<bool>(
+  final result = await showEduFlowForm<bool>(
     context: context,
     builder: (ctx) => _StudentRegistrationWizard(
       classes: classes,
@@ -62,10 +63,14 @@ class _StudentRegistrationWizardState
   final _passCtrl = TextEditingController();
   final _confirmCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
+  final _addressCtrl = TextEditingController();
+  DateTime? _birthDate;
+  String? _gender, _bloodGroup;
   final _parentCtrl = TextEditingController();
   final _parentPhoneCtrl = TextEditingController();
   final _parentEmailCtrl = TextEditingController();
   final _parentPassCtrl = TextEditingController();
+  final _parentConfirmCtrl = TextEditingController();
   final _rollCtrl = TextEditingController();
   final _admCtrl = TextEditingController();
 
@@ -75,7 +80,10 @@ class _StudentRegistrationWizardState
   late List<dynamic> _classes;
   bool _loadingClasses = false;
   String? _classLoadError;
-  bool _hidePassword = true, _hideConfirm = true, _hideParentPassword = true;
+  bool _hidePassword = true,
+      _hideConfirm = true,
+      _hideParentPassword = true,
+      _hideParentConfirm = true;
   bool _saving = false;
   String? _error;
   int? _initialClass;
@@ -87,17 +95,22 @@ class _StudentRegistrationWizardState
   }
 
   bool get _dirty => _step == 0
-      ? [
-          _nameCtrl,
-          _emailCtrl,
-          _passCtrl,
-          _confirmCtrl,
-          _phoneCtrl,
-          _parentCtrl,
-          _parentPhoneCtrl,
-          _parentEmailCtrl,
-          _parentPassCtrl
-        ].any((c) => c.text.isNotEmpty)
+      ? _birthDate != null ||
+          _gender != null ||
+          _bloodGroup != null ||
+          [
+            _addressCtrl,
+            _nameCtrl,
+            _emailCtrl,
+            _passCtrl,
+            _confirmCtrl,
+            _phoneCtrl,
+            _parentCtrl,
+            _parentPhoneCtrl,
+            _parentEmailCtrl,
+            _parentPassCtrl,
+            _parentConfirmCtrl
+          ].any((c) => c.text.isNotEmpty)
       : _classId != _initialClass ||
           _rollCtrl.text != _initialRoll ||
           _admCtrl.text != _initialAdmission;
@@ -165,10 +178,12 @@ class _StudentRegistrationWizardState
       _passCtrl,
       _confirmCtrl,
       _phoneCtrl,
+      _addressCtrl,
       _parentCtrl,
       _parentPhoneCtrl,
       _parentEmailCtrl,
       _parentPassCtrl,
+      _parentConfirmCtrl,
       _rollCtrl,
       _admCtrl,
     ]) {
@@ -186,9 +201,19 @@ class _StudentRegistrationWizardState
           : null;
   String? _confirmError(String v) =>
       v != _passCtrl.text || v.isEmpty ? 'Passwords must match' : null;
-  String? _parentPassError(String v) =>
-      v.trim().isNotEmpty && v.trim().length < 6
-          ? 'Use at least 6 characters or leave blank'
+  String? _parentPassError(String v) {
+    if (v.trim().isEmpty) return null;
+    if (_parentEmailCtrl.text.trim().isEmpty)
+      return 'Enter the parent email to set their password';
+    if (v.trim().length < 6) return 'Use at least 6 characters or leave blank';
+    if (v.trim().length > 128) return 'Use at most 128 characters';
+    return null;
+  }
+
+  String? _parentConfirmError(String v) =>
+      _parentPassCtrl.text.trim().isNotEmpty &&
+              v.trim() != _parentPassCtrl.text.trim()
+          ? 'Parent passwords must match'
           : null;
   List<String> get _problems => [
         _nameError(_nameCtrl.text),
@@ -197,6 +222,7 @@ class _StudentRegistrationWizardState
         _confirmError(_confirmCtrl.text),
         studentEmailError(_parentEmailCtrl.text),
         _parentPassError(_parentPassCtrl.text),
+        _parentConfirmError(_parentConfirmCtrl.text),
       ].whereType<String>().toList();
 
   void _fieldChanged() => setState(() {});
@@ -221,6 +247,11 @@ class _StudentRegistrationWizardState
         'full_name': name,
         'email': email,
         'password': _passCtrl.text,
+        if (_birthDate != null) 'dob': studentDateValue(_birthDate!),
+        if (_gender != null) 'gender': _gender,
+        if (_bloodGroup != null) 'blood_group': _bloodGroup,
+        if (_addressCtrl.text.trim().isNotEmpty)
+          'address': _addressCtrl.text.trim(),
         if (_phoneCtrl.text.trim().isNotEmpty) 'phone': _phoneCtrl.text.trim(),
         if (_parentCtrl.text.trim().isNotEmpty)
           'parent_name': _parentCtrl.text.trim(),
@@ -449,6 +480,19 @@ class _StudentRegistrationWizardState
                         toggle: () =>
                             setState(() => _hideConfirm = !_hideConfirm))),
                 const SizedBox(height: 14),
+                StudentPersonalFields(
+                    birthDate: _birthDate,
+                    gender: _gender,
+                    bloodGroup: _bloodGroup,
+                    enabled: !_saving,
+                    allowClearDate: true,
+                    onBirthDate: (v) => setState(() => _birthDate = v),
+                    onGender: (v) => setState(() => _gender = v),
+                    onBloodGroup: (v) => setState(() => _bloodGroup = v)),
+                const SizedBox(height: 14),
+                _field(_addressCtrl, 'Address (optional)',
+                    Icons.location_on_outlined),
+                const SizedBox(height: 14),
                 _field(_phoneCtrl, 'Contact Phone', Icons.phone_outlined,
                     glyphName: 'StudentPhone',
                     keyboard: TextInputType.phone,
@@ -484,6 +528,20 @@ class _StudentRegistrationWizardState
                         enabled: !_saving,
                         toggle: () => setState(
                             () => _hideParentPassword = !_hideParentPassword))),
+                if (_parentPassCtrl.text.trim().isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _field(_parentConfirmCtrl, 'Confirm Parent Password',
+                      Icons.lock_reset_rounded,
+                      glyphName: 'ParentLock',
+                      required: true,
+                      validate: _parentConfirmError,
+                      obscure: _hideParentConfirm,
+                      suffix: StudentPasswordEye(
+                          hidden: _hideParentConfirm,
+                          enabled: !_saving,
+                          toggle: () => setState(
+                              () => _hideParentConfirm = !_hideParentConfirm))),
+                ],
               ] else ...[
                 Container(
                   width: double.infinity,

@@ -25,7 +25,7 @@ Future<Map<String, dynamic>?> showRoleDialog(BuildContext context,
   final initialPermissions = Set<String>.of(selected);
   String? error;
 
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setS) => EduFlowDirtyGuard(

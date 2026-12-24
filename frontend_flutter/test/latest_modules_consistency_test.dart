@@ -322,9 +322,8 @@ void main() {
               expect(t.takeException(), isNull);
             }
             if (entry.key == 'Transcripts' || entry.key == 'Health records') {
-              await t.enterText(find.byType(TextField).first, 'Sample');
-              await t.pumpAndSettle();
-              await t.tap(find.text('Sample student · Class 10').last);
+              expect(find.text('Sample student'), findsOneWidget);
+              await t.tap(find.text('Sample student'));
               await t.pumpAndSettle();
               expect(
                 find.text(

@@ -81,9 +81,9 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
           if (entry.key == 'staff')
-            expect(find.text('Staff workflows'), findsOneWidget);
+            expect(find.text('Staff Operations'), findsOneWidget);
           if (entry.key == 'students')
-            expect(find.text('Student workflows'), findsOneWidget);
+            expect(find.text('Student Services & Credentials'), findsOneWidget);
         },
             () => MockClient((request) async {
                   if (request.url.path.endsWith('/platform/organizations'))

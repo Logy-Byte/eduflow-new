@@ -1,9 +1,16 @@
+import '../core/responsive_layout.dart';
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_record_title.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import '../widgets/eduflow_paginator.dart';
 import '../widgets/rounded_expandable_search.dart';
 import '../widgets/read_only_record_page.dart';
+import '../widgets/module_directory_row.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../state/auth_provider.dart';
@@ -15,6 +22,8 @@ import '../widgets/eduflow_illustrations.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_form_sheet.dart';
+import '../widgets/student_form_controls.dart';
+import '../widgets/eduflow_search_select.dart';
 
 class FeesScreen extends StatefulWidget {
   const FeesScreen({super.key});
@@ -58,6 +67,34 @@ class _FeesScreenState extends State<FeesScreen> {
     final parsed = DateTime.tryParse('${value ?? ''}');
     if (parsed == null) return 'a date to be set';
     return '${parsed.day} ${_months[parsed.month - 1]} ${parsed.year}';
+  }
+
+  static String _money(dynamic value) {
+    final amount = value is num ? value : num.tryParse('${value ?? ''}');
+    return amount == null || !amount.isFinite
+        ? 'Unavailable'
+        : NumberFormat.currency(
+                locale: 'en_IN',
+                symbol: '₹',
+                decimalDigits: amount == amount.roundToDouble() ? 0 : 2)
+            .format(amount);
+  }
+
+  static num? _remaining(Map invoice) {
+    final total = num.tryParse('${invoice['total_amount']}');
+    final paid = num.tryParse('${invoice['paid_amount']}');
+    return total != null && paid != null
+        ? (total - paid).clamp(0, double.infinity)
+        : null;
+  }
+
+  static String? paymentAmountError(String value, num due) {
+    final amount = double.tryParse(value.trim());
+    if (amount == null || !amount.isFinite || amount <= 0)
+      return 'Enter an amount greater than zero.';
+    if (amount > due + 0.000001)
+      return 'The amount still due is ${_money(due)}.';
+    return null;
   }
 
   Map<String, dynamic>? _summary;
@@ -133,19 +170,37 @@ class _FeesScreenState extends State<FeesScreen> {
     }
   }
 
-  void _showCollectPaymentDialog(dynamic inv) {
-    final due = (inv['total_amount'] as num) - (inv['paid_amount'] as num);
+  Future<bool> _showCollectPaymentDialog(dynamic inv) async {
+    if (!mounted || !context.read<AuthProvider>().hasPermission('fees.collect'))
+      return false;
+    final due = inv is Map ? _remaining(inv) : null;
+    if (due == null || due <= 0) {
+      EduFlowToast.showInfo(
+          context, 'There is no confirmed unpaid balance for this invoice.');
+      return false;
+    }
     final amountCtrl = TextEditingController(text: '$due');
     String paymentMethod = 'upi';
-    String? dialogError;
+    String? dialogError, amountError;
     bool isSaving = false;
 
-    showEduFlowModal(
+    final paymentStatus = ApiService()
+        .get('/payments/status')
+        .then<Map<String, dynamic>>(
+          (v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{},
+        )
+        .catchError((_) => <String, dynamic>{});
+    final changed = await showEduFlowModal<bool>(
       context: context,
+      isDismissible: false,
+      enableDrag: false,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             return EduFlowFormSheet(
+              onClose: () {
+                if (!isSaving) Navigator.pop(ctx, false);
+              },
               title: 'Collect Fee Payment',
               subtitle:
                   'Invoice ${inv['invoice_number']} • ${inv['student_name']}',
@@ -190,7 +245,7 @@ class _FeesScreenState extends State<FeesScreen> {
                                     fontWeight: FontWeight.bold, fontSize: 14),
                               ),
                               Text(
-                                'Roll: ${inv['roll_number'] ?? 'N/A'} • Remaining Due: ₹$due',
+                                'Roll: ${inv['roll_number'] ?? 'N/A'} • Remaining due: ${_money(due)}',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: Theme.of(context)
@@ -206,14 +261,7 @@ class _FeesScreenState extends State<FeesScreen> {
                     ),
                   ),
                   FutureBuilder<Map<String, dynamic>>(
-                    future: ApiService()
-                        .get('/payments/status')
-                        .then<Map<String, dynamic>>(
-                          (v) => v is Map
-                              ? Map<String, dynamic>.from(v)
-                              : <String, dynamic>{},
-                        )
-                        .catchError((_) => <String, dynamic>{}),
+                    future: paymentStatus,
                     builder: (context, snap) {
                       final st = snap.data;
                       if (st == null || st.isEmpty)
@@ -282,18 +330,23 @@ class _FeesScreenState extends State<FeesScreen> {
                     controller: amountCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Payment Amount (INR) *',
-                      prefixIcon:
-                          EduFlowIcon(Icons.currency_rupee_rounded, size: 20),
+                    onChanged: (value) => setDialogState(
+                        () => amountError = paymentAmountError(value, due)),
+                    decoration: InputDecoration(
+                      label: const StudentFormLabel('Payment Amount (INR)',
+                          required: true),
+                      errorText: amountError,
+                      prefixIcon: const EduFlowIcon(
+                          Icons.currency_rupee_rounded,
+                          size: 20),
                     ),
                   ),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
+                  EduFlowSearchSelect<String>(
                     value: paymentMethod,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Payment Mode',
+                      label: StudentFormLabel('Payment Mode', required: true),
                       prefixIcon: EduFlowIcon(
                           Icons.account_balance_wallet_outlined,
                           size: 20),
@@ -319,22 +372,32 @@ class _FeesScreenState extends State<FeesScreen> {
                   child: const Text('Cancel'),
                 ),
                 const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: isSaving
+                FilledButton.icon(
+                  icon: const EduFlowIcon(Icons.check_rounded),
+                  onPressed: isSaving ||
+                          paymentAmountError(amountCtrl.text, due) != null
                       ? null
                       : () async {
                           final amt =
                               double.tryParse(amountCtrl.text.trim()) ?? 0.0;
                           final currentDue = (inv['total_amount'] as num) -
                               (inv['paid_amount'] as num);
+                          if (!amt.isFinite || amt <= 0) {
+                            setDialogState(() => amountError =
+                                'Enter an amount greater than zero.');
+                            return;
+                          }
                           if (amt > currentDue + 0.000001) {
-                            setDialogState(() => dialogError =
+                            setDialogState(() => amountError =
                                 'The amount still due is ₹$currentDue.');
                             return;
                           }
-                          if (amt <= 0) {
+                          if (!mounted ||
+                              !context
+                                  .read<AuthProvider>()
+                                  .hasPermission('fees.collect')) {
                             setDialogState(() => dialogError =
-                                'Enter an amount greater than zero.');
+                                'Payment permission is no longer available.');
                             return;
                           }
                           setDialogState(() {
@@ -347,7 +410,7 @@ class _FeesScreenState extends State<FeesScreen> {
                               'amount': amt,
                               'payment_method': paymentMethod,
                             });
-                            if (ctx.mounted) Navigator.pop(ctx);
+                            if (ctx.mounted) Navigator.pop(ctx, true);
                             _loadFees();
                             if (mounted) {
                               EduFlowToast.showSuccess(
@@ -362,7 +425,7 @@ class _FeesScreenState extends State<FeesScreen> {
                             });
                           }
                         },
-                  child: isSaving
+                  label: isSaving
                       ? const SizedBox(
                           width: 18,
                           height: 18,
@@ -377,6 +440,7 @@ class _FeesScreenState extends State<FeesScreen> {
         );
       },
     );
+    return changed == true;
   }
 
   Future<void> _feeStructures() async {
@@ -435,20 +499,36 @@ class _FeesScreenState extends State<FeesScreen> {
     final invoiceNumber = inv['invoice_number'] ?? inv['id'] ?? '—';
     final studentName = inv['student_name'] ?? 'Student';
 
+    void open() => showReadOnlyRecord(context,
+            heading: 'Transaction details',
+            titleHeroTag: inv['id'] == null ? null : 'invoice-${inv['id']}',
+            metricLabel: 'Invoice total',
+            title: 'Invoice #$invoiceNumber',
+            icon: Icons.receipt_long_outlined,
+            fields: {
+              'Student': studentName,
+              'Invoice total': _money(inv['total_amount']),
+              'Paid': _money(inv['paid_amount']),
+              'Balance due': _money(_remaining(inv)),
+              'Status': switch (inv['status']) {
+                'partial' => 'Partially paid',
+                'paid' => 'Paid',
+                'unpaid' => 'Unpaid',
+                'overdue' => 'Overdue',
+                _ => inv['status']
+              },
+              'Due date': _prettyDate(inv['due_date'])
+            },
+            actions: [
+              if (!isPaid && canCollect)
+                ModuleDirectoryAction(Icons.payments_outlined,
+                    'Collect payment', () => _showCollectPaymentDialog(inv),
+                    runFromDetail: () => _showCollectPaymentDialog(inv)),
+            ]);
+
     return EduFlowCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      onTap: (!isPaid && canCollect)
-          ? () => _showCollectPaymentDialog(inv)
-          : () => showReadOnlyRecord(context,
-                  heading: 'Transaction details',
-                  title: 'Invoice #$invoiceNumber',
-                  icon: Icons.receipt_long_outlined,
-                  fields: {
-                    'Student': studentName,
-                    'Amount': totalAmt,
-                    'Status': inv['status'],
-                    'Due date': inv['due_date']
-                  }),
+      onTap: open,
       child: Row(
         children: [
           Container(
@@ -469,8 +549,10 @@ class _FeesScreenState extends State<FeesScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  isPaid ? 'Fee Payment' : 'Fee Due',
+                EduFlowRecordTitle(
+                  title: 'Invoice #$invoiceNumber',
+                  tag: inv['id'] == null ? null : 'invoice-${inv['id']}',
+                  maxLines: 2,
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
@@ -479,7 +561,7 @@ class _FeesScreenState extends State<FeesScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '$studentName • #$invoiceNumber',
+                  '$studentName · ${isPaid ? 'Paid' : 'Invoice total'}',
                   style: TextStyle(
                     fontSize: 12,
                     color: Colors.grey.shade500,
@@ -492,23 +574,44 @@ class _FeesScreenState extends State<FeesScreen> {
             ),
           ),
           Text(
-            '₹ $totalAmt',
+            _money(totalAmt),
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,
               color: isDark ? Colors.white : const Color(0xFF152238),
             ),
           ),
+          PopupMenuButton<String>(
+            tooltip: 'Invoice actions',
+            onSelected: (value) =>
+                value == 'view' ? open() : _showCollectPaymentDialog(inv),
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                  value: 'view',
+                  child: EduFlowActionLabel(
+                      icon: Icons.visibility_outlined, label: 'View details')),
+              if (!isPaid && canCollect)
+                const PopupMenuItem(
+                    value: 'collect',
+                    child: EduFlowActionLabel(
+                        icon: Icons.payments_outlined,
+                        label: 'Collect payment')),
+            ],
+          ),
         ],
       ),
     );
   }
 
-  Future<void> _viewAllTransactions(bool canCollect) async {
+  Future<void> _viewAllTransactions(bool canCollect,
+      {bool outstandingOnly = false}) async {
     await showEduFlowDataPage<void>(
         context: context,
         builder: (ctx) => _FeeTransactionsPage(
-              invoices: _invoices.whereType<Map>().toList(),
+              invoices: _invoices
+                  .whereType<Map>()
+                  .where((inv) => !outstandingOnly || inv['status'] != 'paid')
+                  .toList(),
               card: (invoice) => _transactionCard(invoice, canCollect),
             ));
     if (mounted) _loadFees();
@@ -526,220 +629,261 @@ class _FeesScreenState extends State<FeesScreen> {
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Stack(
-              children: [
-                SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  padding: EdgeInsets.fromLTRB(
-                      16, 14, 16, AppShell.floatingBarPadding(context, 24)),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: EduFlowResponsive.directoryMaxWidth),
+          child: EduFlowPullRefresh(
+            onRefresh: _loadFees,
+            child: _isLoading
+                ? const Center(child: EduFlowLoadingIndicator())
+                : Stack(
                     children: [
-                      // Total Due Card (Figma Violet Gradient with 3D Wallet)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 22),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF174EAF),
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF64748B)
-                                  .withValues(alpha: 0.14),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Row(
+                      SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(16, 14, 16,
+                            AppShell.floatingBarPadding(context, 24)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Total Due',
-                                    style: TextStyle(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.85),
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    pendingAmount == null
-                                        ? 'Unavailable'
-                                        : '₹ $pendingAmount',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.5,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  InkWell(
-                                    onTap: _feeStructures,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color:
-                                            Colors.white.withValues(alpha: 0.2),
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: const Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            'View Details',
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          SizedBox(width: 4),
-                                          EduFlowIcon(
-                                              Icons.arrow_forward_rounded,
-                                              size: 12,
-                                              color: Colors.white),
-                                        ],
-                                      ),
-                                    ),
+                            // Total Due Card (Figma Violet Gradient with 3D Wallet)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 20, vertical: 22),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF174EAF),
+                                borderRadius: BorderRadius.circular(24),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF64748B)
+                                        .withValues(alpha: 0.14),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
                                   ),
                                 ],
                               ),
-                            ),
-                            if (MediaQuery.sizeOf(context).width >= 360)
-                              const Wallet3DIllustration(size: 68),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-
-                      // Recent Transactions Section Header
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                              child: Text(
-                            'Recent Transactions',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: isDark
-                                  ? Colors.white
-                                  : const Color(0xFF152238),
-                            ),
-                          )),
-                          GestureDetector(
-                            onTap: () => _viewAllTransactions(canCollect),
-                            child: const Text(
-                              'View All  ›',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF174EAF),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Invoices / Transactions List
-                      if (_invoices.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 24),
-                          child: Center(
-                            child: Text('No recent fee transactions.',
-                                style: TextStyle(color: Colors.grey.shade500)),
-                          ),
-                        )
-                      else
-                        ListView.separated(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: _invoices.length.clamp(0, 5),
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (context, i) {
-                            final inv = _invoices[i] as Map;
-                            return _transactionCard(inv, canCollect);
-                          },
-                        ),
-
-                      if (_nextUnpaidInvoice != null) ...[
-                        const SizedBox(height: 12),
-                        EduFlowCard(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 12),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFE9F1FC),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const EduFlowIcon(
-                                    Icons.calendar_month_rounded,
-                                    color: Color(0xFF174EAF),
-                                    size: 20),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'Next Installment',
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Total Due',
+                                          style: TextStyle(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.85),
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          pendingAmount == null
+                                              ? 'Unavailable'
+                                              : _money(pendingAmount),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 26,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.5,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        InkWell(
+                                          onTap: () => _viewAllTransactions(
+                                              canCollect,
+                                              outstandingOnly: true),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 12, vertical: 6),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.2),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                            ),
+                                            child: const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Flexible(
+                                                    child: Text(
+                                                  'Outstanding invoices',
+                                                  style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                )),
+                                                SizedBox(width: 4),
+                                                EduFlowIcon(
+                                                    Icons.arrow_forward_rounded,
+                                                    size: 12,
+                                                    color: Colors.white),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Due on ${_prettyDate(_nextUnpaidInvoice!['due_date'])}',
-                                      style: const TextStyle(
-                                          fontSize: 12,
-                                          color: Color(0xFF64748B)),
+                                  ),
+                                  if (MediaQuery.sizeOf(context).width >= 360)
+                                    const Wallet3DIllustration(size: 68),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 22),
+
+                            // Recent Transactions Section Header
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                    child: Text(
+                                  'Recent Transactions',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark
+                                        ? Colors.white
+                                        : const Color(0xFF152238),
+                                  ),
+                                )),
+                                GestureDetector(
+                                  onTap: () => _viewAllTransactions(canCollect),
+                                  child: Text(
+                                    'View All  ›',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color:
+                                          Theme.of(context).colorScheme.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+
+                            // Invoices / Transactions List
+                            if (_invoices.isEmpty)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 24),
+                                child: Center(
+                                  child: Text('No recent fee transactions.',
+                                      style: TextStyle(
+                                          color: Colors.grey.shade500)),
+                                ),
+                              )
+                            else
+                              ListView.separated(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                itemCount: _invoices.length.clamp(0, 5),
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 10),
+                                itemBuilder: (context, i) {
+                                  final inv = _invoices[i] as Map;
+                                  return _transactionCard(inv, canCollect);
+                                },
+                              ),
+
+                            if (_nextUnpaidInvoice != null) ...[
+                              const SizedBox(height: 12),
+                              EduFlowCard(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 12),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE9F1FC),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const EduFlowIcon(
+                                          Icons.calendar_month_rounded,
+                                          color: Color(0xFF174EAF),
+                                          size: 20),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            (DateTime.tryParse(
+                                                            '${_nextUnpaidInvoice!['due_date']}')
+                                                        ?.isBefore(
+                                                            DateUtils.dateOnly(
+                                                                DateTime
+                                                                    .now())) ??
+                                                    false)
+                                                ? 'Overdue installment'
+                                                : 'Next installment',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 13),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Due on ${_prettyDate(_nextUnpaidInvoice!['due_date'])}',
+                                            style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Color(0xFF64748B)),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ],
                                 ),
                               ),
                             ],
-                          ),
+                            if (canManage)
+                              Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton.icon(
+                                      onPressed: _feeStructures,
+                                      icon: const EduFlowIcon(Icons
+                                          .account_balance_wallet_outlined),
+                                      label: const Text('Fee structures'))),
+                            const SizedBox(height: 18),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: EduFlowPillButton(
+                                key: const ValueKey('fees-primary-action'),
+                                label:
+                                    canManage ? 'Generate Invoice' : 'Pay Fees',
+                                icon: Icons.payment_rounded,
+                                isFullWidth:
+                                    MediaQuery.sizeOf(context).width < 600,
+                                onPressed: () {
+                                  if (canManage) {
+                                    _newInvoice();
+                                  } else if (_nextUnpaidInvoice != null &&
+                                      canCollect) {
+                                    _showCollectPaymentDialog(
+                                        _nextUnpaidInvoice!);
+                                  } else {
+                                    EduFlowToast.showInfo(
+                                        context, 'No pending fees found.');
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                      const SizedBox(height: 18),
-                      EduFlowPillButton(
-                        key: const ValueKey('fees-primary-action'),
-                        label: canManage ? 'Generate Invoice' : 'Pay Fees',
-                        icon: Icons.payment_rounded,
-                        isFullWidth: true,
-                        onPressed: () {
-                          if (canManage) {
-                            _newInvoice();
-                          } else if (_invoices.isNotEmpty) {
-                            _showCollectPaymentDialog(_invoices.first);
-                          } else {
-                            EduFlowToast.showInfo(
-                                context, 'No pending fees found.');
-                          }
-                        },
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -781,12 +925,13 @@ class _FeeTransactionsPageState extends State<_FeeTransactionsPage> {
                 child: Center(child: Text('No matching transactions.')))
           else
             Expanded(
-                child: ListView.separated(
+                child: EduFlowAdaptiveDirectoryList(
               key: ValueKey((page, _pageSize)),
-              itemCount: shown.length + (rows.length > 10 ? 1 : 0),
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (_, i) => i < shown.length
-                  ? widget.card(shown[i])
+              itemCount: shown.length,
+              gap: 10,
+              itemBuilder: (_, i) => widget.card(shown[i]),
+              footer: rows.length <= 10
+                  ? null
                   : EduFlowPaginator(
                       totalItems: rows.length,
                       page: page,

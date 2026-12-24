@@ -37,6 +37,7 @@ void main() {
                       child: const Text('Open'))))));
       await t.tap(find.text('Open'));
       await t.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
       Finder field(String label) => find
           .byWidgetPredicate((w) => w is StudentFormField && w.label == label);
       Future<void> enter(String label, String value) async {

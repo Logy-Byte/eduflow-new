@@ -126,6 +126,48 @@ class AuthProvider extends ChangeNotifier {
   String? _errorMessage;
   String? _sessionNotice;
   Map<String, dynamic>? _tenantContext;
+  int _sessionEpoch = 0;
+  int _campusRequestEpoch = 0;
+  Future<void> _sessionWrites = Future<void>.value();
+
+  // Never let a slow prior sign-in/restore write credentials after logout, or
+  // let an old logout erase credentials from a newer successful sign-in.
+  Future<void> _writeSession(Future<void> Function(SharedPreferences) write) {
+    final next = _sessionWrites.then((_) async {
+      await write(await SharedPreferences.getInstance());
+    });
+    _sessionWrites = next.catchError((Object _) {});
+    return next;
+  }
+
+  UserProfile _verifiedProfile(dynamic value) {
+    if (value is! Map<String, dynamic> ||
+        value['id'] is! int ||
+        (value['id'] as int) <= 0 ||
+        value['email'] is! String ||
+        (value['email'] as String).trim().isEmpty ||
+        value['role_key'] is! String ||
+        (value['role_key'] as String).trim().isEmpty) {
+      throw const FormatException(
+          'The server did not return a valid user session.');
+    }
+    return UserProfile.fromJson(value);
+  }
+
+  void _clearUserSession() {
+    _user = null;
+    _org = null;
+    _campuses = [];
+    _activeCampusId = null;
+    _slug = '';
+    ApiService().clearSession();
+  }
+
+  Future<void> _removeSavedSession() => _writeSession((prefs) async {
+        await prefs.remove('eduflow_token');
+        await prefs.remove('eduflow_campus_id');
+        await prefs.remove('eduflow_slug');
+      });
 
   AuthProvider() {
     ApiService().onSessionExpired = _onSessionExpired;
@@ -156,6 +198,9 @@ class AuthProvider extends ChangeNotifier {
   bool get isDarkMode => _isDarkMode;
   Color get accent => _accent;
   bool get isAuthenticated => _user != null;
+
+  /// Identifies each signed-in generation, even for the same account.
+  int get sessionEpoch => _sessionEpoch;
   String? get errorMessage => _errorMessage;
 
   CampusItem? get currentCampus {
@@ -168,14 +213,17 @@ class AuthProvider extends ChangeNotifier {
 
   /// Reloads the campus list, for example after adding a campus.
   Future<void> refreshCampuses() async {
+    final epoch = _sessionEpoch;
     final campRes = await ApiService().get('/campuses');
-    if (campRes is List) {
+    if (epoch == _sessionEpoch && campRes is List) {
       _campuses = campRes.map((c) => CampusItem.fromJson(c)).toList();
       notifyListeners();
     }
   }
 
   Future<void> init() async {
+    final epoch = _sessionEpoch;
+    ApiService().clearSession();
     final prefs = await SharedPreferences.getInstance();
     _isDarkMode = prefs.getBool('eduflow_dark_mode') ?? false;
     final savedAccent = prefs.getInt('eduflow_accent');
@@ -198,31 +246,45 @@ class AuthProvider extends ChangeNotifier {
       await loadTenantContext();
     }
 
+    if (epoch != _sessionEpoch) return;
     if (token != null && token.isNotEmpty) {
       try {
         await ApiService().init();
+        if (epoch != _sessionEpoch) return;
         if (AppConstants.detectedCustomDomainFromHost != null) {
           ApiService().setSession(slug: '');
         } else if (AppConstants.detectedSubdomainFromHost != null) {
           ApiService().setSession(slug: AppConstants.detectedSubdomainFromHost);
         }
         final res = await ApiService().get('/auth/me');
-        if (res != null) {
-          _user = UserProfile.fromJson(res);
-          if (res['organization'] != null) {
-            _org = OrgProfile.fromJson(res['organization']);
-          }
-          final campRes = await ApiService().get('/campuses');
-          if (campRes is List) {
-            _campuses = campRes.map((c) => CampusItem.fromJson(c)).toList();
-            _activeCampusId = _user?.campusId ??
-                (_campuses.isNotEmpty ? _campuses.first.id : null);
-          }
-        }
-      } catch (e) {
-        await logout();
+        if (epoch != _sessionEpoch) return;
+        final restoredUser = _verifiedProfile(res);
+        final restoredOrg = res['organization'] == null
+            ? null
+            : OrgProfile.fromJson(res['organization']);
+        final campRes = await ApiService().get('/campuses');
+        if (epoch != _sessionEpoch) return;
+        final restoredCampuses = campRes is List
+            ? campRes.map((c) => CampusItem.fromJson(c)).toList()
+            : <CampusItem>[];
+        _user = restoredUser;
+        _org = restoredOrg;
+        _campuses = restoredCampuses;
+        _activeCampusId = restoredUser.campusId ??
+            (restoredCampuses.isNotEmpty ? restoredCampuses.first.id : null);
+        // Never retain a stale saved campus header when the server verified a
+        // different active campus in /auth/me.
+        ApiService().clearSession();
+        ApiService().setSession(
+            token: token,
+            slug:
+                AppConstants.detectedCustomDomainFromHost != null ? '' : _slug,
+            campusId: _activeCampusId?.toString());
+      } catch (_) {
+        if (epoch == _sessionEpoch) await logout();
       }
     }
+    if (epoch != _sessionEpoch) return;
     notifyListeners();
   }
 
@@ -251,67 +313,84 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<bool> login(String email, String password, [String? slug]) async {
+    final epoch = ++_sessionEpoch;
+    _clearUserSession();
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
-
     try {
-      if (AppConstants.detectedCustomDomainFromHost != null) {
-        _slug = '';
-      } else if (AppConstants.detectedSubdomainFromHost != null) {
-        _slug = AppConstants.detectedSubdomainFromHost!;
-      } else if (slug != null && slug.isNotEmpty) {
-        _slug = slug.trim().toLowerCase();
-      } else {
-        _slug = '';
-      }
-
-      ApiService().setSession(slug: _slug);
-
+      final candidateSlug = AppConstants.detectedCustomDomainFromHost != null
+          ? ''
+          : AppConstants.detectedSubdomainFromHost ??
+              slug?.trim().toLowerCase() ??
+              '';
+      ApiService().setSession(slug: candidateSlug);
       final res = await ApiService().post('/auth/login', {
         'email': email,
         'password': password,
       });
-
-      final token = res['access_token'];
-      _user = UserProfile.fromJson(res['user']);
-      _org = OrgProfile.fromJson(res['organization']);
-
-      if (res['campuses'] is List) {
-        _campuses = (res['campuses'] as List)
-            .map((c) => CampusItem.fromJson(c))
-            .toList();
+      if (epoch != _sessionEpoch) return false;
+      final token = res is Map ? res['access_token'] : null;
+      if (token is! String || token.trim().isEmpty) {
+        throw const FormatException(
+            'The server did not return a session token.');
       }
-
-      _activeCampusId =
-          _user?.campusId ?? (_campuses.isNotEmpty ? _campuses.first.id : null);
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('eduflow_token', token);
-      if (AppConstants.detectedCustomDomainFromHost == null && _org != null) {
-        _slug = _org!.slug;
-        await prefs.setString('eduflow_slug', _slug);
-      } else {
-        await prefs.remove('eduflow_slug');
-      }
-      if (_activeCampusId != null) {
-        await prefs.setString('eduflow_campus_id', _activeCampusId.toString());
-      }
-
+      final user = _verifiedProfile(res['user']);
+      final org = OrgProfile.fromJson(res['organization']);
+      final campuses = res['campuses'] is List
+          ? (res['campuses'] as List)
+              .map((c) => CampusItem.fromJson(c))
+              .toList()
+          : <CampusItem>[];
+      final activeCampus =
+          user.campusId ?? (campuses.isNotEmpty ? campuses.first.id : null);
+      final sessionSlug =
+          AppConstants.detectedCustomDomainFromHost != null ? '' : org.slug;
+      await _writeSession((prefs) async {
+        if (epoch != _sessionEpoch) return;
+        // Write the token last. A partially failed preference operation must
+        // never establish an authenticated workspace.
+        if (sessionSlug.isNotEmpty) {
+          if (!await prefs.setString('eduflow_slug', sessionSlug)) {
+            throw StateError('Could not store the school session.');
+          }
+        } else {
+          await prefs.remove('eduflow_slug');
+        }
+        if (activeCampus != null) {
+          if (!await prefs.setString(
+              'eduflow_campus_id', activeCampus.toString())) {
+            throw StateError('Could not store the campus session.');
+          }
+        } else {
+          await prefs.remove('eduflow_campus_id');
+        }
+        if (epoch != _sessionEpoch) return;
+        if (!await prefs.setString('eduflow_token', token)) {
+          throw StateError('Could not store the session token.');
+        }
+      });
+      if (epoch != _sessionEpoch) return false;
       ApiService().setSession(
-        token: token,
-        slug: AppConstants.detectedCustomDomainFromHost != null ? '' : _slug,
-        campusId: _activeCampusId?.toString(),
-      );
-
+          token: token, slug: sessionSlug, campusId: activeCampus?.toString());
+      _user = user;
+      _org = org;
+      _campuses = campuses;
+      _activeCampusId = activeCampus;
+      _slug = sessionSlug;
       _sessionNotice = null;
       _isLoading = false;
       notifyListeners();
       return true;
     } catch (e) {
+      if (epoch != _sessionEpoch) return false;
+      _clearUserSession();
       _isLoading = false;
       _errorMessage = e.toString();
       notifyListeners();
+      try {
+        await _removeSavedSession();
+      } catch (_) {}
       return false;
     }
   }
@@ -337,6 +416,7 @@ class AuthProvider extends ChangeNotifier {
     String? phone,
     String? boardAffiliation,
   }) async {
+    final epoch = _sessionEpoch;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -355,9 +435,11 @@ class AuthProvider extends ChangeNotifier {
         if (boardAffiliation != null) 'board_affiliation': boardAffiliation,
       });
 
+      if (epoch != _sessionEpoch) return false;
       final slug = regRes['slug'];
       return await login(email, password, slug);
     } catch (e) {
+      if (epoch != _sessionEpoch) return false;
       _isLoading = false;
       _errorMessage = e.toString();
       notifyListeners();
@@ -367,8 +449,9 @@ class AuthProvider extends ChangeNotifier {
 
   /// Reloads the current organization profile (e.g. after DNS or board updates).
   Future<void> refreshOrgProfile() async {
+    final epoch = _sessionEpoch;
     final res = await ApiService().get('/auth/me');
-    if (res != null && res['organization'] != null) {
+    if (epoch == _sessionEpoch && res != null && res['organization'] != null) {
       _org = OrgProfile.fromJson(res['organization']);
       notifyListeners();
     }
@@ -381,40 +464,56 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> switchCampus(int campusId) async {
+    final epoch = _sessionEpoch;
+    final request = ++_campusRequestEpoch;
+    bool current() =>
+        epoch == _sessionEpoch &&
+        request == _campusRequestEpoch &&
+        _user != null;
+    if (!current()) return;
     try {
       final res = await ApiService().post('/auth/switch-campus', {
         'campus_id': campusId,
       });
-      if (res != null) {
-        _activeCampusId = campusId;
-        final token = res['access_token'];
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('eduflow_campus_id', campusId.toString());
-        if (token != null) {
-          await prefs.setString('eduflow_token', token);
-          ApiService().setSession(token: token, campusId: campusId.toString());
-        }
-        notifyListeners();
+      if (!current() || res is! Map) return;
+      final token = res['access_token'];
+      if (token != null && (token is! String || token.isEmpty)) {
+        throw const FormatException('Invalid campus session token.');
       }
-    } catch (e) {
-      debugPrint('Error switching campus: $e');
+      await _writeSession((prefs) async {
+        if (!current()) return;
+        if (!await prefs.setString('eduflow_campus_id', campusId.toString())) {
+          throw StateError('Could not store the campus session.');
+        }
+        if (current() &&
+            token is String &&
+            !await prefs.setString('eduflow_token', token)) {
+          throw StateError('Could not store the campus session token.');
+        }
+      });
+      if (!current()) return;
+      ApiService()
+          .setSession(token: token as String?, campusId: campusId.toString());
+      _activeCampusId = campusId;
+      notifyListeners();
+    } catch (_) {
+      debugPrint('Could not switch campus.');
     }
   }
 
   Future<void> logout() async {
-    _user = null;
-    _org = null;
-    _campuses = [];
-    _activeCampusId = null;
-    _slug = '';
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('eduflow_token');
-    await prefs.remove('eduflow_campus_id');
-    await prefs.remove('eduflow_slug');
-
-    ApiService().clearSession();
+    ++_sessionEpoch;
+    // Immediately revoke in-memory authorization and drop all protected routes
+    // before any asynchronous preference IO can finish or fail.
+    _clearUserSession();
+    _isLoading = false;
     notifyListeners();
+    try {
+      await _removeSavedSession();
+    } catch (_) {
+      debugPrint(
+          'Could not clear the saved session; workspace remains signed out.');
+    }
   }
 
   // Serialize device preference writes so rapid taps do not persist an old

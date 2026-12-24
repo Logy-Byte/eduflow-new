@@ -1,3 +1,4 @@
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:eduflow_app/widgets/eduflow_date_picker.dart';
 import 'package:flutter/material.dart';
@@ -30,7 +31,7 @@ int? parseClock(String? v) {
 /// Add or edit an academic year. Dates are typed as YYYY-MM-DD.
 Future<Map<String, dynamic>?> showAcademicYearForm(BuildContext context,
     {Map<String, dynamic>? initial}) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => AcademicYearForm(initial: initial),
   );
@@ -86,12 +87,13 @@ class _AcademicYearFormState extends State<AcademicYearForm> {
       readOnly: true,
       onTap: () => _pick(c),
       decoration: InputDecoration(
-        labelText: label,
+        label: StudentFormLabel(label, required: true),
         hintText: 'Choose date',
         prefixIcon: const EduFlowIcon(Icons.calendar_month_outlined, size: 20),
         suffixIcon:
             const EduFlowIcon(Icons.keyboard_arrow_down_rounded, size: 20),
       ),
+      autovalidateMode: AutovalidateMode.onUserInteraction,
       validator: validator,
     );
   }
@@ -118,10 +120,11 @@ class _AcademicYearFormState extends State<AcademicYearForm> {
                   maxLength: 50,
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Name',
+                    label: StudentFormLabel('Name', required: true),
                     hintText: 'e.g. 2026-2027',
                     prefixIcon: EduFlowIcon(Icons.school_outlined, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) => _requiredText(v, 'Enter a name'),
                 ),
                 const SizedBox(height: 14),
@@ -153,17 +156,24 @@ class _AcademicYearFormState extends State<AcademicYearForm> {
                 onPressed: () => Navigator.of(context).maybePop(),
                 child: const Text('Cancel')),
             const SizedBox(width: 8),
-            FilledButton(
-              onPressed: () {
-                if (!_key.currentState!.validate()) return;
-                Navigator.pop(context, {
-                  'name': _name.text.trim(),
-                  'start_date': _start.text.trim(),
-                  'end_date': _end.text.trim(),
-                  'is_current': _current,
-                });
-              },
-              child: Text(editing ? 'Save' : 'Add'),
+            FilledButton.icon(
+              icon: EduFlowIcon(
+                  editing ? Icons.save_outlined : Icons.add_rounded),
+              onPressed: _name.text.trim().isEmpty ||
+                      _parseDate(_start.text) == null ||
+                      _parseDate(_end.text) == null ||
+                      _parseDate(_end.text)!.isBefore(_parseDate(_start.text)!)
+                  ? null
+                  : () {
+                      if (!_key.currentState!.validate()) return;
+                      Navigator.pop(context, {
+                        'name': _name.text.trim(),
+                        'start_date': _start.text.trim(),
+                        'end_date': _end.text.trim(),
+                        'is_current': _current,
+                      });
+                    },
+              label: Text(editing ? 'Save' : 'Add'),
             ),
           ],
         ));
@@ -189,7 +199,7 @@ String shiftTypeLabel(String t) {
 /// Add or edit a shift. Times are typed as 24-hour HH:MM.
 Future<Map<String, dynamic>?> showShiftForm(BuildContext context,
     {Map<String, dynamic>? initial}) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => ShiftForm(initial: initial),
   );
@@ -257,10 +267,11 @@ class _ShiftFormState extends State<ShiftForm> {
                   onChanged: (_) => setState(() {}),
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Name',
+                    label: StudentFormLabel('Name', required: true),
                     hintText: 'e.g. Morning Shift',
                     prefixIcon: EduFlowIcon(Icons.title_rounded, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) => _requiredText(v, 'Enter a name'),
                 ),
                 const SizedBox(height: 14),
@@ -294,11 +305,12 @@ class _ShiftFormState extends State<ShiftForm> {
                   onChanged: (_) => setState(() {}),
                   keyboardType: TextInputType.datetime,
                   decoration: const InputDecoration(
-                    labelText: 'Start time',
+                    label: StudentFormLabel('Start time', required: true),
                     hintText: 'HH:MM (24-hour)',
                     prefixIcon:
                         EduFlowIcon(Icons.access_time_rounded, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) =>
                       parseClock(v) == null ? 'Use HH:MM, 24-hour' : null,
                 ),
@@ -308,10 +320,11 @@ class _ShiftFormState extends State<ShiftForm> {
                   onChanged: (_) => setState(() {}),
                   keyboardType: TextInputType.datetime,
                   decoration: const InputDecoration(
-                    labelText: 'End time',
+                    label: StudentFormLabel('End time', required: true),
                     hintText: 'HH:MM (24-hour)',
                     prefixIcon: EduFlowIcon(Icons.timer_off_outlined, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) {
                     final e = parseClock(v);
                     if (e == null) return 'Use HH:MM, 24-hour';
@@ -328,18 +341,27 @@ class _ShiftFormState extends State<ShiftForm> {
                 onPressed: () => Navigator.of(context).maybePop(),
                 child: const Text('Cancel')),
             const SizedBox(width: 8),
-            FilledButton(
-              onPressed: () {
-                if (!_key.currentState!.validate()) return;
-                Navigator.pop(context, {
-                  'name': _name.text.trim(),
-                  'code': _code.text.trim().isEmpty ? null : _code.text.trim(),
-                  'shift_type': _type,
-                  'start_time': _start.text.trim(),
-                  'end_time': _end.text.trim(),
-                });
-              },
-              child: Text(editing ? 'Save' : 'Add'),
+            FilledButton.icon(
+              icon: EduFlowIcon(
+                  editing ? Icons.save_outlined : Icons.add_rounded),
+              onPressed: _name.text.trim().isEmpty ||
+                      parseClock(_start.text) == null ||
+                      parseClock(_end.text) == null ||
+                      parseClock(_end.text)! <= parseClock(_start.text)!
+                  ? null
+                  : () {
+                      if (!_key.currentState!.validate()) return;
+                      Navigator.pop(context, {
+                        'name': _name.text.trim(),
+                        'code': _code.text.trim().isEmpty
+                            ? null
+                            : _code.text.trim(),
+                        'shift_type': _type,
+                        'start_time': _start.text.trim(),
+                        'end_time': _end.text.trim(),
+                      });
+                    },
+              label: Text(editing ? 'Save' : 'Add'),
             ),
           ],
         ));

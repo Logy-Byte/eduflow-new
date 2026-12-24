@@ -1,6 +1,8 @@
+import 'package:eduflow_app/core/responsive_layout.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
+import 'student_form_controls.dart';
 
 /// Searchable, keyboard-accessible entity selector. Accepts the same typed
 /// menu entries as DropdownButtonFormField so API identifiers, validators,
@@ -21,10 +23,15 @@ class EduFlowSearchSelect<T> extends FormField<T> {
     this.hint,
     this.searchLabelBuilder,
     this.searchTitle,
-    super.validator,
+    FormFieldValidator<T>? validator,
     super.onSaved,
-    super.autovalidateMode,
+    AutovalidateMode? autovalidateMode,
   }) : super(
+          validator: validator,
+          autovalidateMode: autovalidateMode ??
+              (validator == null
+                  ? AutovalidateMode.disabled
+                  : AutovalidateMode.onUserInteraction),
           initialValue: initialValue ?? value,
           enabled: onChanged != null && items.isNotEmpty,
           builder: (state) => (state as _SearchSelectState<T>)._control(),
@@ -45,6 +52,8 @@ class EduFlowSearchSelect<T> extends FormField<T> {
 }
 
 String _visibleText(Widget child) {
+  // Required labels must still supply a human-readable chooser title.
+  if (child is StudentFormLabel) return child.text;
   if (child is Text) return child.data ?? child.textSpan?.toPlainText() ?? '';
   if (child is RichText) return child.text.toPlainText();
   if (child is SingleChildRenderObjectWidget) {
@@ -119,6 +128,10 @@ class _SearchSelectState<T> extends FormFieldState<T> {
 
   Future<void> _choose() async {
     if (_open || !select.enabled) return;
+    // Clear the previous editor from this focus scope before presenting a
+    // chooser. It must not reclaim focus and reopen the keyboard on pop.
+    FocusManager.instance.primaryFocus
+        ?.unfocus(disposition: UnfocusDisposition.scope);
     setState(() => _open = true);
     final items = select.items;
     final indexed = <_IndexedOption<T>>[
@@ -128,7 +141,8 @@ class _SearchSelectState<T> extends FormFieldState<T> {
             (select.searchLabelBuilder?.call(item) ?? _textFor(item))
                 .toLowerCase()),
     ];
-    final mobile = MediaQuery.sizeOf(context).width < 640;
+    final mobile =
+        !EduFlowResponsive.usesCenteredModal(MediaQuery.sizeOf(context).width);
     final reduced = MediaQuery.disableAnimationsOf(context) ||
         MediaQuery.accessibleNavigationOf(context);
     final chooser = _SearchOptions<T>(
@@ -179,6 +193,9 @@ class _SearchSelectState<T> extends FormFieldState<T> {
     }
     if (!mobile && _controlFocus.canRequestFocus) {
       _controlFocus.requestFocus();
+    } else {
+      FocusManager.instance.primaryFocus
+          ?.unfocus(disposition: UnfocusDisposition.scope);
     }
   }
 
@@ -186,6 +203,10 @@ class _SearchSelectState<T> extends FormFieldState<T> {
     final chosen = _selected;
     final theme = Theme.of(context);
     final enabled = select.enabled;
+    final reduced = MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context);
+    final duration =
+        reduced ? Duration.zero : const Duration(milliseconds: 180);
     return Semantics(
       button: true,
       enabled: enabled,
@@ -200,7 +221,10 @@ class _SearchSelectState<T> extends FormFieldState<T> {
         onTap: enabled ? _choose : null,
         child: InputDecorator(
           isFocused: _focus || _open,
-          isEmpty: chosen == null,
+          // A visible custom hint occupies the value line. Marking this
+          // empty also places the decoration label on that same line, causing
+          // overlapping words in actual desktop/mobile browser rendering.
+          isEmpty: chosen == null && select.hint == null,
           decoration: select.decoration.copyWith(
             enabled: enabled,
             errorText: errorText,
@@ -222,14 +246,25 @@ class _SearchSelectState<T> extends FormFieldState<T> {
                       ),
               ),
               const SizedBox(width: 8),
-              EduFlowIcon(
-                _open
-                    ? Icons.keyboard_arrow_up_rounded
-                    : Icons.keyboard_arrow_down_rounded,
-                size: 20,
-                color: enabled
-                    ? theme.colorScheme.onSurfaceVariant
-                    : theme.disabledColor,
+              AnimatedRotation(
+                duration: duration,
+                turns: _open ? .5 : 0,
+                curve: Curves.easeOutCubic,
+                child: TweenAnimationBuilder<Color?>(
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  tween: ColorTween(
+                      end: !enabled
+                          ? theme.disabledColor
+                          : _focus || _open
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.onSurfaceVariant),
+                  builder: (context, color, _) => EduFlowIcon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: color,
+                  ),
+                ),
               ),
             ],
           ),
@@ -269,10 +304,12 @@ class _SearchOptions<T> extends StatefulWidget {
 class _SearchOptionsState<T> extends State<_SearchOptions<T>> {
   final _controller = TextEditingController();
   final _scroll = ScrollController();
+  final _searchFocus = FocusNode();
   late List<_IndexedOption<T>> _filtered = widget.indexed;
 
   @override
   void dispose() {
+    _searchFocus.dispose();
     _controller.dispose();
     _scroll.dispose();
     super.dispose();
@@ -295,6 +332,7 @@ class _SearchOptionsState<T> extends State<_SearchOptions<T>> {
 
   void _pick(DropdownMenuItem<T> item) {
     if (!item.enabled) return;
+    _searchFocus.unfocus(disposition: UnfocusDisposition.scope);
     Navigator.pop(context, _Selection<T>(item.value));
   }
 
@@ -320,10 +358,12 @@ class _SearchOptionsState<T> extends State<_SearchOptions<T>> {
             color: scheme.surface,
             borderRadius: widget.mobile
                 ? const BorderRadius.vertical(top: Radius.circular(22))
-                : BorderRadius.circular(22),
+                : BorderRadius.circular(10),
             clipBehavior: Clip.antiAlias,
             child: SizedBox(
-              width: widget.mobile ? double.infinity : 480,
+              width: widget.mobile
+                  ? constraints.maxWidth
+                  : math.min(480.0, constraints.maxWidth),
               height: math.min(
                   widget.mobile ? 520.0 : 480.0, constraints.maxHeight),
               child: Column(
@@ -342,7 +382,11 @@ class _SearchOptionsState<T> extends State<_SearchOptions<T>> {
                         IconButton(
                           tooltip: 'Cancel selection',
                           icon: const EduFlowIcon(Icons.close_rounded),
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: () {
+                            _searchFocus.unfocus(
+                                disposition: UnfocusDisposition.scope);
+                            Navigator.pop(context);
+                          },
                         ),
                       ],
                     ),
@@ -352,7 +396,12 @@ class _SearchOptionsState<T> extends State<_SearchOptions<T>> {
                     child: TextField(
                       key: const ValueKey('eduflow-select-search'),
                       controller: _controller,
-                      autofocus: true,
+                      focusNode: _searchFocus,
+                      // Mobile sheets open with choices visible and no
+                      // keyboard until the user taps search. Desktop long
+                      // lists keep keyboard-first search.
+                      autofocus: !widget.mobile && widget.indexed.length > 8,
+                      autofillHints: null,
                       textInputAction: TextInputAction.search,
                       onChanged: _filter,
                       onSubmitted: _submit,

@@ -1,89 +1,70 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
   <base href="$FLUTTER_BASE_HREF">
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="EduFlow — Modern School, College & University Management Platform">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="EduFlow">
-  <link rel="icon" type="image/png" href="favicon.png"/>
-  <title>EduFlow — School & University Management Platform</title>
-  <link rel="manifest" href="manifest.json">
+  <meta name="description" content="EduFlow — School, College & University Management Platform">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#1756C3">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="EduFlow">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <script>
+    // Start the two tiny local static layers early without blocking the application.
+    (() => {
+      const params = new URLSearchParams(location.search);
+      const hour = new Date().getHours();
+      const forced = params.get('scene');
+      const phase = ['morning','afternoon','evening','night'].includes(forced)
+        ? forced : hour >= 6 && hour < 12 ? 'morning' : hour < 17 && hour >= 12 ? 'afternoon' : hour >= 17 && hour < 20 ? 'evening' : 'night';
+      const dark = params.get('theme') === 'dark' || (!params.has('theme') && matchMedia('(prefers-color-scheme: dark)').matches);
+      const mobileLayerPath = matchMedia('(max-width: 699px)').matches ? 'mobile/' : '';
+      for (const layer of ['terrain','campus']) {
+        const link = document.createElement('link');
+        link.rel = 'preload'; link.as = 'image'; link.crossOrigin = 'anonymous';
+        link.href = 'assets/assets/illustrations/campus/layers/' + mobileLayerPath + phase + (dark ? '-dark' : '') + '-' + layer + '.webp';
+        document.head.appendChild(link);
+      }
+    })();
+  </script>
+  <link rel="manifest" href="manifest.json">
+  <title>EduFlow — School & University Management Platform</title>
   <style>
-    body {
-      margin: 0;
-      padding: 0;
-      background-color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    :root { color-scheme: light dark; --surface:#f7f9fb; --ink:#152238; --muted:#516174; --accent:#1756c3; --ring:#dbe5f5; }
+    @media (prefers-color-scheme:dark) { :root { --surface:#111827; --ink:#f3f6fb; --muted:#aebdce; --accent:#8ab9ff; --ring:#2d405a; } }
+    body { margin:0; background:var(--surface); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); }
+    #loading { position:fixed; inset:0; z-index:2147483647; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px; gap:18px; background:var(--surface); opacity:1; transition:opacity 180ms ease-out; }
+    #loading.is-complete { opacity:0; pointer-events:none; }
+    .loader-orbit { display:grid; place-items:center; width:clamp(70px,16vw,92px); aspect-ratio:1; background:var(--ring); border-radius:50%; }
+    .loader-shape { width:63%; aspect-ratio:1; background:var(--accent); animation:flow-shape 2.2s cubic-bezier(.4,0,.2,1) infinite; transform-origin:center; }
+    @keyframes flow-shape {
+      0%,100% { transform:rotate(0deg) scale(.86); clip-path:polygon(50% 0%,68% 9%,85% 15%,91% 32%,100% 50%,91% 68%,85% 85%,68% 91%,50% 100%,32% 91%,15% 85%,9% 68%,0% 50%,9% 32%,15% 15%,32% 9%); }
+      34% { transform:rotate(90deg) scale(1); clip-path:polygon(50% 4%,62% 24%,96% 4%,76% 38%,96% 50%,76% 62%,96% 96%,62% 76%,50% 96%,38% 76%,4% 96%,24% 62%,4% 50%,24% 38%,4% 4%,38% 24%); }
+      70% { transform:rotate(180deg) scale(.92); clip-path:polygon(50% 0%,69% 3%,86% 14%,97% 31%,100% 50%,97% 69%,86% 86%,69% 97%,50% 100%,31% 97%,14% 86%,3% 69%,0% 50%,3% 31%,14% 14%,31% 3%); }
     }
-    #loading {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      height: 100vh;
-      color: #4f46e5;
-    }
-    .spinner {
-      width: 48px;
-      height: 48px;
-      border: 4px solid #e0e7ff;
-      border-top: 4px solid #4f46e5;
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
-      margin-bottom: 16px;
-    }
-    @keyframes spin {
-      0% { transform: rotate(0deg); }
-      100% { transform: rotate(360deg); }
-    }
+    #boot-phase { position:relative; font-size:14px; color:var(--muted); max-width:36ch; }
+    #boot-phase.quiet { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+
+    #boot-fallback { max-width:36ch; color:var(--muted); font-size:14px; }
+    #boot-reload { border:0; border-radius:12px; padding:12px 18px; min-height:48px; color:#fff; background:#1756c3; font:inherit; font-weight:600; cursor:pointer; }
+    #boot-reload:focus-visible { outline:3px solid var(--accent); outline-offset:4px; }
+    @media (prefers-reduced-motion:reduce) { #loading { transition:none; } .loader-shape { animation:none; border-radius:32%; } }
+    #loading.boot-failed .loader-orbit { display:none; }
+    [hidden] { display:none!important; }
   </style>
 </head>
 <body>
-  <div id="loading">
-    <div class="spinner"></div>
-    <div style="font-weight: 600; font-size: 18px; color: #1e1b4b;">EduFlow Platform</div>
-    <div style="font-size: 13px; color: #6b7280; margin-top: 4px;">Loading Campus Environment...</div>
-  </div>
-  <script src="flutter.js" defer></script>
-  <script>
-    // If the engine has not taken over within 15 seconds, say so and offer a
-    // reload instead of spinning forever.
-    function showBootFallback(message) {
-      var el = document.getElementById('loading');
-      if (!el) return;
-      var note = document.getElementById('boot-fallback');
-      if (!note) {
-        note = document.createElement('div');
-        note.id = 'boot-fallback';
-        note.style.cssText = 'margin-top:10px;font-size:13px;color:#6b7280;text-align:center;max-width:320px';
-        note.innerHTML = (message ? message + '<br>' : '') +
-          '<a href="#" onclick="location.reload();return false;" style="color:#4f46e5;font-weight:600">Reload the page</a>';
-        el.appendChild(note);
-      }
-    }
-    window.setTimeout(function() {
-      if (document.getElementById('loading')) showBootFallback('Still starting up.');
-    }, 15000);
-
-    window.addEventListener('load', function(ev) {
-      _flutter.loader.loadEntrypoint({
-        serviceWorker: {
-          serviceWorkerVersion: null,
-        },
-        onEntrypointLoaded: function(engineInitializer) {
-          engineInitializer.initializeEngine().then(function(appRunner) {
-            document.getElementById('loading').remove();
-            appRunner.runApp();
-          }).catch(function(err) {
-            showBootFallback('The app could not start. ' + (err && err.message ? err.message : ''));
-          });
-        }
-      });
-    });
-  </script>
+  <main id="loading" aria-label="EduFlow loading">
+    <div class="loader-orbit" aria-hidden="true"><div class="loader-shape"></div></div>
+    <div id="boot-phase" class="quiet" role="status" aria-live="polite">Loading EduFlow…</div>
+    <div id="boot-fallback" hidden>Still starting. You can retry if you have a connection.</div>
+    <button id="boot-reload" type="button" hidden>Reload page</button>
+    <noscript>Enable JavaScript to sign in to EduFlow.</noscript>
+  </main>
+  <script src="boot_status.js"></script>
+  <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

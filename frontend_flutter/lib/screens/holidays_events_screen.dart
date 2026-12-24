@@ -1,3 +1,9 @@
+import '../core/responsive_layout.dart';
+import '../widgets/eduflow_event_cover.dart';
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_record_title.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import '../widgets/eduflow_spring_switch.dart';
 import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
@@ -41,6 +47,7 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
   List<dynamic> _events = [];
   DateTime? _selectedDay;
   bool _calendarView = true;
+  final _searchController = TextEditingController();
 
   static const Map<String, String> _typeLabels = {
     'holiday': 'Holiday',
@@ -80,6 +87,12 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     final generation = ++_loadGeneration;
     final monthKey = _monthKey;
@@ -95,7 +108,13 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
         _events = (all as List? ?? [])
             .where(
                 (e) => _modeTypes.contains((e['event_type'] ?? '').toString()))
-            .toList();
+            .toList()
+          ..sort((a, b) => '${a['start_date']} ${a['start_time'] ?? ''}'
+              .compareTo('${b['start_date']} ${b['start_time'] ?? ''}'));
+        if (_typeFilter != null &&
+            !_events.any((e) => e['event_type']?.toString() == _typeFilter)) {
+          _typeFilter = null;
+        }
         _loading = false;
       });
     } catch (e) {
@@ -165,7 +184,7 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
       .where((e) => _onDay(e, DateTime(day.year, day.month, day.day)))
       .toList();
 
-  Future<void> _openForm(
+  Future<bool> _openForm(
       {Map<String, dynamic>? existing, DateTime? initialDate}) async {
     final body = await showEduFlowModal<Map<String, dynamic>>(
       context: context,
@@ -178,7 +197,10 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
         defaultType: _isHolidays ? 'holiday' : 'sports',
       ),
     );
-    if (body == null) return;
+    if (body == null ||
+        !mounted ||
+        !context.read<AuthProvider>().hasPermission('events.manage'))
+      return false;
     try {
       if (existing == null) {
         await ApiService().post('/events', body);
@@ -188,12 +210,14 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
         _toast('Event updated', type: ToastType.success);
       }
       await _load();
+      return true;
     } catch (e) {
       _toast(friendlyError(e), type: ToastType.error);
+      return false;
     }
   }
 
-  Future<void> _delete(Map<String, dynamic> event) async {
+  Future<bool> _delete(Map<String, dynamic> event) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -206,18 +230,24 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: const EduFlowActionLabel(
+                icon: Icons.delete_outline, label: 'Delete'),
           ),
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true ||
+        !mounted ||
+        !context.read<AuthProvider>().hasPermission('events.manage'))
+      return false;
     try {
       await ApiService().delete('/events/${event['id']}');
       _toast('Event deleted', type: ToastType.success);
       await _load();
+      return true;
     } catch (e) {
       _toast(friendlyError(e), type: ToastType.error);
+      return false;
     }
   }
 
@@ -230,6 +260,7 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
+      floatingActionButtonLocation: const EduFlowBoundedFabLocation(1120),
       floatingActionButton: canManage
           ? EduFlowAdaptiveFab(
               onPressed: () => _openForm(),
@@ -237,63 +268,87 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
               label: Text(_isHolidays ? 'Add holiday' : 'Add event'),
             )
           : null,
-      body: Column(
-        children: [
-          _monthHeader(),
-          if (!_loading && _error == null) _summaryChips(),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const EduFlowIcon(Icons.error_outline,
-                                size: 40, color: Colors.redAccent),
-                            const SizedBox(height: 10),
-                            Text(_error!, textAlign: TextAlign.center),
-                            const SizedBox(height: 14),
-                            FilledButton(
-                                onPressed: _load,
-                                child: const Text('Try again')),
-                          ],
-                        ),
-                      )
-                    : SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(
-                            12,
-                            4,
-                            12,
-                            AppShell.floatingFabPadding(context,
-                                hasFab: canManage)),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (_calendarView)
-                              _calendarGrid()
-                            else ...[
-                              RoundedExpandableSearch(
-                                  key: const ValueKey('event-search'),
-                                  initiallyExpanded: true,
-                                  hintText: _isHolidays
-                                      ? 'Search holidays'
-                                      : 'Search events',
-                                  tooltip: 'Search calendar list',
-                                  onChanged: (q) => setState(() => _query = q)),
-                              const SizedBox(height: 10),
-                              _monthList(canManage),
-                            ],
-                            if (_calendarView && _selectedDay != null) ...[
-                              const SizedBox(height: 10),
-                              _dayPanel(_selectedDay!, canManage),
-                            ],
-                          ],
+      body: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: EduFlowResponsive.directoryMaxWidth),
+              child: EduFlowPullRefresh(
+                onRefresh: _load,
+                child: Column(
+                  children: [
+                    // Use the same full-width, persistent 48dp directory search as
+                    // Students and Faculty, above the records rather than inside them.
+                    if (!_calendarView && _error == null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+                        child: RoundedExpandableSearch(
+                          key: const ValueKey('event-search'),
+                          controller: _searchController,
+                          initiallyExpanded: true,
+                          hintText:
+                              _isHolidays ? 'Search holidays' : 'Search events',
+                          tooltip: 'Search calendar list',
+                          onChanged: (q) => setState(() => _query = q),
                         ),
                       ),
-          ),
-        ],
-      ),
+                    _monthHeader(),
+                    if (!_loading && _error == null) _summaryChips(),
+                    Expanded(
+                      child: _loading
+                          ? const Center(child: EduFlowLoadingIndicator())
+                          : _error != null
+                              ? Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const EduFlowIcon(Icons.error_outline,
+                                          size: 40, color: Colors.redAccent),
+                                      const SizedBox(height: 10),
+                                      Text(_error!,
+                                          textAlign: TextAlign.center),
+                                      const SizedBox(height: 14),
+                                      FilledButton(
+                                          onPressed: _load,
+                                          child: const Text('Try again')),
+                                    ],
+                                  ),
+                                )
+                              : SingleChildScrollView(
+                                  key: ValueKey('calendar-mode-$_calendarView'),
+                                  padding: EdgeInsets.fromLTRB(
+                                      _calendarView &&
+                                              MediaQuery.sizeOf(context).width <
+                                                  360
+                                          ? 12
+                                          : 16,
+                                      4,
+                                      _calendarView &&
+                                              MediaQuery.sizeOf(context).width <
+                                                  360
+                                          ? 12
+                                          : 16,
+                                      AppShell.floatingFabPadding(context,
+                                          hasFab: canManage)),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (_calendarView)
+                                        _calendarGrid()
+                                      else
+                                        _monthList(canManage),
+                                      if (_calendarView &&
+                                          _selectedDay != null) ...[
+                                        const SizedBox(height: 10),
+                                        _dayPanel(_selectedDay!, canManage),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                    ),
+                  ],
+                ),
+              ))),
     );
   }
 
@@ -305,7 +360,8 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
           tooltip: 'Previous month'),
       Expanded(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(_screenTitle, style: Theme.of(context).textTheme.labelMedium),
+        if (context.findAncestorWidgetOfExactType<AppShell>() == null)
+          Text(_screenTitle, style: Theme.of(context).textTheme.labelMedium),
         EduFlowMonthPickerButton(month: _month, onPressed: _chooseMonth)
       ])),
       IconButton(
@@ -313,26 +369,27 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
           icon: const EduFlowIcon(Icons.chevron_right),
           tooltip: 'Next month'),
     ]);
-    final toggle = SegmentedButton<bool>(
-      segments: const [
-        ButtonSegment(
-            value: true,
-            icon: EduFlowIcon(Icons.calendar_month_rounded),
-            label: Text('Month')),
-        ButtonSegment(
-            value: false,
-            icon: EduFlowIcon(Icons.list_rounded),
-            label: Text('List'))
-      ],
-      selected: {_calendarView},
-      showSelectedIcon: false,
-      onSelectionChanged: (selection) => setState(() {
-        _calendarView = selection.first;
-        _query = '';
-      }),
+    final toggle = EduFlowFilterTabs<bool>(
+      items: const [true, false],
+      selectedItem: _calendarView,
+      labelBuilder: (month) => month ? 'Month' : 'List',
+      iconBuilder: (month) =>
+          month ? Icons.calendar_month_rounded : Icons.list_rounded,
+      onSelected: (month) {
+        if (month == _calendarView) return;
+        setState(() {
+          _calendarView = month;
+          _query = '';
+          _searchController.clear();
+        });
+      },
     );
     return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+        padding: EdgeInsets.fromLTRB(
+            MediaQuery.sizeOf(context).width < 360 ? 12 : 16,
+            12,
+            MediaQuery.sizeOf(context).width < 360 ? 12 : 16,
+            4),
         child: EduFlowCard(
             padding: const EdgeInsets.all(8),
             child: LayoutBuilder(
@@ -378,26 +435,21 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
           if (types.length > 1)
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: DropdownButton<String>(
-                value: _typeFilter,
-                hint: const Text('All types', style: TextStyle(fontSize: 12)),
-                underline: const SizedBox.shrink(),
-                items: [
-                  const DropdownMenuItem<String>(
-                      value: null, child: Text('All types')),
-                  ...types.map((t) => DropdownMenuItem<String>(
-                        value: t,
-                        child: Text(_typeLabels[t] ?? t,
-                            style: const TextStyle(fontSize: 12)),
-                      )),
-                ],
-                onChanged: (v) => setState(() => _typeFilter = v),
+              child: EduFlowFilterMenu<String>(
+                items: ['__all_event_types__', ...types],
+                selectedItem: _typeFilter ?? '__all_event_types__',
+                labelBuilder: (type) => type == '__all_event_types__'
+                    ? 'All types'
+                    : (_typeLabels[type] ?? type),
+                onSelected: (v) => setState(
+                    () => _typeFilter = v == '__all_event_types__' ? null : v),
               ),
             ),
-          ..._modeTypes.where((t) => counts.containsKey(t)).map((t) => chip(
-              _typeLabels[t] ?? t,
-              '${counts[t]}',
-              _typeColors[t] ?? Theme.of(context).colorScheme.primary)),
+          if (types.length > 1)
+            ..._modeTypes.where((t) => counts.containsKey(t)).map((t) => chip(
+                _typeLabels[t] ?? t,
+                '${counts[t]}',
+                _typeColors[t] ?? Theme.of(context).colorScheme.primary)),
           chip('Total', '${_events.length}',
               Theme.of(context).colorScheme.primary),
         ],
@@ -444,13 +496,21 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
                   .toList(),
             ),
             const SizedBox(height: 6),
-            GridView.count(
-              crossAxisCount: 7,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 0.86,
-              children: cells,
-            ),
+            LayoutBuilder(builder: (context, constraints) {
+              final cellWidth = constraints.maxWidth / 7;
+              final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+              return GridView.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  mainAxisExtent: (cellWidth / .86).clamp(48.0, 100.0) *
+                      scale.clamp(1.0, 1.5),
+                ),
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: cells.length,
+                itemBuilder: (_, index) => cells[index],
+              );
+            }),
           ],
         ),
       ),
@@ -513,6 +573,21 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
                       ))
                   .toList(),
             ),
+            if (events.isNotEmpty)
+              Flexible(
+                child: LayoutBuilder(builder: (context, bounds) {
+                  if (bounds.maxWidth < 88) return const SizedBox.shrink();
+                  final title = events.first['title']?.toString() ?? '';
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(title,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall),
+                  );
+                }),
+              ),
           ],
         ),
       ),
@@ -590,11 +665,26 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
         ),
       );
     }
-    return Column(
-      children: listed
-          .map((e) => _eventTile(Map<String, dynamic>.from(e), canManage))
-          .toList(),
-    );
+    return LayoutBuilder(builder: (context, bounds) {
+      final columns = EduFlowResponsive.directoryColumns(
+          bounds.maxWidth, MediaQuery.textScalerOf(context).scale(14),
+          minimumCardWidth: 320, maxColumns: 3);
+      final width =
+          EduFlowResponsive.directoryCardWidth(bounds.maxWidth, columns);
+      return Wrap(
+        alignment: listed.length < columns
+            ? WrapAlignment.start
+            : WrapAlignment.center,
+        spacing: EduFlowResponsive.directoryGap,
+        runSpacing: 8,
+        children: [
+          for (final e in listed)
+            SizedBox(
+                width: width,
+                child: _eventTile(Map<String, dynamic>.from(e), canManage)),
+        ],
+      );
+    });
   }
 
   Widget _eventTile(Map<String, dynamic> event, bool canManage) {
@@ -610,28 +700,67 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
         ? null
         : '${event['start_time']}${event['end_time'] != null ? ' – ${event['end_time']}' : ''}';
 
+    Future<void> openRecord() async {
+      await showReadOnlyRecord(context,
+          heading: 'Calendar details',
+          titleHeroTag:
+              event['id'] == null ? null : 'calendar-event-${event['id']}',
+          title: '${event['title']}',
+          icon: Icons.event_note_rounded,
+          fields: {
+            'Type': _typeLabels[type] ?? type,
+            'Dates': range,
+            'Time': time ?? (event['all_day'] == true ? 'All day' : null),
+            'Location': event['location'],
+            'Description': event['description'],
+            'Audience':
+                event['audience'] == 'all' ? 'Everyone' : event['audience']
+          },
+          canEdit: canManage,
+          canDelete: canManage,
+          onEdit: canManage ? () => _openForm(existing: event) : null,
+          onDelete: canManage ? () => _delete(event) : null);
+    }
+
+    final Widget? menu = canManage
+        ? PopupMenuButton<String>(
+            onSelected: (value) {
+              if (value == 'edit') _openForm(existing: event);
+              if (value == 'delete') _delete(event);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                  value: 'edit',
+                  child: EduFlowActionLabel(
+                      icon: Icons.edit_outlined, label: 'Edit')),
+              PopupMenuItem(
+                  value: 'delete',
+                  child: EduFlowActionLabel(
+                      icon: Icons.delete_outline, label: 'Delete')),
+            ],
+          )
+        : null;
+    final image = EduFlowEventCover.resolve(event);
+    if (image != null) {
+      return EduFlowEventCover(
+        image: image,
+        title: '${event['title']}',
+        type: _typeLabels[type] ?? type,
+        date: [range, if (time != null) time].join(' · '),
+        color: color,
+        description: event['description']?.toString(),
+        location: event['location']?.toString(),
+        heroTag: event['id'] == null ? null : 'calendar-event-${event['id']}',
+        published: event['is_published'] != false,
+        sampleCover: event['preview_cover_asset'] != null,
+        menu: menu,
+        onTap: openRecord,
+      );
+    }
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        onTap: () async {
-          final action = await showReadOnlyRecord(context,
-              heading: 'Calendar details',
-              title: '${event['title']}',
-              icon: Icons.event_note_rounded,
-              fields: {
-                'Type': _typeLabels[type] ?? type,
-                'Dates': range,
-                'Time': time ?? (event['all_day'] == true ? 'All day' : null),
-                'Location': event['location'],
-                'Description': event['description'],
-                'Audience': event['audience']
-              },
-              canEdit: canManage,
-              canDelete: canManage);
-          if (!mounted) return;
-          if (action == RecordPageAction.edit) await _openForm(existing: event);
-          if (action == RecordPageAction.delete) await _delete(event);
-        },
+        onTap: openRecord,
         leading: CircleAvatar(
           radius: 16,
           backgroundColor: color.withValues(alpha: 0.15),
@@ -649,8 +778,11 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
             color: color,
           ),
         ),
-        title: Text('${event['title']}',
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+        title: EduFlowRecordTitle(
+            title: '${event['title']}',
+            tag: event['id'] == null ? null : 'calendar-event-${event['id']}',
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+            maxLines: 2),
         subtitle: Text([
           _typeLabels[type] ?? type,
           range,
@@ -660,18 +792,7 @@ class _HolidaysEventsScreenState extends State<HolidaysEventsScreen> {
           if (event['location'] != null && '${event['location']}'.isNotEmpty)
             '${event['location']}',
         ].join(' · ')),
-        trailing: canManage
-            ? PopupMenuButton<String>(
-                onSelected: (value) {
-                  if (value == 'edit') _openForm(existing: event);
-                  if (value == 'delete') _delete(event);
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete')),
-                ],
-              )
-            : null,
+        trailing: menu,
       ),
     );
   }
@@ -971,8 +1092,14 @@ class _EventFormDialogState extends State<_EventFormDialog> {
             TextButton(
                 onPressed: () => Navigator.of(context).maybePop(),
                 child: const Text('Cancel')),
-            FilledButton(
-                onPressed: _submit, child: Text(isEdit ? 'Save' : 'Add')),
+            FilledButton.icon(
+                icon: EduFlowIcon(
+                    isEdit ? Icons.save_outlined : Icons.add_rounded),
+                onPressed:
+                    _title.text.trim().isEmpty || _endDate.isBefore(_startDate)
+                        ? null
+                        : _submit,
+                label: Text(isEdit ? 'Save' : 'Add')),
           ],
         ));
   }

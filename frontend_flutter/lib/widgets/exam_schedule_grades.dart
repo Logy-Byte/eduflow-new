@@ -1,9 +1,13 @@
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:eduflow_app/widgets/eduflow_date_picker.dart';
 import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
 import 'academic_page.dart';
+import 'module_directory_row.dart';
+import 'service_directory_controls.dart';
+import 'eduflow_paginator.dart';
 import 'eduflow_edit_guard.dart';
 
 final _clock = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
@@ -32,41 +36,132 @@ Future<ScheduleAction?> showSchedulesDialog(
   required List<dynamic> subjects,
   required bool canManage,
   required bool canGrade,
+  Future<void> Function(BuildContext, Map<String, dynamic>)? onGrades,
 }) {
   String nameOf(List<dynamic> list, dynamic id, String Function(dynamic) f) {
     for (final x in list) {
       if (x['id'] == id) return f(x);
     }
-    return '#$id';
+    return 'Not specified';
   }
 
+  var query = '';
+  var page = 0;
+  var pageSize = 20;
   return openAcademicPage<ScheduleAction>(
       context,
-      (ctx) => AcademicPage(title: '$examName: schedule', children: [
-            if (canManage)
-              FilledButton.icon(
-                  onPressed: () =>
-                      Navigator.pop(ctx, const ScheduleAction.add()),
-                  icon: const EduFlowIcon(Icons.add_rounded),
-                  label: const Text('Add paper')),
-            if (schedules.isEmpty)
-              const Text('No papers are scheduled for this exam yet.'),
-            for (final s in schedules)
-              Card(
-                  child: ListTile(
-                      title: Text(nameOf(
-                          subjects, s['subject_id'], (x) => '${x['name']}')),
-                      subtitle: Text(
-                          "${nameOf(classes, s['class_id'], (x) => '${x['name']} - ${x['section']}')} · ${s['exam_date']} ${s['start_time']}-${s['end_time']} · max ${s['max_marks']}, pass ${s['passing_marks']}"),
-                      trailing: canGrade
-                          ? TextButton(
-                              child: const Text('Grades'),
-                              onPressed: () => Navigator.pop(
-                                  ctx,
-                                  ScheduleAction.grades(
-                                      Map<String, dynamic>.from(s as Map))))
-                          : null)),
-          ]));
+      (routeCtx) => StatefulBuilder(builder: (ctx, setState) {
+            String subject(Map s) => (s['subject_name'] ??
+                    nameOf(subjects, s['subject_id'], (x) => '${x['name']}'))
+                .toString();
+            String className(Map s) => (s['class_name'] ??
+                    nameOf(
+                        classes,
+                        s['class_id'],
+                        (x) => [x['name'], x['section']]
+                            .where((v) => v != null && v.toString().isNotEmpty)
+                            .join(' - ')))
+                .toString();
+            final records = schedules
+                .whereType<Map>()
+                .where((s) => [subject(s), className(s), s['exam_date']].any(
+                    (v) =>
+                        v
+                            ?.toString()
+                            .toLowerCase()
+                            .contains(query.trim().toLowerCase()) ==
+                        true))
+                .toList();
+            final activePage = page
+                .clamp(
+                    0, records.isEmpty ? 0 : (records.length - 1) ~/ pageSize)
+                .toInt();
+            final rows = records.skip(activePage * pageSize).take(pageSize);
+            Future<void> open(Map s) async {
+              final selected = await openAcademicPage<bool>(
+                  ctx,
+                  (detailCtx) => AcademicPage(title: subject(s), children: [
+                        AcademicFact('Class', className(s)),
+                        AcademicFact('Date',
+                            (s['exam_date'] ?? 'Not specified').toString()),
+                        AcademicFact('Starts',
+                            (s['start_time'] ?? 'Not specified').toString()),
+                        AcademicFact('Ends',
+                            (s['end_time'] ?? 'Not specified').toString()),
+                        AcademicFact('Maximum marks',
+                            (s['max_marks'] ?? 'Not specified').toString()),
+                        AcademicFact('Passing marks',
+                            (s['passing_marks'] ?? 'Not specified').toString()),
+                        if (canGrade && s['id'] != null)
+                          FilledButton.icon(
+                              onPressed: () async {
+                                if (onGrades != null) {
+                                  await onGrades(
+                                      detailCtx, Map<String, dynamic>.from(s));
+                                } else {
+                                  Navigator.pop(detailCtx, true);
+                                }
+                              },
+                              icon: const EduFlowIcon(Icons.grade_outlined),
+                              label: const Text('Grades')),
+                      ]));
+              if (selected == true && ctx.mounted)
+                Navigator.pop(routeCtx,
+                    ScheduleAction.grades(Map<String, dynamic>.from(s)));
+            }
+
+            return AcademicPage(title: '$examName: schedule', children: [
+              ServiceDirectorySearch(
+                  hint: 'Search exam papers…',
+                  onChanged: (value) => setState(() {
+                        query = value;
+                        page = 0;
+                      })),
+              const SizedBox(height: 10),
+              if (canManage)
+                FilledButton.icon(
+                    onPressed: () =>
+                        Navigator.pop(routeCtx, const ScheduleAction.add()),
+                    icon: const EduFlowIcon(Icons.add_rounded),
+                    label: const Text('Add paper')),
+              if (records.isEmpty)
+                Text(query.trim().isEmpty
+                    ? 'No papers are scheduled for this exam yet.'
+                    : 'No matching papers.'),
+              for (final s in rows)
+                ModuleDirectoryRow(
+                  title: subject(s),
+                  caption: className(s),
+                  icon: Icons.description_outlined,
+                  menuTooltip: 'Paper actions',
+                  onOpen: () => open(s),
+                  actions: [
+                    if (canGrade && s['id'] != null)
+                      ModuleDirectoryAction(Icons.grade_outlined, 'Grades',
+                          () async {
+                        if (onGrades != null) {
+                          await onGrades(ctx, Map<String, dynamic>.from(s));
+                        } else {
+                          Navigator.pop(
+                              routeCtx,
+                              ScheduleAction.grades(
+                                  Map<String, dynamic>.from(s)));
+                        }
+                      }),
+                  ],
+                ),
+              if (records.length > 10)
+                EduFlowPaginator(
+                    totalItems: records.length,
+                    page: activePage,
+                    pageSize: pageSize,
+                    onPageChanged: (n) => setState(() => page = n),
+                    onPageSizeChanged: (n) => setState(() {
+                          pageSize = n;
+                          page = 0;
+                        })),
+            ]);
+          }));
 }
 
 /// Add one paper to an exam. Returns the values to send (without exam_id).
@@ -76,7 +171,7 @@ Future<Map<String, dynamic>?> showScheduleForm(
   required List<dynamic> subjects,
   DateTime? today,
 }) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _ScheduleForm(
         classes: classes, subjects: subjects, today: today ?? DateTime.now()),
@@ -104,6 +199,23 @@ class _ScheduleFormState extends State<_ScheduleForm> {
   int? _classId;
   int? _subjectId;
   DateTime? _date;
+  bool get _validSchedule {
+    final max = double.tryParse(_max.text.trim()),
+        pass = double.tryParse(_pass.text.trim());
+    return _classId != null &&
+        _subjectId != null &&
+        _date != null &&
+        _clock.hasMatch(_start.text.trim()) &&
+        _clock.hasMatch(_end.text.trim()) &&
+        _end.text.trim().compareTo(_start.text.trim()) > 0 &&
+        max != null &&
+        max.isFinite &&
+        max > 0 &&
+        pass != null &&
+        pass.isFinite &&
+        pass >= 0 &&
+        pass <= max;
+  }
 
   @override
   void dispose() {
@@ -136,7 +248,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                   value: _classId,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: 'Class',
+                    label: StudentFormLabel('Class', required: true),
                     prefixIcon: EduFlowIcon(Icons.school_outlined, size: 20),
                   ),
                   items: widget.classes
@@ -148,6 +260,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                     _classId = v;
                     _subjectId = null;
                   }),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) => v == null ? 'Choose a class' : null,
                 ),
                 const SizedBox(height: 14),
@@ -155,7 +268,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                   value: _subjectId,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: 'Subject',
+                    label: StudentFormLabel('Subject', required: true),
                     prefixIcon: EduFlowIcon(Icons.menu_book_outlined, size: 20),
                   ),
                   items: subjects
@@ -163,10 +276,12 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                           value: s['id'] as int, child: Text('${s['name']}')))
                       .toList(),
                   onChanged: (v) => setState(() => _subjectId = v),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) => v == null ? 'Choose a subject' : null,
                 ),
                 const SizedBox(height: 14),
                 FormField<DateTime>(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (_) =>
                       _date == null ? 'Choose the exam date' : null,
                   builder: (state) => Container(
@@ -199,8 +314,7 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                'Exam Date',
+                              DefaultTextStyle.merge(
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w500,
@@ -211,6 +325,8 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                                           .onSurface
                                           .withOpacity(0.6),
                                 ),
+                                child: const StudentFormLabel('Exam Date',
+                                    required: true),
                               ),
                               const SizedBox(height: 2),
                               Text(
@@ -259,11 +375,12 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                 TextFormField(
                   controller: _start,
                   decoration: const InputDecoration(
-                    labelText: 'Start time',
+                    label: StudentFormLabel('Start time', required: true),
                     hintText: '09:00',
                     prefixIcon:
                         EduFlowIcon(Icons.access_time_rounded, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) => _clock.hasMatch((v ?? '').trim())
                       ? null
                       : 'Use 24 hour time like 09:00',
@@ -272,10 +389,11 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                 TextFormField(
                   controller: _end,
                   decoration: const InputDecoration(
-                    labelText: 'End time',
+                    label: StudentFormLabel('End time', required: true),
                     hintText: '12:00',
                     prefixIcon: EduFlowIcon(Icons.timer_off_outlined, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) {
                     final e = (v ?? '').trim();
                     if (!_clock.hasMatch(e))
@@ -293,10 +411,11 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                    labelText: 'Maximum marks',
+                    label: StudentFormLabel('Maximum marks', required: true),
                     hintText: 'e.g. 100',
                     prefixIcon: EduFlowIcon(Icons.grade_outlined, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) {
                     final n = double.tryParse((v ?? '').trim());
                     return (n == null || !n.isFinite || n <= 0)
@@ -310,11 +429,12 @@ class _ScheduleFormState extends State<_ScheduleForm> {
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                    labelText: 'Passing marks',
+                    label: StudentFormLabel('Passing marks', required: true),
                     hintText: 'e.g. 35',
                     prefixIcon: EduFlowIcon(Icons.check_circle_outline_rounded,
                         size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) {
                     final n = double.tryParse((v ?? '').trim());
                     final m = double.tryParse(_max.text.trim());
@@ -335,19 +455,25 @@ class _ScheduleFormState extends State<_ScheduleForm> {
             ),
             const SizedBox(width: 8),
             FilledButton(
-              onPressed: () {
-                if (!_key.currentState!.validate()) return;
-                Navigator.pop(context, {
-                  'class_id': _classId,
-                  'subject_id': _subjectId,
-                  'exam_date': _ymd(_date!),
-                  'start_time': _start.text.trim(),
-                  'end_time': _end.text.trim(),
-                  'max_marks': double.parse(_max.text.trim()),
-                  'passing_marks': double.parse(_pass.text.trim()),
-                });
-              },
-              child: const Text('Add'),
+              onPressed: !_validSchedule
+                  ? null
+                  : () {
+                      if (!_key.currentState!.validate()) return;
+                      Navigator.pop(context, {
+                        'class_id': _classId,
+                        'subject_id': _subjectId,
+                        'exam_date': _ymd(_date!),
+                        'start_time': _start.text.trim(),
+                        'end_time': _end.text.trim(),
+                        'max_marks': double.parse(_max.text.trim()),
+                        'passing_marks': double.parse(_pass.text.trim()),
+                      });
+                    },
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                EduFlowIcon(Icons.add, size: 18),
+                SizedBox(width: 8),
+                Flexible(child: Text('Add'))
+              ]),
             ),
           ],
         ));
@@ -364,7 +490,7 @@ Future<List<Map<String, dynamic>>?> showGradeEntry(
   required List<dynamic> students,
   required List<dynamic> existing,
 }) {
-  return showEduFlowPage<List<Map<String, dynamic>>>(
+  return showEduFlowForm<List<Map<String, dynamic>>>(
     context: context,
     builder: (ctx) => _GradeEntry(
         title: title,
@@ -394,6 +520,15 @@ class _GradeEntryState extends State<_GradeEntry> {
   bool _dirty = false;
   final Map<int, TextEditingController> _marks = {};
   final Map<int, TextEditingController> _letter = {};
+  bool get _validMarks =>
+      widget.maxMarks.isFinite &&
+      widget.maxMarks > 0 &&
+      _marks.values.every((c) {
+        final t = c.text.trim();
+        final n = double.tryParse(t);
+        return t.isEmpty ||
+            (n != null && n.isFinite && n >= 0 && n <= widget.maxMarks);
+      });
 
   @override
   void initState() {
@@ -460,7 +595,12 @@ class _GradeEntryState extends State<_GradeEntry> {
                                         final id = s['id'] as int;
                                         if (n == null ||
                                             !n.isFinite ||
-                                            widget.maxMarks <= 0) return;
+                                            n < 0 ||
+                                            n > widget.maxMarks ||
+                                            widget.maxMarks <= 0) {
+                                          _letter[id]!.clear();
+                                          return;
+                                        }
                                         final pct = n / widget.maxMarks * 100;
                                         final letter = pct >= 90
                                             ? 'A+'
@@ -477,6 +617,8 @@ class _GradeEntryState extends State<_GradeEntry> {
                                                                 : 'F';
                                         _letter[id]!.text = letter;
                                       },
+                                      autovalidateMode:
+                                          AutovalidateMode.onUserInteraction,
                                       validator: (v) {
                                         final t = (v ?? '').trim();
                                         if (t.isEmpty) return null;
@@ -516,22 +658,28 @@ class _GradeEntryState extends State<_GradeEntry> {
                 child: const Text('Cancel')),
             if (widget.students.isNotEmpty)
               FilledButton(
-                onPressed: () {
-                  if (!_key.currentState!.validate()) return;
-                  final out = <Map<String, dynamic>>[];
-                  for (final s in widget.students) {
-                    final id = s['id'] as int;
-                    final m = _marks[id]!.text.trim();
-                    if (m.isEmpty) continue;
-                    out.add({
-                      'student_id': id,
-                      'marks_obtained': double.parse(m),
-                      'grade_letter': _letter[id]!.text.trim(),
-                    });
-                  }
-                  Navigator.pop(context, out);
-                },
-                child: const Text('Save marks'),
+                onPressed: !_validMarks
+                    ? null
+                    : () {
+                        if (!_key.currentState!.validate()) return;
+                        final out = <Map<String, dynamic>>[];
+                        for (final s in widget.students) {
+                          final id = s['id'] as int;
+                          final m = _marks[id]!.text.trim();
+                          if (m.isEmpty) continue;
+                          out.add({
+                            'student_id': id,
+                            'marks_obtained': double.parse(m),
+                            'grade_letter': _letter[id]!.text.trim(),
+                          });
+                        }
+                        Navigator.pop(context, out);
+                      },
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                  EduFlowIcon(Icons.save_outlined, size: 18),
+                  SizedBox(width: 8),
+                  Flexible(child: Text('Save marks'))
+                ]),
               ),
           ],
         ));

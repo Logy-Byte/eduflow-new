@@ -1,3 +1,4 @@
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
@@ -6,6 +7,8 @@ import 'eduflow_keyboard_aware.dart';
 import 'eduflow_scroll_fab.dart';
 import 'eduflow_paginator.dart';
 import 'rounded_expandable_search.dart';
+import 'module_directory_row.dart';
+import 'read_only_record_page.dart';
 
 /// Full-screen directory: records stay visible on return from Add Room.
 Future<void> showRoomsPage(
@@ -49,7 +52,6 @@ class _RoomsPageState extends State<_RoomsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final query = _query.trim().toLowerCase();
     final filtered = _rooms
         .whereType<Map>()
@@ -65,7 +67,9 @@ class _RoomsPageState extends State<_RoomsPage> {
     final visible = filtered.skip(page * _pageSize).take(_pageSize).toList();
     return EduFlowScrollFabScope(
         child: Scaffold(
-            appBar: AppBar(leading: EduFlowBackButton.maybe(context), title: const Text('Rooms')),
+            appBar: AppBar(
+                leading: EduFlowBackButton.maybe(context),
+                title: const Text('Rooms')),
             body: EduFlowKeyboardAware(
                 child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
@@ -87,43 +91,22 @@ class _RoomsPageState extends State<_RoomsPage> {
                       child: Center(child: Text('No rooms found.')))
                 else
                   for (final r in visible)
-                    Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                EduFlowGlyph(
-                                    name: 'MeetingRoom',
-                                    size: 24,
-                                    color: cs.primary),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                    child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                      Text('${r['room_number'] ?? '—'}',
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w700)),
-                                      const SizedBox(height: 6),
-                                      Wrap(
-                                          spacing: 12,
-                                          runSpacing: 6,
-                                          children: [
-                                            _roomValue(
-                                                'Building01', r['building']),
-                                            _roomValue('School',
-                                                r['room_type'] ?? 'classroom'),
-                                            _roomValue(
-                                                'Chair01',
-                                                r['capacity'] == null
-                                                    ? null
-                                                    : '${r['capacity']} seats'),
-                                          ])
-                                    ])),
-                              ])),
+                    ModuleDirectoryRow(
+                      title: (r['room_number'] ?? 'Room').toString(),
+                      caption: (r['building'] ?? 'Room').toString(),
+                      icon: Icons.meeting_room_outlined,
+                      menuTooltip: 'Room actions',
+                      onOpenWithIdentity: (identity) => showReadOnlyRecord(
+                          context,
+                          heading: 'Room details',
+                          titleHeroTag: identity,
+                          title: (r['room_number'] ?? 'Room').toString(),
+                          icon: Icons.meeting_room_outlined,
+                          fields: {
+                            'Building': r['building'],
+                            'Type': r['room_type'],
+                            'Capacity': r['capacity'],
+                          }),
                     ),
                 if (filtered.length > _pageSize || filtered.length > 10)
                   EduFlowPaginator(
@@ -148,21 +131,6 @@ class _RoomsPageState extends State<_RoomsPage> {
                     label: const Text('Add room'))
                 : null));
   }
-
-  Widget _roomValue(String glyph, dynamic value) =>
-      Row(mainAxisSize: MainAxisSize.min, children: [
-        EduFlowGlyph(
-            name: glyph,
-            size: 16,
-            color: Theme.of(context).colorScheme.onSurfaceVariant),
-        const SizedBox(width: 4),
-        Flexible(
-            child: Text(
-                value?.toString().trim().isNotEmpty == true
-                    ? value.toString()
-                    : '—',
-                style: Theme.of(context).textTheme.bodySmall)),
-      ]);
 }
 
 /// Add a room. Returns the request body, or null if cancelled.
@@ -172,7 +140,7 @@ Future<Map<String, dynamic>?> showRoomForm(BuildContext context) {
   final capacity = TextEditingController(text: '40');
   final key = GlobalKey<FormState>();
   String type = 'classroom';
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, set) => EduFlowDirtyGuard(
@@ -192,11 +160,13 @@ Future<Map<String, dynamic>?> showRoomForm(BuildContext context) {
                   controller: number,
                   onChanged: (_) => set(() {}),
                   decoration: const InputDecoration(
-                    labelText: 'Room number or name *',
+                    label:
+                        StudentFormLabel('Room number or name', required: true),
                     hintText: 'e.g. 101 or Physics Lab',
                     prefixIcon:
                         EduFlowIcon(Icons.meeting_room_outlined, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) =>
                       (v ?? '').trim().isEmpty ? 'Enter a room number' : null,
                 ),
@@ -216,10 +186,11 @@ Future<Map<String, dynamic>?> showRoomForm(BuildContext context) {
                   onChanged: (_) => set(() {}),
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: 'Seats *',
+                    label: StudentFormLabel('Seats', required: true),
                     hintText: 'e.g. 40',
                     prefixIcon: EduFlowIcon(Icons.chair_outlined, size: 20),
                   ),
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   validator: (v) {
                     final n = int.tryParse((v ?? '').trim());
                     return (n == null || n < 1 || n > 5000)

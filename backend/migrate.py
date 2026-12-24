@@ -12,6 +12,8 @@ async def init_db_schema():
     print("[EduFlow Migration] Ensuring all tables exist via Base.metadata.create_all...")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Nullable, backwards-compatible palette preference; existing subjects retain automatic colors.
+        await conn.exec_driver_sql("ALTER TABLE subjects ADD COLUMN IF NOT EXISTS color_key VARCHAR(16)")
         # Ensure new DNS columns exist on existing databases
         await conn.exec_driver_sql(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret VARCHAR(64)"

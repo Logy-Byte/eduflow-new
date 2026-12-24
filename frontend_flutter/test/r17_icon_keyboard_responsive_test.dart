@@ -316,6 +316,13 @@ void main() {
       await t.scrollUntilVisible(find.byType(EduFlowPaginator), 250,
           scrollable: scrollable);
       await t.ensureVisible(find.byTooltip('Next page'));
+      await t.pumpAndSettle();
+      if (find.byTooltip('Next page').hitTestable().evaluate().isEmpty) {
+        await t.scrollUntilVisible(find.byTooltip('Next page'), 120,
+            scrollable: scrollable);
+        await t.pumpAndSettle();
+      }
+      expect(find.byTooltip('Next page').hitTestable(), findsOneWidget);
       expect(t.getRect(find.byType(EduFlowPaginator)).top,
           greaterThanOrEqualTo(t.getRect(find.text('Subject 20')).bottom));
       await t.tap(find.byTooltip('Next page'));

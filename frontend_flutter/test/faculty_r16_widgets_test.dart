@@ -102,6 +102,8 @@ void main() {
           scrollable: vertical);
       expect(find.text('1–20 of 25'), findsOneWidget);
       await t.ensureVisible(find.byTooltip('Next page'));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Next page').hitTestable(), findsOneWidget);
       await t.tap(find.byTooltip('Next page'));
       await t.pumpAndSettle();
       expect(find.text('Faculty 21'), findsOneWidget);

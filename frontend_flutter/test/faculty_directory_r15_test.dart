@@ -182,13 +182,13 @@ void main() {
         expect(find.text('2025'), findsWidgets);
         expect(find.text('2025-12-01'), findsOneWidget);
         await _tab(t, 'Payroll & Activity');
-        await t.scrollUntilVisible(find.text('Month: 2026-01'), 160,
+        await t.scrollUntilVisible(find.text('January 2026 payslip'), 160,
             scrollable: vertical.first);
-        expect(find.text('Month: 2026-01'), findsOneWidget);
-        expect(find.text('Gross: ₹12000 · Net: ₹11000'), findsOneWidget);
-        await t.scrollUntilVisible(find.text('Month: 2025-12'), 160,
+        expect(find.text('January 2026 payslip'), findsOneWidget);
+        expect(find.text('Gross: ₹12,000 · Net: ₹11,000'), findsOneWidget);
+        await t.scrollUntilVisible(find.text('December 2025 payslip'), 160,
             scrollable: vertical.first);
-        expect(find.text('Month: 2025-12'), findsOneWidget);
+        expect(find.text('December 2025 payslip'), findsOneWidget);
         await t.pageBack();
         await t.pumpAndSettle();
         if (manage) {

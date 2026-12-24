@@ -42,7 +42,7 @@ void main() {
         (t) async {
       await _pump(t, {'assignments.submit'}, width: width, dark: width == 320);
       expect(find.text('4 submissions'), findsNothing);
-      expect(find.byTooltip('Edit assignment'), findsNothing);
+      expect(find.byTooltip('Assignment actions'), findsNothing);
       await t.tap(find.text('Homework'));
       await t.pumpAndSettle();
       expect(find.text('Assignment details'), findsOneWidget);
@@ -65,8 +65,15 @@ void main() {
         (t) async {
       await _pump(t, {'exams.manage', 'exams.grade'},
           width: width, dark: width == 320, exam: true);
-      expect(find.byTooltip('Edit exam'), findsOneWidget);
-      expect(find.byTooltip('Delete exam'), findsOneWidget);
+      final actions = find.byTooltip('Exam actions');
+      expect(actions, findsOneWidget);
+      await t.tap(actions);
+      await t.pumpAndSettle();
+      expect(find.text('Edit exam'), findsOneWidget);
+      expect(find.text('Delete exam'), findsOneWidget);
+      // Selecting the record should still open detail; close the popup first.
+      Navigator.of(t.element(find.text('Edit exam'))).pop();
+      await t.pumpAndSettle();
       await t.tap(find.text('Midterm Mathematics Exam'));
       await t.pumpAndSettle();
       expect(find.text('Examination details'), findsOneWidget);

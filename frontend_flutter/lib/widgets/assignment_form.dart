@@ -1,3 +1,4 @@
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_search_select.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:eduflow_app/widgets/eduflow_date_picker.dart';
@@ -15,7 +16,7 @@ Future<Map<String, dynamic>?> showAssignmentForm(
   required List<dynamic> subjects,
   Map<String, dynamic>? initial,
 }) {
-  return showEduFlowPage<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) =>
         _AssignmentForm(classes: classes, subjects: subjects, initial: initial),
@@ -74,6 +75,18 @@ class _AssignmentFormState extends State<_AssignmentForm> {
       .toList();
 
   bool _dateMissing = false;
+  bool get _valid {
+    final marks = double.tryParse(_marks.text.trim());
+    return _title.text.trim().isNotEmpty &&
+        _classId != null &&
+        _subjectId != null &&
+        _subjectChoices.any((s) => s['id'] == _subjectId) &&
+        _due != null &&
+        marks != null &&
+        marks.isFinite &&
+        marks > 0 &&
+        marks <= 10000;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -100,15 +113,16 @@ class _AssignmentFormState extends State<_AssignmentForm> {
           body: Form(
             key: _key,
             onChanged: () => setState(() => _dirty = true),
-            autovalidateMode: AutovalidateMode.onUserInteraction,
+            autovalidateMode: AutovalidateMode.onUnfocus,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextFormField(
                   controller: _title,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   decoration: const InputDecoration(
-                    labelText: 'Title',
+                    label: StudentFormLabel('Title', required: true),
                     prefixIcon: EduFlowIcon(Icons.edit_note_rounded, size: 20),
                   ),
                   validator: (v) =>
@@ -119,7 +133,7 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                   value: _classId,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: 'Class',
+                    label: StudentFormLabel('Class', required: true),
                     prefixIcon: EduFlowIcon(Icons.school_outlined, size: 20),
                   ),
                   items: [
@@ -130,6 +144,7 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                   ],
                   validator: (v) => v == null ? 'Choose a class' : null,
                   onChanged: (v) => setState(() {
+                    _dirty = true;
                     _classId = v;
                     if (_subjectId != null &&
                         !_subjectChoices.any((s) => s['id'] == _subjectId)) {
@@ -142,7 +157,7 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                   value: _subjectId,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: 'Subject',
+                    label: StudentFormLabel('Subject', required: true),
                     prefixIcon: EduFlowIcon(Icons.menu_book_outlined, size: 20),
                   ),
                   items: [
@@ -151,7 +166,10 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                           value: s['id'] as int, child: Text('${s['name']}')),
                   ],
                   validator: (v) => v == null ? 'Choose a subject' : null,
-                  onChanged: (v) => setState(() => _subjectId = v),
+                  onChanged: (v) => setState(() {
+                    _dirty = true;
+                    _subjectId = v;
+                  }),
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
@@ -166,10 +184,11 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                 const SizedBox(height: 14),
                 TextFormField(
                   controller: _marks,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                    labelText: 'Maximum marks',
+                    label: StudentFormLabel('Maximum marks', required: true),
                     prefixIcon: EduFlowIcon(Icons.grade_outlined, size: 20),
                   ),
                   validator: (v) {
@@ -210,8 +229,7 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Due Date',
+                            DefaultTextStyle.merge(
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
@@ -222,6 +240,8 @@ class _AssignmentFormState extends State<_AssignmentForm> {
                                         .onSurface
                                         .withOpacity(0.6),
                               ),
+                              child: const StudentFormLabel('Due Date',
+                                  required: true),
                             ),
                             const SizedBox(height: 2),
                             Text(
@@ -284,21 +304,30 @@ class _AssignmentFormState extends State<_AssignmentForm> {
             ),
             const SizedBox(width: 8),
             FilledButton(
-              onPressed: () {
-                final ok = _key.currentState!.validate();
-                if (_due == null) setState(() => _dateMissing = true);
-                if (!ok || _due == null) return;
-                Navigator.pop(context, {
-                  'class_id': _classId,
-                  'subject_id': _subjectId,
-                  'title': _title.text.trim(),
-                  'description':
-                      _desc.text.trim().isEmpty ? null : _desc.text.trim(),
-                  'due_date': _due!.toIso8601String(),
-                  'max_marks': double.parse(_marks.text.trim()),
-                });
-              },
-              child: Text(editing ? 'Save' : 'Publish'),
+              onPressed: !_valid
+                  ? null
+                  : () {
+                      final ok = _key.currentState!.validate();
+                      if (_due == null) setState(() => _dateMissing = true);
+                      if (!ok || _due == null) return;
+                      Navigator.pop(context, {
+                        'class_id': _classId,
+                        'subject_id': _subjectId,
+                        'title': _title.text.trim(),
+                        'description': _desc.text.trim().isEmpty
+                            ? null
+                            : _desc.text.trim(),
+                        'due_date': _due!.toIso8601String(),
+                        'max_marks': double.parse(_marks.text.trim()),
+                      });
+                    },
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                EduFlowIcon(
+                    editing ? Icons.save_outlined : Icons.publish_outlined,
+                    size: 18),
+                const SizedBox(width: 8),
+                Flexible(child: Text(editing ? 'Save' : 'Publish'))
+              ]),
             ),
           ],
         ));

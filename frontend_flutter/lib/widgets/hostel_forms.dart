@@ -1,10 +1,14 @@
+import 'package:eduflow_app/widgets/eduflow_search_select.dart';
+import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
+import 'eduflow_edit_guard.dart';
+import 'student_form_controls.dart';
 
 /// Add or edit a hostel block. Pass [initial] to edit.
 Future<Map<String, dynamic>?> showHostelBlockForm(BuildContext context,
     {Map<String, dynamic>? initial}) {
-  return showEduFlowModal<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _BlockForm(initial: initial),
   );
@@ -13,7 +17,7 @@ Future<Map<String, dynamic>?> showHostelBlockForm(BuildContext context,
 /// Add a room to a block, or correct its number and floor.
 Future<Map<String, dynamic>?> showHostelRoomForm(BuildContext context,
     {Map<String, dynamic>? initial}) {
-  return showEduFlowModal<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _RoomForm(initial: initial),
   );
@@ -25,7 +29,7 @@ Future<Map<String, dynamic>?> showBedAllocationForm(
   required List<dynamic> students,
   required String bedLabel,
 }) {
-  return showEduFlowModal<Map<String, dynamic>>(
+  return showEduFlowForm<Map<String, dynamic>>(
     context: context,
     builder: (ctx) => _BedForm(students: students, bedLabel: bedLabel),
   );
@@ -54,68 +58,78 @@ class _BlockFormState extends State<_BlockForm> {
   @override
   Widget build(BuildContext context) {
     final editing = widget.initial != null;
-    return EduFlowFormSheet(
-      title: editing ? 'Edit block' : 'Add block',
-      subtitle: 'A hostel building, and who it houses',
-      icon: Icons.apartment_rounded,
-      body: Form(
-        key: _key,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextFormField(
-              controller: _name,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Block name',
-                hintText: 'e.g. Ganga Block',
-                prefixIcon: Icon(Icons.apartment_rounded, size: 20),
-              ),
-              validator: (v) => (v == null || v.trim().isEmpty)
-                  ? 'Enter a block name'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String?>(
-              value: _gender,
-              decoration: const InputDecoration(
-                labelText: 'Houses (optional)',
-                prefixIcon: Icon(Icons.people_outline_rounded, size: 20),
-              ),
-              items: const [
-                DropdownMenuItem<String?>(
-                    value: null, child: Text('Not set')),
-                DropdownMenuItem<String?>(
-                    value: 'boys', child: Text('Boys')),
-                DropdownMenuItem<String?>(
-                    value: 'girls', child: Text('Girls')),
-                DropdownMenuItem<String?>(
-                    value: 'mixed', child: Text('Mixed')),
+    return EduFlowDirtyGuard(
+        dirty: _name.text != (widget.initial?['name']?.toString() ?? '') ||
+            _gender != widget.initial?['gender']?.toString(),
+        child: EduFlowFormSheet(
+          title: editing ? 'Edit block' : 'Add block',
+          subtitle: 'A hostel building, and who it houses',
+          icon: Icons.apartment_rounded,
+          body: Form(
+            key: _key,
+            onChanged: () => setState(() {}),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    label: StudentFormLabel('Block name', required: true),
+                    hintText: 'e.g. Ganga Block',
+                    prefixIcon: EduFlowIcon(Icons.apartment_rounded, size: 20),
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Enter a block name'
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                EduFlowSearchSelect<String?>(
+                  value: _gender,
+                  decoration: const InputDecoration(
+                    labelText: 'House type (optional)',
+                    prefixIcon:
+                        EduFlowIcon(Icons.people_outline_rounded, size: 20),
+                  ),
+                  items: const [
+                    DropdownMenuItem<String?>(
+                        value: null, child: Text('Not set')),
+                    DropdownMenuItem<String?>(
+                        value: 'boys', child: Text('Boys')),
+                    DropdownMenuItem<String?>(
+                        value: 'girls', child: Text('Girls')),
+                    DropdownMenuItem<String?>(
+                        value: 'mixed', child: Text('Mixed')),
+                  ],
+                  onChanged: (v) => setState(() => _gender = v),
+                ),
               ],
-              onChanged: (v) => setState(() => _gender = v),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              icon: EduFlowIcon(
+                  editing ? Icons.save_outlined : Icons.add_rounded),
+              onPressed: _name.text.trim().isEmpty
+                  ? null
+                  : () {
+                      if (!_key.currentState!.validate()) return;
+                      Navigator.pop(context, {
+                        'name': _name.text.trim(),
+                        'gender': _gender,
+                      });
+                    },
+              label: Text(editing ? 'Save' : 'Add block'),
             ),
           ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        const SizedBox(width: 8),
-        FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            Navigator.pop(context, {
-              'name': _name.text.trim(),
-              'gender': _gender,
-            });
-          },
-          child: Text(editing ? 'Save' : 'Add block'),
-        ),
-      ],
-    );
+        ));
   }
 }
 
@@ -131,8 +145,8 @@ class _RoomFormState extends State<_RoomForm> {
   final _key = GlobalKey<FormState>();
   late final TextEditingController _number = TextEditingController(
       text: widget.initial?['room_number']?.toString() ?? '');
-  late final TextEditingController _floor = TextEditingController(
-      text: widget.initial?['floor']?.toString() ?? '');
+  late final TextEditingController _floor =
+      TextEditingController(text: widget.initial?['floor']?.toString() ?? '');
   late final TextEditingController _capacity = TextEditingController(
       text: widget.initial?['capacity']?.toString() ?? '2');
 
@@ -147,80 +161,97 @@ class _RoomFormState extends State<_RoomForm> {
   @override
   Widget build(BuildContext context) {
     final editing = widget.initial != null;
-    return EduFlowFormSheet(
-      title: editing ? 'Edit room' : 'Add room',
-      subtitle: editing
-          ? 'The room number and floor. Its beds stay as they are.'
-          : 'The room and its beds are created together',
-      icon: Icons.meeting_room_rounded,
-      body: Form(
-        key: _key,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextFormField(
-              controller: _number,
-              decoration: const InputDecoration(
-                labelText: 'Room number',
-                hintText: 'e.g. 101',
-                prefixIcon: Icon(Icons.tag_rounded, size: 20),
-              ),
-              validator: (v) => (v == null || v.trim().isEmpty)
-                  ? 'Enter a room number'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _floor,
-              decoration: const InputDecoration(
-                labelText: 'Floor (optional)',
-                hintText: 'e.g. First floor',
-                prefixIcon: Icon(Icons.stairs_rounded, size: 20),
-              ),
-            ),
-            if (!editing) ...[
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _capacity,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Beds in the room',
-                  hintText: 'e.g. 2',
-                  prefixIcon: Icon(Icons.bed_rounded, size: 20),
+    final n = int.tryParse(_capacity.text.trim());
+    final valid = _number.text.trim().isNotEmpty &&
+        (editing || (n != null && n >= 1 && n <= 20));
+    return EduFlowDirtyGuard(
+        dirty: _number.text !=
+                (widget.initial?['room_number']?.toString() ?? '') ||
+            _floor.text != (widget.initial?['floor']?.toString() ?? '') ||
+            _capacity.text != (widget.initial?['capacity']?.toString() ?? '2'),
+        child: EduFlowFormSheet(
+          title: editing ? 'Edit room' : 'Add room',
+          subtitle: editing
+              ? 'The room number and floor. Its beds stay as they are.'
+              : 'The room and its beds are created together',
+          icon: Icons.meeting_room_rounded,
+          body: Form(
+            key: _key,
+            onChanged: () => setState(() {}),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFormField(
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  controller: _number,
+                  decoration: const InputDecoration(
+                    label: StudentFormLabel('Room number', required: true),
+                    hintText: 'e.g. 101',
+                    prefixIcon: EduFlowIcon(Icons.tag_rounded, size: 20),
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Enter a room number'
+                      : null,
                 ),
-                validator: (v) {
-                  final n = int.tryParse((v ?? '').trim());
-                  return (n == null || n < 1 || n > 20)
-                      ? 'Enter a bed count from 1 to 20'
-                      : null;
-                },
-              ),
-            ],
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _floor,
+                  decoration: const InputDecoration(
+                    labelText: 'Floor (optional)',
+                    hintText: 'e.g. First floor',
+                    prefixIcon: EduFlowIcon(Icons.stairs_rounded, size: 20),
+                  ),
+                ),
+                if (!editing) ...[
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    controller: _capacity,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      label:
+                          StudentFormLabel('Beds in the room', required: true),
+                      hintText: 'e.g. 2',
+                      prefixIcon: EduFlowIcon(Icons.bed_rounded, size: 20),
+                    ),
+                    validator: (v) {
+                      final n = int.tryParse((v ?? '').trim());
+                      return (n == null || n < 1 || n > 20)
+                          ? 'Enter a bed count from 1 to 20'
+                          : null;
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              icon: EduFlowIcon(
+                  editing ? Icons.save_outlined : Icons.add_rounded),
+              onPressed: !valid
+                  ? null
+                  : () {
+                      if (!_key.currentState!.validate()) return;
+                      final floor = _floor.text.trim();
+                      Navigator.pop(context, {
+                        'room_number': _number.text.trim(),
+                        if (editing) 'floor': floor.isEmpty ? '' : floor,
+                        if (!editing) 'floor': floor.isEmpty ? null : floor,
+                        if (!editing)
+                          'capacity': int.parse(_capacity.text.trim()),
+                      });
+                    },
+              label: Text(editing ? 'Save' : 'Add room'),
+            ),
           ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        const SizedBox(width: 8),
-        FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            final floor = _floor.text.trim();
-            Navigator.pop(context, {
-              'room_number': _number.text.trim(),
-              if (editing) 'floor': floor.isEmpty ? '' : floor,
-              if (!editing) 'floor': floor.isEmpty ? null : floor,
-              if (!editing) 'capacity': int.parse(_capacity.text.trim()),
-            });
-          },
-          child: Text(editing ? 'Save' : 'Add room'),
-        ),
-      ],
-    );
+        ));
   }
 }
 
@@ -245,53 +276,48 @@ class _BedFormState extends State<_BedForm> {
 
   @override
   Widget build(BuildContext context) {
-    return EduFlowFormSheet(
-      title: 'Allocate ${widget.bedLabel}',
-      subtitle: 'A student in another bed is moved here, not duplicated',
-      icon: Icons.bed_rounded,
-      body: Form(
-        key: _key,
-        child: Autocomplete<Map<String, dynamic>>(
-          displayStringForOption: _label,
-          optionsBuilder: (value) {
-            final query = value.text.trim().toLowerCase();
-            final all = widget.students
-                .map((s) => s as Map<String, dynamic>)
-                .toList();
-            if (query.isEmpty) return all.take(20);
-            return all
-                .where((s) => _label(s).toLowerCase().contains(query))
-                .take(20);
-          },
-          onSelected: (s) => setState(() => _student = s),
-          fieldViewBuilder: (context, controller, focusNode, onSubmit) {
-            return TextFormField(
-              controller: controller,
-              focusNode: focusNode,
+    return EduFlowDirtyGuard(
+        dirty: _student != null,
+        child: EduFlowFormSheet(
+          title: 'Allocate ${widget.bedLabel}',
+          subtitle: 'A student in another bed is moved here, not duplicated',
+          icon: Icons.bed_rounded,
+          body: Form(
+            key: _key,
+            child: EduFlowSearchSelect<Map<String, dynamic>>(
+              value: _student,
               decoration: const InputDecoration(
-                labelText: 'Student',
-                hintText: 'Search by name or class',
-                prefixIcon: Icon(Icons.person_search_rounded, size: 20),
+                label: StudentFormLabel('Student', required: true),
+                prefixIcon: EduFlowIcon(Icons.person_search_rounded, size: 20),
               ),
-              validator: (_) => _student == null ? 'Pick the student' : null,
-            );
-          },
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        const SizedBox(width: 8),
-        FilledButton(
-          onPressed: () {
-            if (!_key.currentState!.validate()) return;
-            Navigator.pop(context, {'student_id': _student!['id']});
-          },
-          child: const Text('Allocate'),
-        ),
-      ],
-    );
+              items: [
+                for (final raw in widget.students)
+                  DropdownMenuItem<Map<String, dynamic>>(
+                    value: raw as Map<String, dynamic>,
+                    child: Text(_label(raw)),
+                  ),
+              ],
+              onChanged: (s) => setState(() => _student = s),
+              validator: (v) => v == null ? 'Pick the student' : null,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Text('Cancel'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              icon: const EduFlowIcon(Icons.bed_outlined),
+              onPressed: _student == null
+                  ? null
+                  : () {
+                      if (!_key.currentState!.validate()) return;
+                      Navigator.pop(context, {'student_id': _student!['id']});
+                    },
+              label: const Text('Allocate'),
+            ),
+          ],
+        ));
   }
 }

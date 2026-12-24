@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
 from app.models import Assignment, ExamSchedule, SchoolClass, Subject, TimetableSlot, User
-from app.schemas.schemas import SubjectCreate, SubjectOut
+from app.schemas.schemas import SubjectCreate, SubjectOut, SubjectColorKey
 
 router = APIRouter(prefix="/subjects", tags=["Subjects & Curriculum"])
 
@@ -20,6 +20,7 @@ class SubjectUpdate(BaseModel):
     credits: Optional[float] = Field(None, ge=0, le=100)
     teacher_id: Optional[int] = None
     syllabus_description: Optional[str] = None
+    color_key: Optional[SubjectColorKey] = None
 
 
 async def _check_same_org(db: AsyncSession, user: User, values: dict) -> None:
@@ -58,6 +59,7 @@ def _subject_out(s: Subject) -> dict:
         "teacher_id": s.teacher_id,
         "teacher_name": s.teacher.full_name if s.teacher else None,
         "syllabus_description": s.syllabus_description,
+        "color_key": s.color_key,
     }
 
 
@@ -92,6 +94,7 @@ async def list_subjects(
             "teacher_id": s.teacher_id,
             "teacher_name": s.teacher.full_name if s.teacher else None,
             "syllabus_description": s.syllabus_description,
+            "color_key": s.color_key,
         }
         for s in subjects
     ]
@@ -112,6 +115,7 @@ async def create_subject(
         credits=data.credits,
         teacher_id=data.teacher_id,
         syllabus_description=data.syllabus_description,
+        color_key=data.color_key,
     )
     db.add(subject)
     await db.commit()
@@ -139,6 +143,7 @@ async def create_subject(
         "teacher_id": subject.teacher_id,
         "teacher_name": teacher_name,
         "syllabus_description": subject.syllabus_description,
+        "color_key": subject.color_key,
     }
 
 

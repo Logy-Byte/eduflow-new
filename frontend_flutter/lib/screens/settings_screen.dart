@@ -1,3 +1,8 @@
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/student_form_controls.dart';
+import '../widgets/eduflow_pull_refresh.dart';
+import '../widgets/eduflow_ui_components.dart';
+import '../widgets/service_directory_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import '../widgets/app_shell.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +29,8 @@ import '../widgets/eduflow_search_select.dart';
 import 'missing_documents_screen.dart';
 import 'public_application_screen.dart';
 import 'notification_policy_screen.dart';
+import 'mfa_screen.dart';
+import 'push_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -47,20 +54,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _setupError;
   bool _isLoading = true;
   String? _section;
+  String _settingsQuery = '';
+  final _settingsSearch = TextEditingController();
   final ValueNotifier<int> _detailRefresh = ValueNotifier(0);
   bool _editingInstitution = false;
   bool _editingNotifications = false;
   bool _editingPayments = false;
   String? _pendingInstitutionKey;
-  String? _pendingInstitutionValue;
+  final _institutionDraft = <String, String>{};
   String? _pendingNotificationKey;
-  bool? _pendingNotificationValue;
+  final _notificationDraft = <String, bool>{};
   bool _savingPayment = false;
   bool? _pendingPaymentEnabled;
   int _setupRequest = 0;
 
   @override
   void dispose() {
+    _settingsSearch.dispose();
     _rzpKeyId.dispose();
     _rzpKeySecret.dispose();
     _detailRefresh.dispose();
@@ -76,6 +86,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_section != null) return;
     _section = section;
     _editingInstitution = false;
+    _institutionDraft.clear();
+    _notificationDraft.clear();
     _editingNotifications = false;
     _editingPayments = false;
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -301,8 +313,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return PopupMenuButton<String>(
       onSelected: (v) => v == 'edit' ? onEdit() : onDelete(),
       itemBuilder: (_) => [
-        const PopupMenuItem(value: 'edit', child: Text('Edit')),
-        PopupMenuItem(value: 'delete', child: Text(deleteLabel)),
+        const PopupMenuItem(
+            value: 'edit',
+            child:
+                EduFlowActionLabel(icon: Icons.edit_outlined, label: 'Edit')),
+        PopupMenuItem(
+            value: 'delete',
+            child: EduFlowActionLabel(
+                icon: Icons.delete_outline, label: deleteLabel)),
       ],
     );
   }
@@ -314,13 +332,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return [
       _sectionHeader('Academic years', canYears, () => _saveYear(), 'Add year'),
       if (_setupError != null)
-        Row(children: [
-          Expanded(
-              child: Text(_setupError!,
-                  style:
-                      TextStyle(color: Theme.of(context).colorScheme.error))),
-          TextButton(onPressed: _loadSetup, child: const Text('Try again')),
-        ]),
+        EduFlowCard(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              EduFlowIcon(Icons.error_outline,
+                  color: Theme.of(context).colorScheme.error),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Text(_setupError!,
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error))),
+            ]),
+            const SizedBox(height: 8),
+            Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.icon(
+                    onPressed: _loadSetup,
+                    icon: const EduFlowIcon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Try again'))),
+          ]),
+        ),
       if (_setupError == null && _years.isEmpty)
         Text('No academic years yet.',
             style: TextStyle(color: TierPalette.textSecondary(isDark))),
@@ -413,19 +445,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _saveInstitutionSetting(String key, String? value) async {
-    if (value == null || _pendingInstitutionKey != null) return;
+  Future<void> _commitSettingsDraft({required bool notifications}) async {
+    if (!context.read<AuthProvider>().hasPermission('settings.manage') ||
+        _pendingInstitutionKey != null ||
+        _pendingNotificationKey != null) return;
+    final payload = notifications
+        ? <String, dynamic>{
+            'toggles': Map<String, bool>.from(_notificationDraft)
+          }
+        : Map<String, dynamic>.from(_institutionDraft);
+    if ((notifications ? _notificationDraft : _institutionDraft).isEmpty)
+      return;
     _refresh(() {
-      _pendingInstitutionKey = key;
-      _pendingInstitutionValue = value;
+      if (notifications) {
+        _pendingNotificationKey = 'saving';
+      } else {
+        _pendingInstitutionKey = 'saving';
+      }
     });
     try {
-      final res =
-          await ApiService().patch('/institution-settings', {key: value});
+      final res = await ApiService().patch(
+          notifications ? '/notification-matrix' : '/institution-settings',
+          payload);
       if (!mounted) return;
+      if (res is! Map)
+        throw StateError('The server did not confirm the update.');
       _refresh(() {
-        if (res is Map) {
+        if (notifications) {
+          _notificationMatrix = Map<String, dynamic>.from(res);
+          _notificationDraft.clear();
+          _editingNotifications = false;
+        } else {
           _institutionSettings = Map<String, dynamic>.from(res);
+          _institutionDraft.clear();
+          _editingInstitution = false;
         }
       });
       _toast('Saved');
@@ -435,37 +488,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted)
         _refresh(() {
           _pendingInstitutionKey = null;
-          _pendingInstitutionValue = null;
+          _pendingNotificationKey = null;
         });
     }
   }
 
-  Future<void> _toggleAction(String key, bool value) async {
-    if (_pendingNotificationKey != null) return;
-    _refresh(() {
-      _pendingNotificationKey = key;
-      _pendingNotificationValue = value;
-    });
-    try {
-      final res = await ApiService().patch('/notification-matrix', {
-        'toggles': {key: value}
-      });
-      if (!mounted) return;
-      _refresh(() {
-        if (res is Map) {
-          _notificationMatrix = Map<String, dynamic>.from(res);
-        }
-      });
-      _toast(value ? 'Mail turned on' : 'Mail turned off');
-    } catch (e) {
-      _toast(friendlyError(e));
-    } finally {
-      if (mounted)
-        _refresh(() {
-          _pendingNotificationKey = null;
-          _pendingNotificationValue = null;
-        });
-    }
+  Widget _draftActions({required bool notifications}) {
+    final editing = notifications ? _editingNotifications : _editingInstitution;
+    final pending =
+        _pendingInstitutionKey != null || _pendingNotificationKey != null;
+    final changed = notifications
+        ? _notificationDraft.isNotEmpty
+        : _institutionDraft.isNotEmpty;
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (!editing)
+              FilledButton.icon(
+                  onPressed: () => _refresh(() {
+                        if (notifications) {
+                          _notificationDraft.clear();
+                          _editingNotifications = true;
+                        } else {
+                          _institutionDraft.clear();
+                          _editingInstitution = true;
+                        }
+                      }),
+                  icon: const EduFlowIcon(Icons.edit_outlined),
+                  label: const Text('Edit'))
+            else ...[
+              TextButton(
+                  onPressed: pending
+                      ? null
+                      : () => _refresh(() {
+                            if (notifications) {
+                              _notificationDraft.clear();
+                              _editingNotifications = false;
+                            } else {
+                              _institutionDraft.clear();
+                              _editingInstitution = false;
+                            }
+                          }),
+                  child: const Text('Cancel')),
+              FilledButton.icon(
+                  onPressed: pending || !changed
+                      ? null
+                      : () =>
+                          _commitSettingsDraft(notifications: notifications),
+                  icon: const EduFlowIcon(Icons.save_outlined),
+                  label: Text(pending ? 'Saving…' : 'Save')),
+            ],
+          ]),
+    );
   }
 
   Future<void> _savePaymentSetting(Map<String, dynamic> body) async {
@@ -538,7 +616,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: enabled,
                   onChanged: _savingPayment
                       ? null
-                      : (v) => _savePaymentSetting({'payments_enabled': v}),
+                      : (v) async {
+                          final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                      title: Text(v
+                                          ? 'Enable online payments?'
+                                          : 'Disable online payments?'),
+                                      content: Text(v
+                                          ? 'This enables Razorpay checkout for this institution. Confirm your configuration before enabling.'
+                                          : 'This turns off online checkout for this institution.'),
+                                      actions: [
+                                        TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(ctx, false),
+                                            child: const Text('Cancel')),
+                                        FilledButton(
+                                            onPressed: () =>
+                                                Navigator.pop(ctx, true),
+                                            child: const Text('Confirm'))
+                                      ]));
+                          if (ok == true &&
+                              mounted &&
+                              context
+                                  .read<AuthProvider>()
+                                  .hasPermission('settings.manage'))
+                            await _savePaymentSetting({'payments_enabled': v});
+                        },
                 ),
               ),
             if (enabled && !keysSet)
@@ -564,8 +668,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if (_editingPayments) ...[
               TextField(
                 controller: _rzpKeyId,
+                onChanged: (_) => _refresh(() {}),
                 decoration: const InputDecoration(
-                  labelText: 'Razorpay key id',
+                  label: StudentFormLabel('Razorpay key id', required: true),
                   prefixIcon: EduFlowIcon(Icons.tag_rounded, size: 20),
                   hintText: 'rzp_live_... or rzp_test_...',
                 ),
@@ -573,9 +678,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 16),
               TextField(
                 controller: _rzpKeySecret,
+                onChanged: (_) => _refresh(() {}),
                 obscureText: true,
                 decoration: InputDecoration(
-                  labelText: 'Razorpay key secret',
+                  label: StudentFormLabel('Razorpay key secret',
+                      required: !keysSet),
                   prefixIcon: const EduFlowIcon(Icons.lock_outline, size: 20),
                   hintText: keysSet
                       ? 'Saved - type a new one to replace it'
@@ -588,8 +695,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  FilledButton(
-                    onPressed: _savingPayment
+                  FilledButton.icon(
+                    icon: const EduFlowIcon(Icons.save_outlined),
+                    onPressed: _savingPayment ||
+                            _rzpKeyId.text.trim().isEmpty ||
+                            _rzpKeySecret.text.trim().isEmpty
                         ? null
                         : () {
                             final body = <String, dynamic>{};
@@ -606,7 +716,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             _rzpKeySecret.clear();
                             _savePaymentSetting(body);
                           },
-                    child: Text(_savingPayment ? 'Saving…' : 'Save keys'),
+                    label: Text(_savingPayment ? 'Saving…' : 'Save keys'),
                   ),
                   Text(
                     keysSet ? 'Keys saved' : 'No keys saved',
@@ -640,7 +750,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (_) => const _RequirementForm(),
     );
-    if (values == null || !mounted) return;
+    if (values == null ||
+        !mounted ||
+        !context.read<AuthProvider>().hasPermission('settings.manage')) return;
     try {
       await ApiService().post('/admissions/requirements', values);
       await _loadSetup();
@@ -657,9 +769,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final base = AppConstants.isTenantScopedDomain
         ? 'https://${Uri.base.host}'
         : 'https://${Uri.base.host}/apply/$slug';
-    final link = AppConstants.isTenantScopedDomain
-        ? '$base?apply=$slug'
-        : base;
+    final link = AppConstants.isTenantScopedDomain ? '$base?apply=$slug' : base;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -712,7 +822,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Admission documents',
+            const Text('Required checklist',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             Wrap(
               spacing: 4,
@@ -726,11 +836,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: const Text('Who is missing what',
                       style: TextStyle(fontSize: 12)),
                 ),
-                TextButton.icon(
-                  onPressed: _addRequirement,
-                  icon: const EduFlowIcon(Icons.add, size: 18),
-                  label: const Text('Add'),
-                ),
+                if (context
+                    .watch<AuthProvider>()
+                    .hasPermission('settings.manage'))
+                  FilledButton.icon(
+                    onPressed: _addRequirement,
+                    icon: const EduFlowIcon(Icons.add, size: 18),
+                    label: const Text('Add'),
+                  ),
               ],
             ),
             Text(
@@ -778,7 +891,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Email notifications',
+            const Text('Delivery preferences',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             const SizedBox(height: 4),
             Text(
@@ -823,7 +936,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: Text((a['label'] ?? a['key'] ?? '').toString(),
                         style: const TextStyle(fontSize: 13.5)),
                     subtitle: Text(
-                      '${_pendingNotificationKey == (a['key'] ?? '').toString() ? 'Saving… · ' : ''}Template: ${a['template']}${(a['template_configured'] == true) ? '' : ' (missing)'}',
+                      '${_notificationDraft.containsKey((a['key'] ?? '').toString()) ? 'Unsaved · ' : ''}Template: ${a['template']}${(a['template_configured'] == true) ? '' : ' (missing)'}',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: (a['template_configured'] == true)
@@ -831,13 +944,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             : Theme.of(context).colorScheme.error,
                       ),
                     ),
-                    value:
-                        _pendingNotificationKey == (a['key'] ?? '').toString()
-                            ? _pendingNotificationValue!
-                            : a['enabled'] == true,
+                    value: _notificationDraft[(a['key'] ?? '').toString()] ??
+                        (a['enabled'] == true),
                     onChanged: _pendingNotificationKey != null
                         ? null
-                        : (v) => _toggleAction((a['key'] ?? '').toString(), v),
+                        : (v) => _refresh(() {
+                              final key = (a['key'] ?? '').toString();
+                              if (v == (a['enabled'] == true)) {
+                                _notificationDraft.remove(key);
+                              } else {
+                                _notificationDraft[key] = v;
+                              }
+                            }),
                   ),
                 ),
           ],
@@ -860,8 +978,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (!_editingInstitution) {
         return _infoRow(label: label, value: labels[current] ?? current);
       }
-      final pending = _pendingInstitutionKey == key;
-      final shown = pending ? _pendingInstitutionValue! : current;
+      final shown = _institutionDraft[key] ?? current;
       return Padding(
         padding: const EdgeInsets.only(bottom: 16),
         child: DropdownButtonFormField<String>(
@@ -872,7 +989,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           decoration: InputDecoration(
             labelText: label,
             prefixIcon: EduFlowIcon(_infoGlyph(label), size: 20),
-            helperText: pending ? 'Saving…' : null,
+            helperText:
+                _institutionDraft.containsKey(key) ? 'Unsaved change' : null,
           ),
           items: options
               .map((o) => DropdownMenuItem<String>(
@@ -881,7 +999,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ))
               .toList(),
           onChanged: _pendingInstitutionKey == null
-              ? (v) => _saveInstitutionSetting(key, v)
+              ? (v) {
+                  if (v != null)
+                    _refresh(() {
+                      if (v == current) {
+                        _institutionDraft.remove(key);
+                      } else {
+                        _institutionDraft[key] = v;
+                      }
+                    });
+                }
               : null,
         ),
       );
@@ -937,6 +1064,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _menuTile(String title, String summary, IconData icon,
       {VoidCallback? action}) {
     final scheme = Theme.of(context).colorScheme;
+    if (_settingsQuery.trim().isNotEmpty &&
+        !'$title $summary'
+            .toLowerCase()
+            .contains(_settingsQuery.trim().toLowerCase()))
+      return const SizedBox.shrink();
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       leading: Container(
@@ -956,6 +1088,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _menuGroup(String title, List<Widget> rows) {
+    rows = rows.where((w) => w is! SizedBox).toList();
+    if (rows.isEmpty) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
@@ -1010,12 +1144,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: Text(message, style: Theme.of(context).textTheme.bodySmall),
       );
 
+  void _openSettingsDestination(Widget screen) {
+    // Keep the original sidebar/deep-route permission contract. Moving
+    // discovery into Settings must not grant access to a previously denied role.
+    final auth = context.read<AuthProvider>();
+    if (!auth.isAuthenticated || !auth.hasPermission('settings.view')) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+  }
+
   List<Widget> _landing(AuthProvider auth) => [
+        ServiceDirectorySearch(
+            hint: 'Search settings',
+            controller: _settingsSearch,
+            onChanged: (v) => setState(() => _settingsQuery = v)),
+        const SizedBox(height: 16),
         if (auth.isAuthenticated)
           _menuGroup('Account', [
             _menuTile('Change password', 'Manage your account login',
                 Icons.lock_reset_rounded,
                 action: () => showChangePassword(context)),
+            if (auth.hasPermission('settings.view'))
+              _menuTile(
+                  'Two-factor sign-in',
+                  'Secure your account with an authenticator app and recovery codes',
+                  Icons.lock_person_outlined,
+                  action: () => _openSettingsDestination(
+                      const MfaScreen(detailRoute: true))),
           ]),
         _menuGroup('Institution', [
           _menuTile(
@@ -1025,7 +1179,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _menuTile(
               'Organization console',
               'Campuses, payroll and institutional models',
-              Icons.apartment_rounded),
+              Icons.account_tree_outlined),
           _menuTile('Academic setup', 'Academic years, shifts and campuses',
               Icons.calendar_month_outlined),
           if (_institutionSettings != null)
@@ -1033,7 +1187,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'Attendance, grading and fee cycle', Icons.settings_rounded),
           _menuTile('Domain & DNS', 'Domain configuration', Icons.dns_outlined),
         ]),
-        _menuGroup('Notifications & admissions', [
+        _menuGroup('Notifications', [
           if (_notificationMatrix != null)
             _menuTile('Email notifications',
                 'Mail templates and event preferences', Icons.email_outlined),
@@ -1041,8 +1195,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Notification policy',
               'Recipients, delivery channels and severity',
               Icons.policy_outlined,
-              action: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const NotificationPolicyScreen()))),
+              action: () => _openSettingsDestination(
+                  const NotificationPolicyScreen(detailRoute: true))),
+          if (auth.isAuthenticated && auth.hasPermission('settings.view'))
+            _menuTile('Push notifications', 'Manage device alerts and delivery',
+                Icons.notifications_active_outlined,
+                action: () => _openSettingsDestination(
+                    const PushScreen(detailRoute: true))),
+        ]),
+        _menuGroup('Admissions', [
           _menuTile(
               'Admission documents',
               'Document checklist and missing items',
@@ -1079,96 +1240,146 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final currentType = (org?.institutionType ?? 'k12_school').toLowerCase();
     switch (section) {
       case 'Institution Profile':
+        final cs = Theme.of(context).colorScheme;
+        final typeName = switch (currentType) {
+          'k12_school' => 'K–12 school',
+          'college' => 'College',
+          'university' => 'University',
+          _ => categoryTitle,
+        };
         return [
-          // School Profile Card
+          // The school identity is separate from configurable facts and billing.
           Card(
+            color: cs.primaryContainer.withValues(alpha: .42),
             child: Padding(
-              padding: EdgeInsets.all(isMobile ? 16 : 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Institution Profile',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 12),
-                  _infoRow(
-                    label: 'School Name',
-                    value: org?.name ?? '-',
-                  ),
-                  const Divider(height: 14),
-                  _infoRow(
-                    label: 'Subdomain Slug',
-                    value: '${org?.slug ?? ''}.${AppConstants.baseDomain}',
-                  ),
-                  const Divider(height: 14),
-                  _infoRow(
-                    label: 'Affiliation Board',
-                    value: (org?.boardAffiliation ?? '').isEmpty
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                              width: 50,
+                              height: 50,
+                              decoration: BoxDecoration(
+                                  color: cs.primaryContainer,
+                                  borderRadius: BorderRadius.circular(14)),
+                              child: EduFlowIcon(Icons.school_outlined,
+                                  color: cs.primary, size: 26)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                Text(
+                                    org?.name ?? 'Institution name unavailable',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge
+                                        ?.copyWith(
+                                            fontWeight: FontWeight.w700)),
+                                const SizedBox(height: 5),
+                                Text(typeName,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(color: cs.onSurfaceVariant)),
+                              ])),
+                        ]),
+                    const SizedBox(height: 16),
+                    Text('Institution web address',
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelMedium
+                            ?.copyWith(color: cs.onSurfaceVariant)),
+                    const SizedBox(height: 6),
+                    SelectableText(org?.slug == null
                         ? 'Not set'
-                        : org!.boardAffiliation!,
-                    action: auth.hasPermission('settings.manage')
-                        ? TextButton(
-                            onPressed: () => _editBoard(auth),
-                            child: const Text('Edit',
-                                style: TextStyle(fontSize: 12)),
-                          )
-                        : null,
-                  ),
-                  const Divider(height: 14),
-                  _infoRow(
-                    label: 'Institution Type',
-                    value: (org?.institutionType ?? 'k12_school').toUpperCase(),
-                  ),
-                  const Divider(height: 14),
-                  _infoRow(
-                    label: 'Active Subscription',
-                    value: org?.planName ?? 'Starter',
-                    badge: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .primary
-                            .withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        (org?.subscriptionStatus ?? 'trial').toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: Theme.of(context).colorScheme.primary,
+                        : '${org!.slug}.${AppConstants.baseDomain}'),
+                  ],
+                )),
+          ),
+          const SizedBox(height: 14),
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Academic configuration',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                        _infoRow(
+                          label: 'Affiliation Board',
+                          value: (org?.boardAffiliation ?? '').isEmpty
+                              ? 'Not set'
+                              : org!.boardAffiliation!,
+                          action: auth.hasPermission('settings.manage')
+                              ? FilledButton.icon(
+                                  onPressed: () => _editBoard(auth),
+                                  icon: const EduFlowIcon(Icons.edit_outlined,
+                                      size: 16),
+                                  label: const Text('Edit board'),
+                                )
+                              : null,
                         ),
+                        const Divider(height: 14),
+                        _infoRow(
+                            label: 'Currency & Timezone',
+                            value:
+                                '${org?.currency ?? 'Not set'} · ${org?.timezone ?? 'Not set'}'),
+                      ]))),
+          const SizedBox(height: 14),
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Subscription',
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 10),
+                      Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                                child: Text(org?.planName ?? 'Plan unavailable',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineSmall
+                                        ?.copyWith(
+                                            fontWeight: FontWeight.w700))),
+                            if (org?.subscriptionStatus != null)
+                              EduFlowStatusBadge(
+                                  label:
+                                      org!.subscriptionStatus!.toUpperCase()),
+                          ]),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: () async {
+                          try {
+                            final res = await ApiService().get('/plans');
+                            if (!mounted) return;
+                            await showPlansDialog(context,
+                                plans: res is List ? res : const [],
+                                currentPlanName: org?.planName);
+                          } catch (e) {
+                            if (mounted) _toast(friendlyError(e));
+                          }
+                        },
+                        icon:
+                            const EduFlowIcon(Icons.payment_rounded, size: 18),
+                        label: const Text('View plans'),
                       ),
-                    ),
-                    action: TextButton(
-                      onPressed: () async {
-                        try {
-                          final res = await ApiService().get('/plans');
-                          if (!mounted) return;
-                          await showPlansDialog(context,
-                              plans: res is List ? res : const [],
-                              currentPlanName: org?.planName);
-                        } catch (e) {
-                          if (!mounted) return;
-                          _toast(friendlyError(e));
-                        }
-                      },
-                      child: const Text('View plans',
-                          style: TextStyle(fontSize: 12)),
-                    ),
-                  ),
-                  const Divider(height: 14),
-                  _infoRow(
-                    label: 'Currency & Timezone',
-                    value:
-                        '${org?.currency ?? 'INR'} (${org?.timezone ?? 'Asia/Kolkata'})',
-                  ),
-                ],
-              ),
-            ),
-          )
+                    ],
+                  ))),
         ];
       case 'Organization console':
         return [
@@ -1330,13 +1541,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'Institution preferences':
         return [
           if (auth.hasPermission('settings.manage'))
-            _editAction(
-                _editingInstitution,
-                () =>
-                    _refresh(() => _editingInstitution = !_editingInstitution),
-                saving: _pendingInstitutionKey != null),
+            _draftActions(notifications: false),
           if (_editingInstitution)
-            _editNote('Changes save as you select a value.'),
+            _editNote('Review your changes, then Save or Cancel.'),
           _institutionSettingsCard(isDark),
         ];
       case 'Domain & DNS':
@@ -1344,17 +1551,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case 'Email notifications':
         return [
           if (auth.hasPermission('settings.manage'))
-            _editAction(
-                _editingNotifications,
-                () => _refresh(
-                    () => _editingNotifications = !_editingNotifications),
-                saving: _pendingNotificationKey != null),
+            _draftActions(notifications: true),
           if (_editingNotifications)
-            _editNote('Changes save as you adjust a switch.'),
+            _editNote('Review your changes, then Save or Cancel.'),
           _notificationMatrixCard(isDark),
         ];
       case 'Admission documents':
-        return [_publicApplicationCard(isDark), _documentChecklistCard(isDark)];
+        return [
+          _publicApplicationCard(isDark),
+          const SizedBox(height: 12),
+          _documentChecklistCard(isDark)
+        ];
       case 'Online payments':
         return [
           if (auth.hasPermission('settings.manage'))
@@ -1367,13 +1574,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 saving: _savingPayment),
           if (_editingPayments)
             _editNote(
-                'Changes to payment availability save immediately. Save keys separately.'),
+                'Confirm changes to payment availability. Save credentials separately.'),
           _paymentsCard(isDark),
         ];
       case 'Role-Based Access Control (RBAC)':
         return [
           // RBAC Matrix
-          const Text('Role-Based Access Control (RBAC)',
+          const Text('Role permissions',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
           Text(
@@ -1394,13 +1601,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
               return Card(
                 child: ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
                   leading: CircleAvatar(
                     backgroundColor: Theme.of(context)
                         .colorScheme
                         .primary
                         .withValues(alpha: 0.12),
-                    child: EduFlowIcon(Icons.security,
-                        color: Theme.of(context).colorScheme.primary, size: 20),
+                    child: EduFlowIcon(
+                        switch ((r['name'] ?? '').toString().toLowerCase()) {
+                          'student' => Icons.school_outlined,
+                          'teacher' || 'faculty' => Icons.co_present_outlined,
+                          'parent' => Icons.family_restroom_outlined,
+                          'staff' => Icons.badge_outlined,
+                          _ => Icons.admin_panel_settings_outlined
+                        },
+                        color: Theme.of(context).colorScheme.primary,
+                        size: 20),
                   ),
                   title: Text(r['name'] ?? '',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -1408,22 +1625,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Text('${r['description']} • ${perms.length} Permissions'),
                   children: [
                     Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: perms.map((p) {
-                          return Chip(
-                            label: Text(p.toString(),
-                                style: const TextStyle(fontSize: 10)),
-                            backgroundColor: Theme.of(context)
-                                .colorScheme
-                                .primary
-                                .withValues(alpha: 0.12),
-                          );
-                        }).toList(),
-                      ),
-                    ),
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final p in perms)
+                              Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Row(children: [
+                                    const EduFlowIcon(
+                                        Icons.check_circle_outline,
+                                        size: 18),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                        child: Text(p
+                                            .toString()
+                                            .replaceAll('.', ' · ')
+                                            .replaceAll('_', ' '))),
+                                  ])),
+                          ],
+                        )),
                   ],
                 ),
               );
@@ -1446,35 +1667,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final isMobile = width < 600;
     final isDark = Theme.of(pageContext).brightness == Brightness.dark;
     return Scaffold(
-      appBar: AppBar(
-        leading: EduFlowBackButton.maybe(pageContext),
-        title: Text(section ?? 'Institution Settings',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: SingleChildScrollView(
-                  key: ValueKey(section ?? 'settings-home'),
-                  padding: EdgeInsets.fromLTRB(
-                      isMobile ? 12 : 24,
-                      16,
-                      isMobile ? 12 : 24,
-                      AppShell.floatingBarPadding(pageContext, 24)),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: section == null
-                        ? _landing(auth)
-                        : _sectionContent(section, auth, isDark, isMobile),
+      appBar: section == null &&
+              pageContext.findAncestorWidgetOfExactType<AppShell>() != null
+          ? null
+          : AppBar(
+              leading: EduFlowBackButton.maybe(pageContext),
+              title: Text(section ?? 'Institution Settings',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w700)),
+            ),
+      body: EduFlowPullRefresh(
+        onRefresh: _loadSettings,
+        child: _isLoading
+            ? const Center(child: EduFlowLoadingIndicator())
+            : Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints:
+                      BoxConstraints(maxWidth: section == null ? 640 : 720),
+                  child: SingleChildScrollView(
+                    key: ValueKey(section ?? 'settings-home'),
+                    padding: EdgeInsets.fromLTRB(
+                        isMobile ? 12 : 24,
+                        16,
+                        isMobile ? 12 : 24,
+                        AppShell.floatingBarPadding(pageContext, 24)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: section == null
+                          ? _landing(auth)
+                          : _sectionContent(section, auth, isDark, isMobile),
+                    ),
                   ),
                 ),
               ),
-            ),
+      ),
     );
   }
 
@@ -1556,15 +1785,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: const TextStyle(
                       fontWeight: FontWeight.w700, fontSize: 14)),
               if (badge != null || action != null)
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (badge != null) badge,
-                    if (action != null) action,
-                  ],
-                ),
+                Align(
+                    alignment: Alignment.centerRight,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (badge != null) badge,
+                        if (action != null) action,
+                      ],
+                    )),
             ],
           )),
         ],
@@ -1605,10 +1837,12 @@ class _RequirementFormState extends State<_RequirementForm> {
             children: [
               TextFormField(
                 controller: _name,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
-                  labelText: 'Document name',
+                  label: StudentFormLabel('Document name', required: true),
                   prefixIcon: EduFlowIcon(Icons.description_outlined, size: 20),
                 ),
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 validator: (v) => (v ?? '').trim().length < 2
                     ? 'Enter a document name'
                     : null,
@@ -1616,12 +1850,14 @@ class _RequirementFormState extends State<_RequirementForm> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _days,
+                onChanged: (_) => setState(() {}),
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'Days allowed after admission (optional)',
                   prefixIcon:
                       EduFlowIcon(Icons.calendar_month_outlined, size: 20),
                 ),
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 validator: (v) {
                   final value = (v ?? '').trim();
                   if (value.isEmpty) return null;
@@ -1636,17 +1872,23 @@ class _RequirementFormState extends State<_RequirementForm> {
           TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () {
-                if (!_formKey.currentState!.validate()) return;
-                Navigator.pop(context, {
-                  'name': _name.text.trim(),
-                  'due_days': int.tryParse(_days.text.trim()),
-                  'is_required': true,
-                  'is_active': true,
-                });
-              },
-              child: const Text('Add')),
+          FilledButton.icon(
+              icon: const EduFlowIcon(Icons.add_rounded),
+              onPressed: _name.text.trim().length < 2 ||
+                      (_days.text.trim().isNotEmpty &&
+                          (int.tryParse(_days.text.trim()) == null ||
+                              int.parse(_days.text.trim()) < 0))
+                  ? null
+                  : () {
+                      if (!_formKey.currentState!.validate()) return;
+                      Navigator.pop(context, {
+                        'name': _name.text.trim(),
+                        'due_days': int.tryParse(_days.text.trim()),
+                        'is_required': true,
+                        'is_active': true,
+                      });
+                    },
+              label: const Text('Add')),
         ],
       );
 }

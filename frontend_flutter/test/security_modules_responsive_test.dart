@@ -70,7 +70,7 @@ void main() {
         expect(t.takeException(), isNull);
         await t.pumpWidget(shell(const PushScreen()));
         await t.pumpAndSettle();
-        expect(find.textContaining('android'), findsOneWidget);
+        expect(find.textContaining('Android'), findsOneWidget);
         expect(t.takeException(), isNull);
         await t.tap(find.text('Send'));
         await t.pumpAndSettle();

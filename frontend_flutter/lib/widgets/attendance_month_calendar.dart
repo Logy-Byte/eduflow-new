@@ -22,9 +22,11 @@ class _AttendanceMonthCalendarState extends State<AttendanceMonthCalendar> {
   late DateTime _month;
   DateTime? _selected;
   final Map<DateTime, Set<String>> _byDay = {};
+  final Map<DateTime, Set<String>> _leaveLabels = {};
   DateTime _date(DateTime d) => DateTime(d.year, d.month, d.day);
   void _index() {
     _byDay.clear();
+    _leaveLabels.clear();
     for (final r in widget.records) {
       final day = DateTime.tryParse(
           (r['date'] ?? r['attendance_date'] ?? r['day'] ?? '').toString());
@@ -59,6 +61,14 @@ class _AttendanceMonthCalendarState extends State<AttendanceMonthCalendar> {
           !day.isAfter(_date(end));
           day = DateTime(day.year, day.month, day.day + 1)) {
         _byDay.putIfAbsent(day, () => <String>{}).add('Leave');
+        final raw = (leave['leave_type'] ?? leave['leave_type_name'] ?? '')
+            .toString()
+            .trim()
+            .replaceAll('_', ' ');
+        if (raw.isNotEmpty) {
+          final label = raw[0].toUpperCase() + raw.substring(1);
+          _leaveLabels.putIfAbsent(day, () => <String>{}).add(label);
+        }
       }
     }
   }
@@ -92,7 +102,8 @@ class _AttendanceMonthCalendarState extends State<AttendanceMonthCalendar> {
   Color _color(String status, ColorScheme c) => switch (status) {
         'Present' => const Color(0xFF138A53),
         'Absent' => c.error,
-        'Leave' || 'Late' || 'Excused' => const Color(0xFFDA790E),
+        'Late' => const Color(0xFFDA790E),
+        'Leave' || 'Excused' => c.primary,
         _ => c.onSurfaceVariant,
       };
   void _move(int delta) => setState(() {
@@ -128,6 +139,9 @@ class _AttendanceMonthCalendarState extends State<AttendanceMonthCalendar> {
     final reduce = MediaQuery.disableAnimationsOf(context) ||
         MediaQuery.accessibleNavigationOf(context);
     final selection = _selected == null ? null : _byDay[_selected!];
+    final selectedLeaveLabels = _selected == null
+        ? const <String>{}
+        : _leaveLabels[_selected!] ?? const <String>{};
     // Calendar days must stay readable at enlarged text, including two-digit
     // days and multiple status dots. Use the same row height for blank cells.
     final labelSize = Theme.of(context).textTheme.bodySmall?.fontSize ?? 12;
@@ -143,137 +157,201 @@ class _AttendanceMonthCalendarState extends State<AttendanceMonthCalendar> {
           const SizedBox(width: 5),
           Text(label, style: Theme.of(context).textTheme.labelSmall)
         ]);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-          padding: const EdgeInsets.all(12),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              IconButton(
-                  tooltip: 'Previous month',
-                  onPressed: () => _move(-1),
-                  icon:
-                      const EduFlowIcon(Icons.chevron_left_rounded, size: 22)),
-              Expanded(
-                  child: EduFlowMonthPickerButton(
-                      month: _month, onPressed: _pick)),
-              IconButton(
-                  tooltip: 'Next month',
-                  onPressed: () => _move(1),
-                  icon:
-                      const EduFlowIcon(Icons.chevron_right_rounded, size: 22)),
-            ]),
-            const SizedBox(height: 8),
-            Row(children: [
-              for (final day in const [
-                'Su',
-                'Mo',
-                'Tu',
-                'We',
-                'Th',
-                'Fr',
-                'Sa'
-              ])
-                Expanded(
-                    child: Center(
-                        child: Text(day,
-                            style: Theme.of(context).textTheme.labelSmall)))
-            ]),
-            const SizedBox(height: 5),
-            AnimatedSwitcher(
-                duration:
-                    reduce ? Duration.zero : const Duration(milliseconds: 160),
-                child: Column(
-                    key: ValueKey('${_month.year}-${_month.month}'),
-                    children: [
-                      for (int row = 0; row < (start + days + 6) ~/ 7; row++)
-                        Row(children: [
-                          for (int column = 0; column < 7; column++)
-                            Expanded(child: Builder(builder: (ctx) {
-                              final n = row * 7 + column - start + 1;
-                              if (n < 1 || n > days)
-                                return SizedBox(height: cellHeight + 2);
-                              final date =
-                                  DateTime(_month.year, _month.month, n);
-                              final statuses = _byDay[date] ?? const <String>{};
-                              final selected = _selected == date;
-                              final fill = statuses.length == 1
-                                  ? _color(statuses.first, c)
-                                      .withValues(alpha: .14)
-                                  : Colors.transparent;
-                              return Semantics(
-                                button: true,
-                                selected: selected,
-                                label:
-                                    '${DateFormat.yMMMd().format(date)}: ${statuses.isEmpty ? 'No record' : statuses.join(', ')}',
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(9),
-                                  onTap: () => setState(() => _selected = date),
-                                  child: AnimatedContainer(
-                                    duration: reduce
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 160),
-                                    height: cellHeight,
-                                    margin: const EdgeInsets.all(1),
-                                    decoration: BoxDecoration(
-                                        color: fill,
-                                        borderRadius: BorderRadius.circular(9),
-                                        border: selected
-                                            ? Border.all(
-                                                color: c.primary, width: 2)
-                                            : null),
-                                    child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Flexible(
-                                              child: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  child: Text('$n',
-                                                      maxLines: 1,
-                                                      softWrap: false,
-                                                      style: Theme.of(context)
-                                                          .textTheme
-                                                          .bodySmall
-                                                          ?.copyWith(
-                                                              fontWeight: selected
-                                                                  ? FontWeight
-                                                                      .bold
-                                                                  : null)))),
-                                          if (statuses.isNotEmpty)
-                                            Wrap(spacing: 2, children: [
-                                              for (final s in statuses.take(3))
-                                                Container(
-                                                    width: 5,
-                                                    height: 5,
-                                                    decoration: BoxDecoration(
-                                                        color: _color(s, c),
-                                                        shape: BoxShape.circle))
-                                            ]),
-                                        ]),
-                                  ),
-                                ),
-                              );
-                            }))
-                        ]),
-                    ])),
-            const SizedBox(height: 12),
-            Wrap(spacing: 14, runSpacing: 8, children: [
-              legend('Present'),
-              legend('Absent'),
-              legend('Leave'),
-              if (_byDay.values.any((s) => s.contains('Late'))) legend('Late'),
-              if (_byDay.values.any((s) => s.contains('Excused')))
-                legend('Excused')
-            ]),
-            if (_selected != null)
-              Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Text(
-                      '${DateFormat.yMMMd().format(_selected!)} · ${selection?.join(', ') ?? 'No record'}',
-                      style: Theme.of(context).textTheme.bodySmall)),
-          ])),
-    );
+    return LayoutBuilder(builder: (context, bounds) {
+      // Leave labels are useful on wide calendar cells; dots preserve the
+      // same information at phone widths, and selecting reveals the full label.
+      final wideCells = (bounds.maxWidth - 24) / 7 >= 78 && scaled <= 16;
+      final dayHeight = wideCells ? cellHeight + 18 : cellHeight;
+      return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    IconButton(
+                        tooltip: 'Previous month',
+                        onPressed: () => _move(-1),
+                        icon: const EduFlowIcon(Icons.chevron_left_rounded,
+                            size: 22)),
+                    Expanded(
+                        child: EduFlowMonthPickerButton(
+                            month: _month, onPressed: _pick)),
+                    IconButton(
+                        tooltip: 'Next month',
+                        onPressed: () => _move(1),
+                        icon: const EduFlowIcon(Icons.chevron_right_rounded,
+                            size: 22)),
+                  ]),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    for (final day in const [
+                      'Su',
+                      'Mo',
+                      'Tu',
+                      'We',
+                      'Th',
+                      'Fr',
+                      'Sa'
+                    ])
+                      Expanded(
+                          child: Center(
+                              child: Text(day,
+                                  style:
+                                      Theme.of(context).textTheme.labelSmall)))
+                  ]),
+                  const SizedBox(height: 5),
+                  AnimatedSwitcher(
+                      duration: reduce
+                          ? Duration.zero
+                          : const Duration(milliseconds: 160),
+                      child: Column(
+                          key: ValueKey('${_month.year}-${_month.month}'),
+                          children: [
+                            for (int row = 0;
+                                row < (start + days + 6) ~/ 7;
+                                row++)
+                              Row(children: [
+                                for (int column = 0; column < 7; column++)
+                                  Expanded(child: Builder(builder: (ctx) {
+                                    final n = row * 7 + column - start + 1;
+                                    if (n < 1 || n > days)
+                                      return SizedBox(height: dayHeight + 2);
+                                    final date =
+                                        DateTime(_month.year, _month.month, n);
+                                    final statuses =
+                                        _byDay[date] ?? const <String>{};
+                                    final selected = _selected == date;
+                                    final labels =
+                                        _leaveLabels[date] ?? const <String>{};
+                                    final fill = selected
+                                        ? c.primaryContainer
+                                        : statuses.length == 1
+                                            ? _color(statuses.first, c)
+                                                .withValues(alpha: .14)
+                                            : Colors.transparent;
+                                    const radius =
+                                        BorderRadius.all(Radius.circular(12));
+                                    final label = labels.isEmpty
+                                        ? null
+                                        : labels.length == 1
+                                            ? labels.first
+                                            : '${labels.first} +${labels.length - 1}';
+                                    return Semantics(
+                                      button: true,
+                                      selected: selected,
+                                      label:
+                                          '${DateFormat.yMMMd().format(date)}: ${statuses.isEmpty ? 'No record' : statuses.join(', ')}${labels.isEmpty ? '' : ' · ${labels.join(', ')}'}',
+                                      child: AnimatedContainer(
+                                        key: ValueKey(
+                                            'attendance-day-${date.year}-${date.month}-${date.day}'),
+                                        duration: reduce
+                                            ? Duration.zero
+                                            : const Duration(milliseconds: 160),
+                                        height: dayHeight,
+                                        margin: const EdgeInsets.all(1),
+                                        decoration: BoxDecoration(
+                                            color: fill,
+                                            borderRadius: radius,
+                                            border: selected
+                                                ? Border.all(
+                                                    color: c.primary, width: 2)
+                                                : null),
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          borderRadius: radius,
+                                          clipBehavior: Clip.antiAlias,
+                                          child: InkWell(
+                                            borderRadius: radius,
+                                            hoverColor: c.primary
+                                                .withValues(alpha: .08),
+                                            focusColor: c.primary
+                                                .withValues(alpha: .12),
+                                            onTap: () => setState(
+                                                () => _selected = date),
+                                            child: Column(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  Flexible(
+                                                      child: FittedBox(
+                                                          fit: BoxFit.scaleDown,
+                                                          child: Text('$n',
+                                                              maxLines: 1,
+                                                              softWrap: false,
+                                                              style: Theme.of(
+                                                                      context)
+                                                                  .textTheme
+                                                                  .bodySmall
+                                                                  ?.copyWith(
+                                                                      fontWeight: selected
+                                                                          ? FontWeight
+                                                                              .bold
+                                                                          : null,
+                                                                      color: selected
+                                                                          ? c.onPrimaryContainer
+                                                                          : null)))),
+                                                  if (statuses.isNotEmpty)
+                                                    Wrap(spacing: 2, children: [
+                                                      for (final status
+                                                          in statuses.take(3))
+                                                        Container(
+                                                            width: 5,
+                                                            height: 5,
+                                                            decoration: BoxDecoration(
+                                                                color: _color(
+                                                                    status, c),
+                                                                shape: BoxShape
+                                                                    .circle))
+                                                    ]),
+                                                  if (wideCells &&
+                                                      label != null)
+                                                    Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 3,
+                                                                vertical: 2),
+                                                        child: Text(label,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: Theme.of(
+                                                                    context)
+                                                                .textTheme
+                                                                .labelSmall
+                                                                ?.copyWith(
+                                                                    color: selected
+                                                                        ? c.onPrimaryContainer
+                                                                        : c.onSurfaceVariant))),
+                                                ]),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }))
+                              ]),
+                          ])),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 14, runSpacing: 8, children: [
+                    legend('Present'),
+                    legend('Absent'),
+                    legend('Leave'),
+                    if (_byDay.values.any((s) => s.contains('Late')))
+                      legend('Late'),
+                    if (_byDay.values.any((s) => s.contains('Excused')))
+                      legend('Excused')
+                  ]),
+                  if (_selected != null)
+                    Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                            '${DateFormat.yMMMd().format(_selected!)} · ${selection?.join(', ') ?? 'No record'}${selectedLeaveLabels.isEmpty ? '' : ' · ${selectedLeaveLabels.join(', ')}'}',
+                            style: Theme.of(context).textTheme.bodySmall)),
+                ])),
+      );
+    });
   }
 }

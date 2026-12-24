@@ -363,17 +363,6 @@ class _QuickActionFanState extends State<_QuickActionFan>
                     ),
                   )
                 else ...[
-                  Positioned.fill(
-                      child: IgnorePointer(
-                          child: AnimatedBuilder(
-                              animation: _motion,
-                              builder: (_, __) => CustomPaint(
-                                  painter: _FanArcPainter(
-                                      center: a.center,
-                                      cells: cells,
-                                      rtl: rtl,
-                                      progress: _motion.value,
-                                      color: scheme.primary))))),
                   for (var i = 0; i < cells.length; i++)
                     Positioned.fromRect(
                       key: ValueKey('dashboard-fan-cell-${visible[i].label}'),
@@ -532,51 +521,4 @@ class _QuickActionFanState extends State<_QuickActionFan>
       ),
     );
   }
-}
-
-class _FanArcPainter extends CustomPainter {
-  final Offset center;
-  final List<
-          ({Rect rect, double radiusX, double radiusY, double angle, int band})>
-      cells;
-  final bool rtl;
-  final double progress;
-  final Color color;
-  const _FanArcPainter(
-      {required this.center,
-      required this.cells,
-      required this.rtl,
-      required this.progress,
-      required this.color});
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..strokeCap = StrokeCap.round
-      ..color = color.withValues(alpha: .32 * progress);
-    for (var band = 0; band < 3; band++) {
-      final group = cells.where((c) => c.band == band).toList();
-      if (group.length < 2) continue;
-      final first = group.first.angle;
-      final last = group.last.angle;
-      final start = rtl ? -last : math.pi + first;
-      canvas.drawArc(
-          Rect.fromCenter(
-              center: center,
-              width: group.first.radiusX * 2 * progress,
-              height: group.first.radiusY * 2 * progress),
-          start,
-          last - first,
-          false,
-          paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _FanArcPainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.cells != cells ||
-      oldDelegate.center != center ||
-      oldDelegate.color != color;
 }

@@ -274,7 +274,7 @@ void main() {
     }
   }
 
-  testWidgets('read-only preferences edit instantly, save and roll back',
+  testWidgets('read-only preferences draft, explicit save and retry on error',
       (t) async {
     final data = _Data()..deferWrites = true;
     await http.runWithClient(() async {
@@ -289,27 +289,28 @@ void main() {
       expect(find.byType(DropdownButtonFormField<String>), findsNWidgets(5));
       await _tap(t, field);
       await _tap(t, find.text('Mark each period').last);
-      expect(data.writes.last.method, 'PATCH');
-      expect(jsonDecode(data.writes.last.body), {'attendance_mode': 'period'});
+      expect(data.writes, isEmpty);
       expect(find.byKey(const ValueKey('institution-attendance_mode-period')),
           findsOneWidget);
+      await _tap(t, find.text('Save'));
+      expect(data.writes.last.method, 'PATCH');
+      expect(jsonDecode(data.writes.last.body), {'attendance_mode': 'period'});
       expect(find.text('Saving…'), findsWidgets);
       data.pending!.complete(_json({'detail': 'Request failed'}, 500));
       await t.pumpAndSettle();
-      expect(field, findsOneWidget);
-      await _tap(t, field);
-      await _tap(t, find.text('Mark each period').last);
+      expect(find.byKey(const ValueKey('institution-attendance_mode-period')),
+          findsOneWidget);
+      await _tap(t, find.text('Save'));
       data.institution['attendance_mode'] = 'period';
       data.pending!.complete(_json(data.institution));
       await t.pumpAndSettle();
-      await _tap(t, find.text('Done'));
       expect(find.byType(DropdownButtonFormField<String>), findsNothing);
       expect(find.text('Mark each period'), findsOneWidget);
       expect(t.takeException(), isNull);
     }, () => MockClient(data.call));
   });
 
-  testWidgets('email toggle responds before save, rollback and confirmed state',
+  testWidgets('email draft responds before save, retry and confirmed state',
       (t) async {
     final data = _Data()..deferWrites = true;
     await http.runWithClient(() async {
@@ -321,21 +322,20 @@ void main() {
       expect(t.widget<EduFlowSpringSwitchTile>(toggle).value, true);
       await _tap(t, toggle);
       expect(t.widget<EduFlowSpringSwitchTile>(toggle).value, false);
+      expect(data.writes, isEmpty);
+      await _tap(t, find.text('Save'));
       expect(t.widget<EduFlowSpringSwitchTile>(toggle).onChanged, isNull);
       expect(jsonDecode(data.writes.last.body), {
         'toggles': {'attendance': false}
       });
       data.pending!.complete(_json({'detail': 'Request failed'}, 500));
       await t.pumpAndSettle();
-      expect(t.widget<EduFlowSpringSwitchTile>(toggle).value, true);
-      await _tap(t, toggle);
       expect(t.widget<EduFlowSpringSwitchTile>(toggle).value, false);
+      await _tap(t, find.text('Save'));
       data.mailEnabled = false;
       data.pending!.complete(_json(data.matrix));
       await t.pumpAndSettle();
-      expect(t.widget<EduFlowSpringSwitchTile>(toggle).value, false);
-      expect(t.widget<EduFlowSpringSwitchTile>(toggle).onChanged, isNotNull);
-      await _tap(t, find.text('Done'));
+      expect(toggle, findsNothing);
       expect(find.textContaining('Disabled · Template: attendance'),
           findsOneWidget);
       expect(t.takeException(), isNull);

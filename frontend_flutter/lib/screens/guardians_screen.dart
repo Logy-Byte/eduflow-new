@@ -5,6 +5,8 @@ import '../core/api_service.dart';
 import '../core/friendly_error.dart';
 import '../state/auth_provider.dart';
 import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_scroll_fab.dart';
+import '../widgets/rounded_expandable_search.dart';
 import '../widgets/eduflow_toast.dart';
 
 /// Guardians: the adults responsible for a student, and the siblings they share.
@@ -20,6 +22,9 @@ class _GuardiansScreenState extends State<GuardiansScreen> {
 
   bool _isLoading = true;
   bool _busy = false;
+  int _guardianRequest = 0;
+  bool _guardianLoading = false;
+  String? _guardianError;
   List<Map<String, dynamic>> _students = [];
   List<Map<String, dynamic>> _guardians = [];
   Map<String, dynamic>? _student;
@@ -72,15 +77,20 @@ class _GuardiansScreenState extends State<GuardiansScreen> {
   }
 
   Future<void> _pickStudent(Map<String, dynamic> student) async {
+    if (!mounted) return;
+    final request = ++_guardianRequest;
     setState(() {
       _student = student;
       _guardians = [];
+      _guardianLoading = true;
+      _guardianError = null;
     });
     try {
       final res =
           await ApiService().get('/guardians/students/${student['id']}');
-      if (!mounted) return;
+      if (!mounted || request != _guardianRequest) return;
       setState(() {
+        _guardianLoading = false;
         _guardians = (res is Map && res['guardians'] is List)
             ? (res['guardians'] as List)
                 .map((e) => e as Map<String, dynamic>)
@@ -88,7 +98,11 @@ class _GuardiansScreenState extends State<GuardiansScreen> {
             : <Map<String, dynamic>>[];
       });
     } catch (e) {
-      _toast(friendlyError(e));
+      if (!mounted || request != _guardianRequest) return;
+      setState(() {
+        _guardianLoading = false;
+        _guardianError = friendlyError(e);
+      });
     }
   }
 
@@ -100,8 +114,7 @@ class _GuardiansScreenState extends State<GuardiansScreen> {
     if (values == null) return;
     setState(() => _busy = true);
     try {
-      await ApiService()
-          .post('/guardians/students/${_student!['id']}', values);
+      await ApiService().post('/guardians/students/${_student!['id']}', values);
       _toast('Guardian added');
       await _pickStudent(_student!);
     } catch (e) {
@@ -145,12 +158,14 @@ class _GuardiansScreenState extends State<GuardiansScreen> {
                       dense: true,
                       title: Text(guardian['full_name']?.toString() ?? '',
                           style: const TextStyle(fontSize: 13)),
-                      subtitle: Text([
-                        guardian['relation']?.toString() ?? '',
-                        guardian['phone']?.toString() ?? '',
-                        if (children.isNotEmpty)
-                          'covers ${children.length} child(ren)',
-                      ].join(' · '), style: const TextStyle(fontSize: 11)),
+                      subtitle: Text(
+                          [
+                            guardian['relation']?.toString() ?? '',
+                            guardian['phone']?.toString() ?? '',
+                            if (children.isNotEmpty)
+                              'covers ${children.length} child(ren)',
+                          ].join(' · '),
+                          style: const TextStyle(fontSize: 11)),
                       onTap: () => Navigator.pop(ctx, guardian),
                     );
                   },
@@ -167,8 +182,8 @@ class _GuardiansScreenState extends State<GuardiansScreen> {
     if (chosen == null) return;
     setState(() => _busy = true);
     try {
-      await ApiService().post(
-          '/guardians/${chosen['id']}/students/${_student!['id']}', {});
+      await ApiService()
+          .post('/guardians/${chosen['id']}/students/${_student!['id']}', {});
       _toast('Guardian linked');
       await _pickStudent(_student!);
     } catch (e) {
@@ -180,8 +195,8 @@ class _GuardiansScreenState extends State<GuardiansScreen> {
 
   Future<void> _unlink(Map<String, dynamic> guardian) async {
     try {
-      final res = await ApiService().delete(
-          '/guardians/students/${_student!['id']}/${guardian['id']}');
+      final res = await ApiService()
+          .delete('/guardians/students/${_student!['id']}/${guardian['id']}');
       final stillHas = res is Map && res['guardian_still_has_students'] == true;
       _toast(stillHas
           ? 'Unlinked. That guardian still covers another child.'
@@ -204,75 +219,94 @@ class _GuardiansScreenState extends State<GuardiansScreen> {
       onReload: _load,
       floatingActionButton: _student == null || !canManage
           ? null
-          : FloatingActionButton.extended(
-              onPressed: _busy ? null : _addGuardian,
+          : EduFlowAdaptiveFab(
+              onPressed: _busy || _guardianLoading || _guardianError != null
+                  ? null
+                  : _addGuardian,
               icon: const Icon(Icons.add),
               label: const Text('Add a guardian'),
             ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : Padding(
-              padding: const EdgeInsets.all(24),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 300,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        TextField(
-                          controller: _search,
-                          decoration: const InputDecoration(
-                            labelText: 'Find a student',
-                            prefixIcon: Icon(Icons.search),
-                          ),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                        const SizedBox(height: 10),
-                        Expanded(
-                          child: _filtered.isEmpty
-                              ? Text('No students match that search.',
-                                  style: TextStyle(
-                                      fontSize: 13,
-                                      color: isDark
-                                          ? Colors.white60
-                                          : Colors.black54))
-                              : ListView.builder(
-                                  itemCount: _filtered.length,
-                                  itemBuilder: (context, i) {
-                                    final student = _filtered[i];
-                                    return ListTile(
-                                      dense: true,
-                                      selected: student['id'] == _student?['id'],
-                                      title: Text(
-                                          student['full_name']?.toString() ?? '',
-                                          style:
-                                              const TextStyle(fontSize: 13)),
-                                      subtitle: Text(
-                                        [
-                                          if (student['class_name'] != null)
-                                            student['class_name'].toString(),
-                                          if (student['roll_number'] != null)
-                                            'roll ${student['roll_number']}',
-                                        ].join(' · '),
-                                        style: const TextStyle(fontSize: 11),
-                                      ),
-                                      onTap: () => _pickStudent(student),
-                                    );
-                                  },
+          : LayoutBuilder(builder: (context, bounds) {
+              final wide = bounds.maxWidth >= 700;
+              return Padding(
+                padding: EdgeInsets.all(wide ? 20 : 12),
+                child: wide
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                            SizedBox(
+                                width: 300, child: _studentDirectory(isDark)),
+                            const SizedBox(width: 16),
+                            Expanded(child: _detail(isDark, canManage)),
+                          ])
+                    : _student == null
+                        ? _studentDirectory(isDark)
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton.icon(
+                                    icon:
+                                        const Icon(Icons.chevron_left_rounded),
+                                    label: const Text('All students'),
+                                    onPressed: _busy
+                                        ? null
+                                        : () {
+                                            _guardianRequest++;
+                                            setState(() {
+                                              _student = null;
+                                              _guardians = [];
+                                              _guardianLoading = false;
+                                              _guardianError = null;
+                                            });
+                                          },
+                                  ),
                                 ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 20),
-                  Expanded(child: _detail(isDark, canManage)),
-                ],
-              ),
-            ),
+                                Expanded(child: _detail(isDark, canManage)),
+                              ]),
+              );
+            }),
     );
   }
+
+  Widget _studentDirectory(bool isDark) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RoundedExpandableSearch(
+            controller: _search,
+            hintText: 'Find a student',
+            initiallyExpanded: true,
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: _filtered.isEmpty
+                ? const Center(child: Text('No students match that search.'))
+                : ListView.builder(
+                    itemCount: _filtered.length,
+                    itemBuilder: (context, i) {
+                      final student = _filtered[i];
+                      return ListTile(
+                        selected: student['id'] == _student?['id'],
+                        title: Text(student['full_name']?.toString() ??
+                            'Unknown student'),
+                        subtitle: Text([
+                          if (student['class_name'] != null)
+                            student['class_name'].toString(),
+                          if (student['roll_number'] != null)
+                            'Roll ${student['roll_number']}',
+                        ].join(' · ')),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: _busy ? null : () => _pickStudent(student),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      );
 
   Widget _detail(bool isDark, bool canManage) {
     if (_student == null) {
@@ -285,14 +319,21 @@ class _GuardiansScreenState extends State<GuardiansScreen> {
         ),
       );
     }
-    return ListView(
+    if (_guardianLoading)
+      return const Center(child: CircularProgressIndicator());
+    if (_guardianError != null)
+      return Center(
+          child: TextButton(
+        onPressed: () => _pickStudent(_student!),
+        child: Text('Could not load guardians. Try again.\n$_guardianError'),
+      ));
+    return EduFlowModuleListView(
       children: [
         Text(_student!['full_name']?.toString() ?? '',
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
         Text(_student!['class_name']?.toString() ?? '',
             style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white70 : Colors.black54)),
+                fontSize: 12, color: isDark ? Colors.white70 : Colors.black54)),
         const SizedBox(height: 12),
         if (canManage)
           Wrap(
@@ -339,7 +380,7 @@ class _GuardiansScreenState extends State<GuardiansScreen> {
                     ? IconButton(
                         tooltip: 'Unlink from this student',
                         icon: const Icon(Icons.link_off_rounded),
-                        onPressed: () => _unlink(guardian),
+                        onPressed: _busy ? null : () => _unlink(guardian),
                       )
                     : null,
               ),
@@ -418,7 +459,8 @@ class _GuardianDialogState extends State<_GuardianDialog> {
               TextFormField(
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Email (optional)'),
+                decoration:
+                    const InputDecoration(labelText: 'Email (optional)'),
                 validator: (v) {
                   final text = (v ?? '').trim();
                   if (text.isEmpty) return null;

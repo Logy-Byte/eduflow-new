@@ -75,7 +75,7 @@ class _DashboardCampusEnvironmentState extends State<DashboardCampusEnvironment>
         AnimationController(vsync: this, duration: const Duration(seconds: 12))
           ..addStatusListener(_onMotionStatus);
     _textMotion = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 850));
+        vsync: this, duration: const Duration(milliseconds: 650));
   }
 
   @override
@@ -222,7 +222,9 @@ class _DashboardCampusEnvironmentState extends State<DashboardCampusEnvironment>
           Interval(start, math.min(1, start + .52), curve: Curves.easeOutCubic),
     ));
     return FadeTransition(
-      opacity: animation,
+      opacity: index < 2
+          ? Tween<double>(begin: .88, end: 1).animate(animation)
+          : animation,
       child: SlideTransition(
         position: Tween(begin: const Offset(0, .16), end: Offset.zero)
             .animate(animation),
@@ -271,7 +273,7 @@ class _DashboardCampusEnvironmentState extends State<DashboardCampusEnvironment>
           ? (w < 360 ? 350.0 : 380.0)
           : narrow
               ? 410.0
-              : (w * .45).clamp(395.0, 900.0);
+              : (w * .33).clamp(395.0, 470.0);
 
       return ClipRect(
         child: Container(

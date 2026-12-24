@@ -1,3 +1,9 @@
+import '../core/responsive_layout.dart';
+import '../widgets/eduflow_module_scaffold.dart';
+import '../widgets/eduflow_record_title.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import 'package:eduflow_app/widgets/eduflow_scroll_fab.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import '../widgets/app_shell.dart';
@@ -194,21 +200,27 @@ class _ClassesScreenState extends State<ClassesScreen> {
     }
   }
 
-  Future<void> _saveSubject({Map<String, dynamic>? existing}) async {
-    if (!context.read<AuthProvider>().hasPermission('subjects.manage')) return;
+  Future<bool> _saveSubject({Map<String, dynamic>? existing}) async {
+    if (!context.read<AuthProvider>().hasPermission('subjects.manage'))
+      return false;
     List<dynamic> teachers = const [];
     try {
       final res = await ApiService().get('/teachers');
       if (res is List) teachers = res;
     } catch (_) {}
-    if (!mounted) return;
+    if (!mounted) return false;
     final values = await showSubjectForm(
       context,
       initial: existing,
       classes: _classes,
       teachers: teachers,
+      supportsColor:
+          _subjects.whereType<Map>().any((s) => s.containsKey('color_key')),
     );
-    if (values == null) return;
+    if (values == null ||
+        !mounted ||
+        !context.read<AuthProvider>().hasPermission('subjects.manage'))
+      return false;
     try {
       if (existing == null) {
         final ids = values['class_ids'];
@@ -226,29 +238,37 @@ class _ClassesScreenState extends State<ClassesScreen> {
       _toast(existing == null ? 'Subject added' : 'Subject saved');
       await _loadClasses();
       if (existing != null) _updated('subject', existing['id']);
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     }
   }
 
-  Future<void> _deleteSubject(Map<String, dynamic> s) async {
-    if (!context.read<AuthProvider>().hasPermission('subjects.manage')) return;
+  Future<bool> _deleteSubject(Map<String, dynamic> s) async {
+    if (!context.read<AuthProvider>().hasPermission('subjects.manage'))
+      return false;
     final ok = await confirmDelete(
       context,
       title: 'Delete subject?',
       message: 'Delete ${s['name']}? This cannot be undone. '
           'It is blocked if timetable, assignments or exams still use it.',
     );
-    if (!ok || !mounted) return;
+    if (!ok ||
+        !mounted ||
+        !context.read<AuthProvider>().hasPermission('subjects.manage'))
+      return false;
     final key = _recordKey('subject', s['id']);
-    if (!_pendingDelete.add(key)) return;
+    if (!_pendingDelete.add(key)) return false;
     try {
       await ApiService().delete('/subjects/${s['id']}');
       _toast('Subject deleted');
       await _deleted('subject', s['id']);
       if (mounted) await _loadClasses();
+      return true;
     } catch (e) {
       _toast(friendlyError(e));
+      return false;
     } finally {
       _pendingDelete.remove(key);
     }
@@ -309,16 +329,6 @@ class _ClassesScreenState extends State<ClassesScreen> {
         .toList();
     return Column(children: [
       Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: RoundedExpandableSearch(
-              controller: _subjectSearch,
-              hintText: 'Search subjects…',
-              initiallyExpanded: true,
-              onChanged: (q) => setState(() {
-                    _subjectQuery = q.trim().toLowerCase();
-                    _subjectPage = 0;
-                  }))),
-      Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
           child: Align(
               alignment: Alignment.centerLeft,
@@ -327,7 +337,9 @@ class _ClassesScreenState extends State<ClassesScreen> {
       Expanded(
           child: filtered.isEmpty
               ? const Center(child: Text('No matching subjects.'))
-              : ListView.separated(
+              : EduFlowModuleListView.separated(
+                  adaptiveDirectory: true,
+                  fullWidthTrailingItems: filtered.length > 10 ? 1 : 0,
                   padding: EdgeInsets.fromLTRB(16, 12, 16,
                       AppShell.floatingFabPadding(context, hasFab: canManage)),
                   key: ValueKey('subjects-page-$subjectPage-$_subjectPageSize'),
@@ -349,6 +361,9 @@ class _ClassesScreenState extends State<ClassesScreen> {
                       );
                     final s = Map<String, dynamic>.from(pageSubjects[i]);
                     final name = (s['name'] ?? 'Subject').toString();
+                    final color = EduFlowColorHelper.subjectColor(
+                        s['id'] ?? name,
+                        colorKey: s['color_key']);
                     final meta = [
                       if (s['code'] != null && s['code'].toString().isNotEmpty)
                         s['code'].toString(),
@@ -358,26 +373,52 @@ class _ClassesScreenState extends State<ClassesScreen> {
                         'subject',
                         s['id'],
                         EduFlowCard(
+                          onTap: () async {
+                            await showReadOnlyRecord(context,
+                                heading: 'Subject details',
+                                titleHeroTag: s['id'] == null
+                                    ? null
+                                    : 'subject-${s['id']}',
+                                title: name,
+                                icon: Icons.menu_book_outlined,
+                                fields: {
+                                  'Code': s['code'],
+                                  'Class': s['class_name'],
+                                  'Teacher': s['teacher_name'],
+                                  'Credits': s['credits'],
+                                  'Syllabus': s['syllabus_description'],
+                                  if (s.containsKey('color_key'))
+                                    'Color': s['color_key'] ?? 'Automatic',
+                                },
+                                canEdit: canManage && s['id'] != null,
+                                canDelete: canManage && s['id'] != null,
+                                onEdit: canManage && s['id'] != null
+                                    ? () => _saveSubject(existing: s)
+                                    : null,
+                                onDelete: canManage && s['id'] != null
+                                    ? () => _deleteSubject(s)
+                                    : null);
+                          },
                           padding: const EdgeInsets.symmetric(
                               horizontal: 12, vertical: 8),
                           child: Row(children: [
                             CircleAvatar(
                                 radius: 20,
-                                backgroundColor: Theme.of(context)
-                                    .colorScheme
-                                    .primary
-                                    .withValues(alpha: .10),
+                                backgroundColor: color.withValues(alpha: .10),
                                 child: EduFlowIcon(Icons.menu_book_outlined,
-                                    size: 20,
-                                    color:
-                                        Theme.of(context).colorScheme.primary)),
+                                    size: 20, color: color)),
                             const SizedBox(width: 10),
                             Expanded(
                                 child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                  Text(name,
+                                  EduFlowRecordTitle(
+                                      title: name,
+                                      tag: s['id'] == null
+                                          ? null
+                                          : 'subject-${s['id']}',
+                                      maxLines: 2,
                                       style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 14)),
@@ -391,21 +432,29 @@ class _ClassesScreenState extends State<ClassesScreen> {
                                                     .colorScheme
                                                     .onSurfaceVariant)),
                                 ])),
-                            if (canManage && s['id'] != null) ...[
-                              IconButton(
-                                  tooltip: 'Edit subject',
-                                  icon: const EduFlowIcon(Icons.edit_outlined,
-                                      size: 20),
-                                  onPressed: () => _saveSubject(existing: s)),
-                              IconButton(
-                                  tooltip: 'Delete subject',
-                                  icon: EduFlowIcon(
-                                      Icons.delete_outline_rounded,
-                                      size: 20,
-                                      color:
-                                          Theme.of(context).colorScheme.error),
-                                  onPressed: () => _deleteSubject(s)),
-                            ],
+                            if (canManage && s['id'] != null)
+                              PopupMenuButton<String>(
+                                tooltip: 'Subject actions',
+                                icon: const EduFlowIcon(Icons.more_vert_rounded,
+                                    size: 22),
+                                onSelected: (action) {
+                                  if (action == 'edit')
+                                    _saveSubject(existing: s);
+                                  if (action == 'delete') _deleteSubject(s);
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                      value: 'edit',
+                                      child: EduFlowActionLabel(
+                                          icon: Icons.edit_outlined,
+                                          label: 'Edit subject')),
+                                  PopupMenuItem(
+                                      value: 'delete',
+                                      child: EduFlowActionLabel(
+                                          icon: Icons.delete_outline,
+                                          label: 'Delete subject')),
+                                ],
+                              ),
                           ]),
                         ));
                   },
@@ -425,20 +474,24 @@ class _ClassesScreenState extends State<ClassesScreen> {
       child: Builder(
         builder: (context) {
           final tabs = DefaultTabController.of(context);
+          final inShell =
+              context.findAncestorWidgetOfExactType<AppShell>() != null;
           return Scaffold(
-            appBar: AppBar(leading: EduFlowBackButton.maybe(context), 
-              title: const Text('Classes & Subjects',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
-              actions: [
-                IconButton(
-                  tooltip: 'Rooms',
-                  icon: const EduFlowIcon(Icons.meeting_room_outlined),
-                  onPressed: () => _openRooms(canManageClasses),
-                ),
-              ],
-              bottom: const TabBar(
-                  tabs: [Tab(text: 'Classes'), Tab(text: 'Subjects')]),
-            ),
+            appBar: inShell
+                ? null
+                : AppBar(
+                    leading: EduFlowBackButton.maybe(context),
+                    title: const Text('Classes & Subjects',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    actions: [
+                      IconButton(
+                        tooltip: 'Rooms',
+                        icon: const EduFlowIcon(Icons.meeting_room_outlined),
+                        onPressed: () => _openRooms(canManageClasses),
+                      ),
+                    ],
+                  ),
+            floatingActionButtonLocation: const EduFlowBoundedFabLocation(1120),
             floatingActionButton: AnimatedBuilder(
               animation: tabs,
               builder: (context, _) {
@@ -453,15 +506,69 @@ class _ClassesScreenState extends State<ClassesScreen> {
                 );
               },
             ),
-            body: _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : TabBarView(
-                    children: [
-                      _classesTab(
-                          canManageClasses, auth.org?.institutionType, isDark),
-                      _subjectsTab(canManageSubjects, isDark),
-                    ],
-                  ),
+            body: EduFlowPullRefresh(
+              onRefresh: _loadClasses,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: EduFlowResponsive.directoryMaxWidth),
+                  child: _isLoading
+                      ? const Center(child: EduFlowLoadingIndicator())
+                      : Column(children: [
+                          AnimatedBuilder(
+                            animation: tabs,
+                            builder: (context, _) {
+                              final classes = tabs.index == 0;
+                              return Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                                child: RoundedExpandableSearch(
+                                  key: ValueKey(classes
+                                      ? 'classes-root-search'
+                                      : 'subjects-root-search'),
+                                  controller:
+                                      classes ? _classSearch : _subjectSearch,
+                                  hintText: classes
+                                      ? 'Search classes…'
+                                      : 'Search subjects…',
+                                  initiallyExpanded: true,
+                                  onChanged: (q) => setState(() {
+                                    if (classes) {
+                                      _classQuery = q.trim().toLowerCase();
+                                      _classPage = 0;
+                                    } else {
+                                      _subjectQuery = q.trim().toLowerCase();
+                                      _subjectPage = 0;
+                                    }
+                                  }),
+                                ),
+                              );
+                            },
+                          ),
+                          Row(children: [
+                            const Expanded(
+                                child: TabBar(tabs: [
+                              Tab(text: 'Classes'),
+                              Tab(text: 'Subjects')
+                            ])),
+                            if (inShell)
+                              IconButton(
+                                  tooltip: 'Rooms',
+                                  icon: const EduFlowIcon(
+                                      Icons.meeting_room_outlined),
+                                  onPressed: () =>
+                                      _openRooms(canManageClasses)),
+                          ]),
+                          Expanded(
+                              child: TabBarView(children: [
+                            _classesTab(canManageClasses,
+                                auth.org?.institutionType, isDark),
+                            _subjectsTab(canManageSubjects, isDark),
+                          ])),
+                        ]),
+                ),
+              ),
+            ),
           );
         },
       ),
@@ -517,16 +624,6 @@ class _ClassesScreenState extends State<ClassesScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: RoundedExpandableSearch(
-                controller: _classSearch,
-                hintText: 'Search classes…',
-                initiallyExpanded: true,
-                onChanged: (q) => setState(() {
-                      _classQuery = q.trim().toLowerCase();
-                      _classPage = 0;
-                    }))),
-        Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: EduFlowFilterMenu<AcademicWing>(
             prefix: 'Wing',
@@ -561,7 +658,9 @@ class _ClassesScreenState extends State<ClassesScreen> {
                     style: TextStyle(color: TierPalette.textSecondary(isDark)),
                   ),
                 )
-              : ListView.separated(
+              : EduFlowModuleListView.separated(
+                  adaptiveDirectory: true,
+                  fullWidthTrailingItems: filteredClasses.length > 10 ? 1 : 0,
                   padding: EdgeInsets.fromLTRB(16, 12, 16,
                       AppShell.floatingFabPadding(context, hasFab: canManage)),
                   key: ValueKey('classes-page-$classPage-$_classPageSize'),
@@ -601,6 +700,7 @@ class _ClassesScreenState extends State<ClassesScreen> {
                           MaterialPageRoute(
                               builder: (_) => ClassDetailScreen(
                                     classId: cid,
+                                    titleHeroTag: "class-title-$cid",
                                     title: section == null || section.isEmpty
                                         ? name
                                         : '$name - $section',
@@ -638,7 +738,12 @@ class _ClassesScreenState extends State<ClassesScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                  Text(name,
+                                  EduFlowRecordTitle(
+                                      title: name,
+                                      tag: cid == null
+                                          ? null
+                                          : 'class-title-$cid',
+                                      maxLines: 2,
                                       style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 14)),
@@ -652,22 +757,29 @@ class _ClassesScreenState extends State<ClassesScreen> {
                                                     TierPalette.textSecondary(
                                                         isDark))),
                                 ])),
-                            if (canManage && cid != null) ...[
-                              IconButton(
-                                  tooltip: 'Edit class',
-                                  icon: const EduFlowIcon(Icons.edit_outlined,
-                                      size: 20),
-                                  onPressed: () => _saveClass(existing: c)),
-                              IconButton(
-                                  tooltip: 'Delete class',
-                                  icon: EduFlowIcon(
-                                      Icons.delete_outline_rounded,
-                                      size: 20,
-                                      color:
-                                          Theme.of(context).colorScheme.error),
-                                  onPressed: () => _deleteClass(c)),
-                            ],
-                            if (cid != null)
+                            if (canManage && cid != null)
+                              PopupMenuButton<String>(
+                                tooltip: 'Class actions',
+                                icon: const EduFlowIcon(Icons.more_vert_rounded,
+                                    size: 22),
+                                onSelected: (action) {
+                                  if (action == 'edit') _saveClass(existing: c);
+                                  if (action == 'delete') _deleteClass(c);
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                      value: 'edit',
+                                      child: EduFlowActionLabel(
+                                          icon: Icons.edit_outlined,
+                                          label: 'Edit class')),
+                                  PopupMenuItem(
+                                      value: 'delete',
+                                      child: EduFlowActionLabel(
+                                          icon: Icons.delete_outline,
+                                          label: 'Delete class')),
+                                ],
+                              ),
+                            if (!canManage && cid != null)
                               EduFlowIcon(Icons.chevron_right_rounded,
                                   color: Theme.of(context)
                                       .colorScheme

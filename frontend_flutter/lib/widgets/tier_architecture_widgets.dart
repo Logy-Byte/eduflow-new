@@ -1,3 +1,4 @@
+import 'eduflow_value_bar.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -839,10 +840,6 @@ class CrossWingLecturerCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final initial =
         profile.fullName.isNotEmpty ? profile.fullName[0].toUpperCase() : 'F';
-    final ratio = profile.maxWeeklyHours > 0
-        ? (profile.weeklyHoursScheduled / profile.maxWeeklyHours)
-            .clamp(0.0, 1.0)
-        : 0.0;
     final barColor = profile.isOverloaded
         ? const Color(0xFFEF4444)
         : (profile.isCrossAdministrative
@@ -1019,19 +1016,16 @@ class CrossWingLecturerCard extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: ratio,
-                        minHeight: 5,
-                        backgroundColor: TierPalette.pillSurface(isDark),
-                        valueColor: AlwaysStoppedAnimation<Color>(barColor),
-                      ),
-                    ),
+                  EduFlowValueBar(
+                    value: profile.weeklyHoursScheduled,
+                    total: profile.maxWeeklyHours,
+                    label: 'Weekly workload',
+                    color: barColor,
+                    size: 48,
                   ),
                   const SizedBox(width: 10),
-                  Text(
+                  Expanded(
+                      child: Text(
                     '${profile.weeklyHoursScheduled.toStringAsFixed(1)} / ${profile.maxWeeklyHours.toStringAsFixed(0)} hrs',
                     style: TierPalette.tabular(
                       TextStyle(
@@ -1040,7 +1034,7 @@ class CrossWingLecturerCard extends StatelessWidget {
                         color: barColor,
                       ),
                     ),
-                  ),
+                  )),
                 ],
               ),
             ],

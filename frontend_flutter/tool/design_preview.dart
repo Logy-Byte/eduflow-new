@@ -671,6 +671,8 @@ final _events = [
   {
     'id': 2,
     'title': 'Campus exhibition',
+    'preview_cover_asset': 'assets/illustrations/school-building.webp',
+    'description': 'Sample exhibition in the campus assembly hall.',
     'event_type': 'cultural',
     'start_date': _date(1),
     'all_day': false,
@@ -1367,9 +1369,11 @@ Future<void> main() async {
     final params = Uri.base.queryParameters;
     final role = params['role'];
     _stressPreview = params['data'] != 'small';
-    // September is the requested preview example; production uses actual dates.
+    // Follow the actual current month unless a valid explicit review
+    // month is requested (e.g. ?month=2026-09).
+    final reviewMonth = DateTime.tryParse('${params['month'] ?? ''}-01');
     // ignore: invalid_use_of_visible_for_testing_member
-    DashboardScreen.previewCalendarMonth = DateTime(DateTime.now().year, 9);
+    DashboardScreen.previewCalendarMonth = reviewMonth;
     final scene = params['scene'];
     final hour =
         {'morning': 6, 'afternoon': 13, 'evening': 18, 'night': 22}[scene];
@@ -1405,8 +1409,79 @@ Future<void> main() async {
   }, () => MockClient(_request));
 }
 
-Future<http.Response> _request(http.Request req) =>
-    _stressPreview ? _stressRequest(req) : _baseRequest(req);
+// Extra synthetic display fixtures for the R21 browser review. They are
+// isolated to the preview entrypoint; all write requests remain blocked.
+http.Response? _r21ReadOnlyModuleFixture(http.Request request) {
+  if (_role != 'owner' || request.method != 'GET') return null;
+  final path = request.url.path.replaceFirst(RegExp(r'^/api'), '');
+  if (path.startsWith('/health/students/')) {
+    final filter = request.url.queryParameters['kind'];
+    final records = <Map<String, dynamic>>[
+      {
+        'id': 1,
+        'title': 'Routine clinic check',
+        'kind': 'clinic_visit',
+        'recorded_on': '2026-12-18',
+        'confidential': false,
+        'notes': 'Fictional preview entry'
+      },
+      {
+        'id': 2,
+        'title': 'Scheduled wellness review',
+        'kind': 'counselling',
+        'recorded_on': '2026-12-16',
+        'confidential': true,
+        'notes': 'Example confidential marker; not real student data'
+      },
+    ];
+    return _json(records
+        .where((record) => filter == null || record['kind'] == filter)
+        .toList());
+  }
+  switch (path) {
+    case '/api-keys':
+      return _json([
+        {
+          'id': 1,
+          'name': 'Example accounts integration',
+          'prefix': 'SAMPLE',
+          'revoked': false,
+          'created_at': '2026-12-14'
+        }
+      ]);
+    case '/webhooks':
+      return _json([
+        {
+          'id': 1,
+          'url': 'https://example.invalid/events',
+          'events': ['fees.payment_recorded']
+        }
+      ]);
+    case '/mfa/status':
+      return _json({'enabled': false, 'recovery_codes_left': 0});
+    case '/push/status':
+      return _json({
+        'configured': false,
+        'devices': 1,
+        'message': 'Synthetic preview only; no notifications are sent.'
+      });
+    case '/push/devices':
+      return _json([
+        {
+          'id': 1,
+          'platform': 'android',
+          'token_tail': 'SAMPLE',
+          'last_seen_at': '2026-12-18'
+        }
+      ]);
+    default:
+      return null;
+  }
+}
+
+Future<http.Response> _request(http.Request req) async => _stressPreview
+    ? await _stressRequest(req)
+    : (_r21ReadOnlyModuleFixture(req) ?? await _baseRequest(req));
 
 /// Small regression fixture, preserving existing test expectations.
 Future<http.Response> previewFixtureResponse(http.Request request) =>
@@ -1431,9 +1506,19 @@ void previewStressUseRole(String role) {
 
 /// Test isolation: revert preview-only mutations; never affects production state.
 void previewStressReset() {
+  _qaResetCore();
+  _qaBoardGrades.clear();
+  _qaAttendanceOverrides.clear();
+  _qaGradeOverrides.clear();
   _qaStudents.removeWhere((s) => (s['id'] as int) >= 1000);
   _qaTeachers.removeWhere((t) => (t['id'] as int) >= 1000);
   _qaStaff.removeWhere((t) => (t['id'] as int) >= 30000);
   _qaCurrentPunch.clear();
+  _qaExtraRows.clear();
+  _qaBeds.clear();
+  _qaProfile.clear();
+  _qaPreferenceOverrides.clear();
+  _qaNotificationOverrides.clear();
+  _qaExtraId = 50000;
   _role = 'owner';
 }

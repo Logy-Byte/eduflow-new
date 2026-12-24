@@ -10,6 +10,11 @@ class RoundedExpandableSearch extends StatefulWidget {
   final TextEditingController? controller;
   final Key? fieldKey;
   final bool initiallyExpanded, expandToFill, animateExpansion;
+
+  /// Navigation can opt into a smaller pointer-oriented target without
+  /// shrinking any of the default phone/directory search controls.
+  final double controlExtent;
+  final bool compactHeaderStyle;
   final VoidCallback? onClosed;
   final ValueChanged<String>? onSubmitted;
   final ValueChanged<bool>? onExpansionChanged, onFocusChanged;
@@ -24,6 +29,8 @@ class RoundedExpandableSearch extends StatefulWidget {
     this.initiallyExpanded = false,
     this.expandToFill = true,
     this.animateExpansion = true,
+    this.controlExtent = 48,
+    this.compactHeaderStyle = false,
     this.onClosed,
     this.onSubmitted,
     this.onExpansionChanged,
@@ -123,7 +130,8 @@ class RoundedExpandableSearchState extends State<RoundedExpandableSearch> {
       final fullWidth = widget.expandToFill
           ? available
           : available.clamp(0.0, 320.0).toDouble();
-      final compactWidth = available.clamp(0.0, 48.0).toDouble();
+      final compactWidth =
+          available.clamp(0.0, widget.controlExtent).toDouble();
       final expanded = _expanded && fullWidth >= 100;
       return Align(
         alignment: AlignmentDirectional.centerEnd,
@@ -133,13 +141,16 @@ class RoundedExpandableSearchState extends State<RoundedExpandableSearch> {
           duration: duration,
           curve: Curves.easeInOutCubic,
           width: expanded ? fullWidth : compactWidth,
-          height: 48,
+          height: widget.controlExtent,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: scheme.surface.withValues(alpha: .74),
+            color: widget.compactHeaderStyle
+                ? scheme.surfaceContainerLow
+                : scheme.surface.withValues(alpha: .74),
             borderRadius: BorderRadius.circular(30),
-            border:
-                Border.all(color: scheme.outlineVariant.withValues(alpha: .62)),
+            border: Border.all(
+                color: scheme.outlineVariant
+                    .withValues(alpha: widget.compactHeaderStyle ? .9 : .62)),
           ),
           child: expanded
               ? OverflowBox(
@@ -152,12 +163,14 @@ class RoundedExpandableSearchState extends State<RoundedExpandableSearch> {
                       EduFlowIcon(Icons.search_rounded,
                           color: scheme.onSurfaceVariant, size: 21),
                       const SizedBox(width: 8),
-                    ] else
+                    ] else if (!widget.compactHeaderStyle)
                       IconButton(
                           tooltip: 'Collapse search',
                           onPressed: collapse,
                           icon: EduFlowIcon(Icons.search_rounded,
-                              color: scheme.onSurfaceVariant, size: 21)),
+                              color: scheme.onSurfaceVariant, size: 21))
+                    else
+                      const SizedBox(width: 12),
                     Expanded(
                       child: TextField(
                         key: widget.fieldKey,
@@ -186,16 +199,46 @@ class RoundedExpandableSearchState extends State<RoundedExpandableSearch> {
                             size: 19, color: scheme.onSurfaceVariant),
                         onPressed: _clear,
                       )
-                    else
+                    else if (!widget.compactHeaderStyle)
                       const SizedBox(width: 12),
+                    if (widget.compactHeaderStyle)
+                      SizedBox.square(
+                        dimension: widget.controlExtent,
+                        child: IconButton(
+                          tooltip: 'Collapse search',
+                          onPressed: collapse,
+                          padding: EdgeInsets.zero,
+                          style: IconButton.styleFrom(
+                              shape: const CircleBorder(),
+                              minimumSize: Size.square(widget.controlExtent),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                          icon: EduFlowIcon(Icons.search_rounded,
+                              color: scheme.onSurface, size: 20),
+                        ),
+                      ),
                   ]),
                 )
-              : IconButton(
-                  tooltip: widget.tooltip,
-                  onPressed: expand,
-                  padding: EdgeInsets.zero,
-                  icon: EduFlowIcon(Icons.search_rounded,
-                      color: scheme.onSurface, size: 22),
+              : Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: SizedBox.square(
+                    dimension: compactWidth,
+                    child: IconButton(
+                      tooltip: widget.tooltip,
+                      onPressed: expand,
+                      padding: EdgeInsets.zero,
+                      style: widget.compactHeaderStyle
+                          ? IconButton.styleFrom(
+                              shape: const CircleBorder(),
+                              minimumSize: Size.square(widget.controlExtent),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              hoverColor: scheme.primary.withValues(alpha: .09),
+                            )
+                          : null,
+                      icon: EduFlowIcon(Icons.search_rounded,
+                          color: scheme.onSurface,
+                          size: widget.compactHeaderStyle ? 20 : 22),
+                    ),
+                  ),
                 ),
         ),
       );

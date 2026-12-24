@@ -31,7 +31,7 @@ Future<void> chooseDate(
     WidgetTester t, Finder field, int year, int month, int day) async {
   await t.tap(field);
   await t.pumpAndSettle();
-  final yearField = find.widgetWithText(DropdownButtonFormField<int>, 'Year');
+  final yearField = find.byKey(const ValueKey('eduflow-year-select'));
   await t.tap(yearField);
   await t.pumpAndSettle();
   final yearItem = find.text('$year').last;
@@ -76,10 +76,11 @@ void main() {
   testWidgets('academic year form blocks empty and reversed dates',
       (tester) async {
     await _open(tester, const AcademicYearForm());
-    await tester.tap(find.text('Add'));
-    await tester.pump();
-    expect(find.text('Enter a name'), findsOneWidget);
-    expect(find.text('Use YYYY-MM-DD'), findsNWidgets(2));
+    expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Add'))
+            .onPressed,
+        isNull);
 
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), 'x');
@@ -123,10 +124,11 @@ void main() {
   testWidgets('shift form blocks bad times and end before start',
       (tester) async {
     await _open(tester, const ShiftForm());
-    await tester.tap(find.text('Add'));
-    await tester.pump();
-    expect(find.text('Enter a name'), findsOneWidget);
-    expect(find.text('Use HH:MM, 24-hour'), findsNWidgets(2));
+    expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Add'))
+            .onPressed,
+        isNull);
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), 'x');
     await tester.enterText(fields.at(2), '10:00');

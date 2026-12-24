@@ -26,21 +26,26 @@ void main() {
   testWidgets('a route with no name is refused', (tester) async {
     Map<String, dynamic>? result;
     await _open(tester, (c) async => result = await showRouteForm(c));
-    await tester.tap(find.widgetWithText(FilledButton, 'Add route'));
-    await tester.pumpAndSettle();
-    expect(find.text('Enter a route name'), findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Add route'))
+            .onPressed,
+        isNull);
     expect(result, isNull);
   });
 
-  testWidgets('route values come back with the fee as a number', (tester) async {
+  testWidgets('route values come back with the fee as a number',
+      (tester) async {
     Map<String, dynamic>? result;
     await _open(tester, (c) async => result = await showRouteForm(c));
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Route name'), 'Route 4 - KPHB');
+        find.widgetWithText(TextFormField, 'Route name *'), 'Route 4 - KPHB');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Starts at (optional)'), 'KPHB');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Monthly fee (₹)'), '1500');
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Add route'));
     await tester.pumpAndSettle();
     expect(result, {
@@ -55,9 +60,10 @@ void main() {
   testWidgets('a negative fee is refused', (tester) async {
     await _open(tester, (c) async => showRouteForm(c));
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Route name'), 'Route 1');
+        find.widgetWithText(TextFormField, 'Route name *'), 'Route 1');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Monthly fee (₹)'), '-5');
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Add route'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a monthly fee of 0 or more'), findsOneWidget);
@@ -65,11 +71,12 @@ void main() {
 
   testWidgets('a new stop starts at the end of the route', (tester) async {
     Map<String, dynamic>? result;
-    await _open(tester,
-        (c) async => result = await showStopForm(c, nextSequence: 4));
+    await _open(
+        tester, (c) async => result = await showStopForm(c, nextSequence: 4));
     expect(find.text('4'), findsOneWidget);
     await tester.enterText(
-        find.widgetWithText(TextFormField, 'Stop name'), 'Nizampet X Roads');
+        find.widgetWithText(TextFormField, 'Stop name *'), 'Nizampet X Roads');
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Add stop'));
     await tester.pumpAndSettle();
     expect(result, {
@@ -86,11 +93,15 @@ void main() {
     Map<String, dynamic>? result;
     await _open(tester,
         (c) async => result = await showVehicleForm(c, routes: const []));
-    await tester.enterText(
-        find.widgetWithText(TextFormField, 'Seats'), '0');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Seats *'), '0');
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Add bus'));
     await tester.pumpAndSettle();
-    expect(find.text('Enter the registration number'), findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Add bus'))
+            .onPressed,
+        isNull);
     expect(find.text('Enter a seat count from 1 to 200'), findsOneWidget);
     expect(result, isNull);
   });
@@ -104,9 +115,10 @@ void main() {
               routes: const [],
               loadStops: (_) async => const [],
             ));
-    await tester.tap(find.widgetWithText(FilledButton, 'Assign'));
-    await tester.pumpAndSettle();
-    expect(find.text('Pick the student'), findsOneWidget);
-    expect(find.text('Pick the route'), findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Assign'))
+            .onPressed,
+        isNull);
   });
 }

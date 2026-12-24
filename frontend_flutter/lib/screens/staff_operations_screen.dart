@@ -1,3 +1,5 @@
+import '../widgets/eduflow_value_bar.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import 'dart:async';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:eduflow_app/widgets/eduflow_date_picker.dart';
@@ -14,9 +16,12 @@ import '../core/tier_theme.dart';
 import '../state/auth_provider.dart';
 import '../state/hierarchy_provider.dart';
 import '../widgets/eduflow_form_sheet.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/student_form_controls.dart';
 import '../widgets/eduflow_toast.dart';
 import '../widgets/eduflow_ui_components.dart';
 import '../widgets/eduflow_paginator.dart';
+import '../widgets/eduflow_module_scaffold.dart';
 import '../widgets/eduflow_search_select.dart';
 import '../widgets/eduflow_spring_switch.dart';
 
@@ -47,10 +52,12 @@ class _StaffPagedList<T> extends StatefulWidget {
     super.key,
     required this.items,
     required this.itemBuilder,
+    this.adaptiveDirectory = false,
   });
 
   final List<T> items;
   final Widget Function(T) itemBuilder;
+  final bool adaptiveDirectory;
 
   @override
   State<_StaffPagedList<T>> createState() => _StaffPagedListState<T>();
@@ -90,18 +97,26 @@ class _StaffPagedListState<T> extends State<_StaffPagedList<T>> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(key: _anchor, height: 0),
-        for (int index = start; index < end; index++)
-          widget.itemBuilder(widget.items[index]),
+        if (widget.adaptiveDirectory)
+          EduFlowModuleListView.separated(
+            adaptiveDirectory: true,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: end - start,
+            itemBuilder: (_, i) => widget.itemBuilder(widget.items[start + i]),
+            separatorBuilder: (_, __) => const SizedBox.shrink(),
+          )
+        else
+          for (int index = start; index < end; index++)
+            widget.itemBuilder(widget.items[index]),
         if (widget.items.length > _size || _size != 10)
-          Align(
-            alignment: Alignment.centerRight,
-            child: EduFlowPaginator(
-              totalItems: widget.items.length,
-              page: page,
-              pageSize: _size,
-              onPageChanged: _showPage,
-              onPageSizeChanged: (size) => _showPage(0, size: size),
-            ),
+          EduFlowPaginator(
+            totalItems: widget.items.length,
+            page: page,
+            pageSize: _size,
+            scrollToStart: false,
+            onPageChanged: _showPage,
+            onPageSizeChanged: (size) => _showPage(0, size: size),
           ),
       ],
     );
@@ -171,7 +186,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
   int? _absentTeacherUserId;
   int _subDay = 0;
   int? _selectedSlotId;
-  String _notificationChannel = 'chat_and_notice';
+  String _notificationChannel = 'none';
 
   static const List<String> _modules = [
     'Attendance & Leave',
@@ -499,7 +514,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
       if (_teachers.isNotEmpty) {
         final firstUid = HierarchyAdapter.asInt(
             _teachers.first['user_id'] ?? _teachers.first['id']);
-        _absentTeacherUserId ??= firstUid;
+        // Require explicit absent teacher selection before arranging cover.
         _selectedPayrollUserId ??= firstUid;
       } else if (_staffDirectory.isNotEmpty) {
         final firstUid = HierarchyAdapter.asInt(_staffDirectory.first['id']);
@@ -539,81 +554,76 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     return Scaffold(
       backgroundColor:
           isDark ? AppConstants.darkBackground : AppConstants.lightBackground,
-      appBar: AppBar(
-        leading: EduFlowBackButton.maybe(context),
-        title: const Text('Staff Operations',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh operations',
-            icon: const EduFlowIcon(Icons.refresh_rounded),
-            onPressed: _loadData,
-          ),
-        ],
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_isLoading) const LinearProgressIndicator(minHeight: 2),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Text('Staff workflows',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700)),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-            child: EduFlowFilterTabs<int>(
-              items: List.generate(_modules.length, (i) => i),
-              selectedItem: _selectedModule,
-              labelBuilder: (i) => _modules[i],
-              onSelected: (i) => setState(() => _selectedModule = i),
+      appBar: context.findAncestorWidgetOfExactType<AppShell>() != null
+          ? null
+          : AppBar(
+              leading: EduFlowBackButton.maybe(context),
+              title: const Text('Staff Operations',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             ),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              key: ValueKey(_selectedModule),
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(
-                  isDesktop ? 24 : 16,
-                  8,
-                  isDesktop ? 24 : 16,
-                  AppShell.floatingBarPadding(context, 28)),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(_moduleDescriptions[_selectedModule],
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant)),
-                    const SizedBox(height: 12),
-                    if (!_isLoading && _selectedModule == 0) ...[
-                      EduFlowCard(
-                        child: Wrap(spacing: 18, runSpacing: 12, children: [
-                          _overviewMetric(
-                              'Staff directory', _staffDirectory.length),
-                          _overviewMetric(
-                              'Faculty profiles', facultyProfiles.length),
-                          _overviewMetric('Workload records', _workload.length),
-                        ]),
+      body: EduFlowPullRefresh(
+        onRefresh: _loadData,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_isLoading) const LinearProgressIndicator(minHeight: 2),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+              child: EduFlowFilterTabs<int>(
+                items: List.generate(_modules.length, (i) => i),
+                selectedItem: _selectedModule,
+                labelBuilder: (i) => _modules[i],
+                onSelected: (i) => setState(() => _selectedModule = i),
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                key: ValueKey(_selectedModule),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                    isDesktop ? 24 : 16,
+                    8,
+                    isDesktop ? 24 : 16,
+                    AppShell.floatingBarPadding(context, 28)),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_moduleDescriptions[_selectedModule],
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant)),
+                      const SizedBox(height: 12),
+                      if (!_isLoading && _selectedModule == 0) ...[
+                        EduFlowCard(
+                          child: Wrap(spacing: 18, runSpacing: 12, children: [
+                            _overviewMetric(
+                                'Staff directory', _staffDirectory.length),
+                            _overviewMetric(
+                                'Faculty profiles', facultyProfiles.length),
+                            _overviewMetric(
+                                'Workload records', _workload.length),
+                          ]),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      _buildActiveModule(
+                        auth: auth,
+                        hierarchy: hierarchy,
+                        facultyProfiles: facultyProfiles,
+                        isDark: isDark,
+                        isDesktop: isDesktop,
                       ),
-                      const SizedBox(height: 16),
-                    ],
-                    _buildActiveModule(
-                      auth: auth,
-                      hierarchy: hierarchy,
-                      facultyProfiles: facultyProfiles,
-                      isDark: isDark,
-                      isDesktop: isDesktop,
-                    ),
-                  ]),
+                    ]),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1019,18 +1029,15 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             ),
           ),
           if (_staffDirectory.length > _rosterPageSize || _rosterPageSize != 10)
-            Align(
-              alignment: Alignment.centerRight,
-              child: EduFlowPaginator(
-                totalItems: _staffDirectory.length,
-                page: _rosterPage,
-                pageSize: _rosterPageSize,
-                onPageChanged: (value) => setState(() => _rosterPage = value),
-                onPageSizeChanged: (value) => setState(() {
-                  _rosterPage = 0;
-                  _rosterPageSize = value;
-                }),
-              ),
+            EduFlowPaginator(
+              totalItems: _staffDirectory.length,
+              page: _rosterPage,
+              pageSize: _rosterPageSize,
+              onPageChanged: (value) => setState(() => _rosterPage = value),
+              onPageSizeChanged: (value) => setState(() {
+                _rosterPage = 0;
+                _rosterPageSize = value;
+              }),
             ),
         ],
         const SizedBox(height: 14),
@@ -1051,6 +1058,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
         else
           _StaffPagedList(
               key: const ValueKey('staff-paged-shifts'),
+              adaptiveDirectory: true,
               items: _shifts,
               itemBuilder: (sh) => Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -1136,11 +1144,24 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
               itemBuilder: (lv) {
                 final status = (lv['status'] ?? 'pending').toString();
                 final isApiLeave = lv.containsKey('start_date');
-                final titleName =
-                    lv['applicant_name'] ?? lv['faculty_name'] ?? 'Staff';
+                final titleName = lv['applicant_name'] ??
+                    lv['faculty_name'] ??
+                    lv['staff_name'] ??
+                    lv['student_name'] ??
+                    'Name unavailable';
+                final range = [
+                  lv['start_date'],
+                  lv['end_date'],
+                ].where((v) => v != null).join(' to ');
+                final details = [
+                  if (lv['total_days'] != null) "${lv['total_days']} days",
+                  if (lv['current_step'] != null &&
+                      lv['required_steps'] != null)
+                    "Step ${lv['current_step']} of ${lv['required_steps']}",
+                ].join(' · ');
                 final dateText = isApiLeave
-                    ? '${lv['start_date']} to ${lv['end_date']} (${lv['total_days']}d · Step ${lv['current_step']}/${lv['required_steps']})'
-                    : '${lv['date_range']}';
+                    ? [range, details].where((v) => v.isNotEmpty).join(' · ')
+                    : (lv['date_range']?.toString() ?? 'Date unavailable');
                 final canAct = isApiLeave &&
                     (status == 'pending' || status == 'in_review') &&
                     canApproveLeave;
@@ -1156,7 +1177,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                '$titleName · ${lv['leave_type']}',
+                                '$titleName · ${lv['leave_type']?.toString().replaceAll('_', ' ') ?? 'Leave category unavailable'}',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 14,
@@ -1177,7 +1198,10 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '$dateText — ${lv['reason']}',
+                          [
+                            dateText,
+                            if (lv['reason'] != null) lv['reason'].toString()
+                          ].join(' — '),
                           style: TextStyle(
                             fontSize: 12,
                             color: TierPalette.textSecondary(isDark),
@@ -1248,7 +1272,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
   Future<void> _openSupportStaffSheet() async {
     final nameCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
-    final passCtrl = TextEditingController(text: 'Welcome@123');
+    final passCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final desigCtrl = TextEditingController(text: 'Support Staff');
     String roleKey = 'support_staff';
@@ -1263,17 +1287,20 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             children: [
               TextField(
                 controller: nameCtrl,
+                onChanged: (_) => setModal(() {}),
                 decoration: const InputDecoration(labelText: 'Full Name *'),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: emailCtrl,
+                onChanged: (_) => setModal(() {}),
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(labelText: 'Work Email *'),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: passCtrl,
+                onChanged: (_) => setModal(() {}),
                 obscureText: true,
                 decoration:
                     const InputDecoration(labelText: 'Initial Password *'),
@@ -1310,32 +1337,39 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  await ApiService().post('/staff-attendance/support-staff', {
-                    'full_name': nameCtrl.text.trim(),
-                    'email': emailCtrl.text.trim(),
-                    'password': passCtrl.text.trim(),
-                    'phone': phoneCtrl.text.trim().isEmpty
-                        ? null
-                        : phoneCtrl.text.trim(),
-                    'role_key': roleKey,
-                    'designation': desigCtrl.text.trim(),
-                  });
-                  if (mounted) {
-                    Navigator.pop(ctx);
-                    EduFlowToast.showSuccess(
-                        context, 'Support staff account created.');
-                    await _loadData();
-                  }
-                } catch (e) {
-                  if (mounted) {
-                    EduFlowToast.showError(context, friendlyError(e));
-                  }
-                }
-              },
-              child: const Text('Create Staff'),
+            FilledButton.icon(
+              icon: const EduFlowIcon(Icons.person_add_alt_1_rounded),
+              onPressed: nameCtrl.text.trim().isEmpty ||
+                      !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                          .hasMatch(emailCtrl.text.trim()) ||
+                      passCtrl.text.length < 8
+                  ? null
+                  : () async {
+                      try {
+                        await ApiService()
+                            .post('/staff-attendance/support-staff', {
+                          'full_name': nameCtrl.text.trim(),
+                          'email': emailCtrl.text.trim(),
+                          'password': passCtrl.text,
+                          'phone': phoneCtrl.text.trim().isEmpty
+                              ? null
+                              : phoneCtrl.text.trim(),
+                          'role_key': roleKey,
+                          'designation': desigCtrl.text.trim(),
+                        });
+                        if (mounted) {
+                          Navigator.pop(ctx);
+                          EduFlowToast.showSuccess(
+                              context, 'Support staff account created.');
+                          await _loadData();
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          EduFlowToast.showError(context, friendlyError(e));
+                        }
+                      }
+                    },
+              label: const Text('Create Staff'),
             ),
           ],
         ),
@@ -1344,10 +1378,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
   }
 
   Future<void> _openBatchStaffAttendanceSheet() async {
-    final statusMap = <int, String>{
-      for (final s in _staffDirectory)
-        if (s is Map && s['id'] != null) s['id'] as int: 'present',
-    };
+    final statusMap = <int, String>{};
     final today = DateTime.now().toIso8601String().split('T').first;
     final rows = _staffDirectory.whereType<Map>().toList(growable: false);
     await showEduFlowModal<void>(
@@ -1358,7 +1389,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
           icon: Icons.fact_check_rounded,
           body: SizedBox(
             height: 320,
-            width: 460,
+            width: double.infinity,
             child: ListView.builder(
               itemCount: rows.length,
               itemBuilder: (context, index) {
@@ -1369,8 +1400,10 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                   title: Text('${s['full_name']}'),
                   subtitle: Text('${s['staff_category']} · ${s['role_name']}'),
                   trailing: DropdownButton<String>(
-                    value: statusMap[uid] ?? 'present',
+                    value: statusMap[uid] ?? 'unmarked',
                     items: const [
+                      DropdownMenuItem(
+                          value: 'unmarked', child: Text('Unmarked')),
                       DropdownMenuItem(
                           value: 'present', child: Text('Present')),
                       DropdownMenuItem(value: 'absent', child: Text('Absent')),
@@ -1381,7 +1414,14 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                           value: 'on_duty', child: Text('On Duty')),
                     ],
                     onChanged: (v) {
-                      if (v != null) setModal(() => statusMap[uid] = v);
+                      if (v != null)
+                        setModal(() {
+                          if (v == 'unmarked') {
+                            statusMap.remove(uid);
+                          } else {
+                            statusMap[uid] = v;
+                          }
+                        });
                     },
                   ),
                 );
@@ -1392,28 +1432,47 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  await ApiService().post('/staff-attendance/batch', {
-                    'att_date': today,
-                    'items': statusMap.entries
-                        .map((e) => {'user_id': e.key, 'status': e.value})
-                        .toList(),
-                  });
-                  if (mounted) {
-                    Navigator.pop(ctx);
-                    EduFlowToast.showSuccess(
-                        context, 'Staff attendance recorded.');
-                    await _loadData();
-                  }
-                } catch (e) {
-                  if (mounted) {
-                    EduFlowToast.showError(context, friendlyError(e));
-                  }
-                }
-              },
-              child: const Text('Save Attendance'),
+            FilledButton.icon(
+              icon: const EduFlowIcon(Icons.save_outlined),
+              onPressed: statusMap.isEmpty
+                  ? null
+                  : () async {
+                      final confirmed = await showDialog<bool>(
+                          context: ctx,
+                          builder: (c) => AlertDialog(
+                                  title: const Text('Review attendance'),
+                                  content: Text(
+                                      'Save attendance for ${statusMap.length} marked staff members? Unmarked staff are unchanged.'),
+                                  actions: [
+                                    TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(c, false),
+                                        child: const Text('Cancel')),
+                                    FilledButton(
+                                        onPressed: () => Navigator.pop(c, true),
+                                        child: const Text('Save'))
+                                  ]));
+                      if (confirmed != true || !ctx.mounted) return;
+                      try {
+                        await ApiService().post('/staff-attendance/batch', {
+                          'att_date': today,
+                          'items': statusMap.entries
+                              .map((e) => {'user_id': e.key, 'status': e.value})
+                              .toList(),
+                        });
+                        if (mounted) {
+                          Navigator.pop(ctx);
+                          EduFlowToast.showSuccess(
+                              context, 'Staff attendance recorded.');
+                          await _loadData();
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          EduFlowToast.showError(context, friendlyError(e));
+                        }
+                      }
+                    },
+              label: Text('Save Attendance (${statusMap.length})'),
             ),
           ],
         ),
@@ -1518,8 +1577,9 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     final startCtrl = TextEditingController(text: today);
     final endCtrl = TextEditingController(text: today);
     final reasonCtrl = TextEditingController();
-    String leaveCode =
-        _leavePolicies.isNotEmpty ? '${_leavePolicies.first['code']}' : 'CL';
+    String leaveCode = _leavePolicies.isNotEmpty
+        ? '${_leavePolicies.first['code'] ?? _leavePolicies.first['leave_type']}'
+        : 'CL';
     bool submitting = false;
     String? error;
     await showEduFlowModal<void>(
@@ -1544,8 +1604,11 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                   items: (_leavePolicies.isNotEmpty
                       ? _leavePolicies
                           .map((p) => DropdownMenuItem<String>(
-                                value: '${p['code']}',
-                                child: Text('${p['name']} (${p['code']})'),
+                                value: '${p['code'] ?? p['leave_type']}',
+                                child: Text([
+                                  p['name'],
+                                  p['code'] ?? p['leave_type']
+                                ].where((v) => v != null).join(' · ')),
                               ))
                           .toList()
                       : const [
@@ -1793,7 +1856,8 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                             color: TierPalette.textSecondary(isDark),
                           ),
                         ),
-                        if (canApprovePayroll && status != 'paid') ...[
+                        if (canApprovePayroll &&
+                            (status == 'draft' || status == 'approved')) ...[
                           const SizedBox(height: 8),
                           Wrap(
                             spacing: 8,
@@ -1807,12 +1871,14 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                                       size: 16),
                                   label: const Text('Approve'),
                                 ),
-                              TextButton.icon(
-                                onPressed: () => _payPayslipDialog(pid),
-                                icon: const EduFlowIcon(Icons.payments_outlined,
-                                    size: 16),
-                                label: const Text('Disburse / Mark Paid'),
-                              ),
+                              if (status == 'approved')
+                                TextButton.icon(
+                                  onPressed: () => _payPayslipDialog(pid),
+                                  icon: const EduFlowIcon(
+                                      Icons.payments_outlined,
+                                      size: 16),
+                                  label: const Text('Disburse / Mark Paid'),
+                                ),
                             ],
                           ),
                         ],
@@ -1858,7 +1924,8 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                               onPressed: () => _openSalaryStructureSheet(
                                   st['user_id'] as int?,
                                   existing: st),
-                              child: const Text('Edit'),
+                              child: const EduFlowActionLabel(
+                                  icon: Icons.edit_outlined, label: 'Edit'),
                             ),
                         ],
                       ),
@@ -2233,7 +2300,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
 
   Future<void> _openReimbursementSheet(
       AuthProvider auth, HierarchyProvider? hierarchy) async {
-    final catCtrl = TextEditingController(text: 'Lab Consumables');
+    final catCtrl = TextEditingController();
     final amtCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     await showEduFlowModal<void>(
@@ -2246,54 +2313,68 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
           children: [
             TextField(
                 controller: catCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Expense Category')),
+                decoration: const InputDecoration(
+                    label:
+                        StudentFormLabel('Expense Category', required: true))),
             const SizedBox(height: 12),
             TextField(
               controller: amtCtrl,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Amount'),
+              decoration: const InputDecoration(
+                  label: StudentFormLabel('Amount', required: true)),
             ),
             const SizedBox(height: 12),
             TextField(
                 controller: noteCtrl,
-                decoration: const InputDecoration(labelText: 'Notes')),
+                decoration: const InputDecoration(
+                    label: StudentFormLabel('Notes', required: true))),
           ],
         ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              final amt = double.tryParse(amtCtrl.text.trim()) ?? 0.0;
-              if (amt <= 0) return;
-              final name = auth.user?.fullName ?? 'Staff';
-              if (hierarchy != null) {
-                await hierarchy.addReimbursement(
-                  staffName: name,
-                  category: catCtrl.text.trim(),
-                  amount: amt,
-                  note: noteCtrl.text.trim(),
-                );
-              } else {
-                setState(() {
-                  _localClaims.insert(0, {
-                    'id': DateTime.now().millisecondsSinceEpoch,
-                    'staff_name': name,
-                    'category': catCtrl.text.trim(),
-                    'amount': amt,
-                    'note': noteCtrl.text.trim(),
-                    'status': 'submitted',
-                  });
-                });
-              }
-              if (mounted) {
-                Navigator.pop(ctx);
-                EduFlowToast.showSuccess(context, 'Claim recorded.');
-              }
-            },
-            child: const Text('Submit Claim'),
-          ),
+          AnimatedBuilder(
+              animation: Listenable.merge([catCtrl, amtCtrl, noteCtrl]),
+              builder: (context, _) => FilledButton.icon(
+                    icon: const EduFlowIcon(Icons.check_rounded),
+                    onPressed: catCtrl.text.trim().isEmpty ||
+                            noteCtrl.text.trim().isEmpty ||
+                            double.tryParse(amtCtrl.text.trim())?.isFinite !=
+                                true ||
+                            (double.tryParse(amtCtrl.text.trim()) ?? 0) <= 0
+                        ? null
+                        : () async {
+                            final amt =
+                                double.tryParse(amtCtrl.text.trim()) ?? 0.0;
+                            if (!amt.isFinite || amt <= 0) return;
+                            final name = auth.user?.fullName ?? 'Staff';
+                            if (hierarchy != null) {
+                              await hierarchy.addReimbursement(
+                                staffName: name,
+                                category: catCtrl.text.trim(),
+                                amount: amt,
+                                note: noteCtrl.text.trim(),
+                              );
+                            } else {
+                              setState(() {
+                                _localClaims.insert(0, {
+                                  'id': DateTime.now().millisecondsSinceEpoch,
+                                  'staff_name': name,
+                                  'category': catCtrl.text.trim(),
+                                  'amount': amt,
+                                  'note': noteCtrl.text.trim(),
+                                  'status': 'submitted',
+                                });
+                              });
+                            }
+                            if (mounted) {
+                              Navigator.pop(ctx);
+                              EduFlowToast.showSuccess(
+                                  context, 'Claim recorded.');
+                            }
+                          },
+                    label: const Text('Submit Claim'),
+                  )),
         ],
       ),
     );
@@ -2342,7 +2423,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
               itemBuilder: (raw) {
                 final sub = Map<String, dynamic>.from(raw as Map);
                 final key = '${sub['id']}';
-                final pct = progressMap[key] ?? 0.35;
+                final pct = progressMap[key];
                 final objective = objectivesMap[key];
                 final resources = resourcesMap[key] ?? const <String>[];
                 final linkedAssignments = _subjectAssignmentCounts[
@@ -2380,7 +2461,9 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                               ),
                             ),
                             Text(
-                              '${(pct * 100).round()}%',
+                              pct == null
+                                  ? 'Not set'
+                                  : '${(pct * 100).round()}%',
                               style: TierPalette.tabular(
                                 TextStyle(
                                   fontWeight: FontWeight.w800,
@@ -2416,17 +2499,80 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                               ),
                             ),
                           ),
-                        Slider(
-                          value: pct,
-                          divisions: 10,
-                          onChanged: (v) async {
-                            if (hierarchy != null) {
-                              await hierarchy.setSyllabusProgress(key, v);
-                            } else {
-                              setState(() => _localSyllabus[key] = v);
-                            }
-                          },
-                        ),
+                        if (pct != null) ...[
+                          const SizedBox(height: 10),
+                          Row(children: [
+                            EduFlowValueBar(
+                                value: pct,
+                                total: 1,
+                                label: 'Syllabus progress',
+                                size: 52),
+                            const SizedBox(width: 12),
+                            Expanded(
+                                child: Text(
+                                    '${(pct * 100).round()}% of syllabus covered')),
+                          ]),
+                        ],
+                        if (canManageSubjects)
+                          Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                  icon: const EduFlowIcon(Icons.edit_outlined),
+                                  label: const Text('Edit progress'),
+                                  onPressed: () async {
+                                    double next = pct ?? 0.0;
+                                    final chosen = await showEduFlowModal<
+                                            double>(
+                                        context: context,
+                                        builder: (ctx) => StatefulBuilder(
+                                            builder: (ctx, setModal) =>
+                                                EduFlowFormSheet(
+                                                  title:
+                                                      'Edit syllabus progress',
+                                                  body: Column(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Text(
+                                                            '${(next * 100).round()}%'),
+                                                        Slider(
+                                                            value: next,
+                                                            divisions: 10,
+                                                            onChanged: (v) =>
+                                                                setModal(() =>
+                                                                    next = v)),
+                                                      ]),
+                                                  actions: [
+                                                    TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.pop(ctx),
+                                                        child: const Text(
+                                                            'Cancel')),
+                                                    FilledButton.icon(
+                                                        onPressed: () =>
+                                                            Navigator.pop(
+                                                                ctx, next),
+                                                        icon: const EduFlowIcon(
+                                                            Icons
+                                                                .save_outlined),
+                                                        label:
+                                                            const Text('Save'))
+                                                  ],
+                                                )));
+                                    if (chosen == null ||
+                                        !mounted ||
+                                        !context
+                                            .read<AuthProvider>()
+                                            .hasPermission('subjects.manage'))
+                                      return;
+                                    if (hierarchy != null) {
+                                      await hierarchy.setSyllabusProgress(
+                                          key, chosen);
+                                    } else {
+                                      setState(
+                                          () => _localSyllabus[key] = chosen);
+                                    }
+                                  })),
                         if (resources.isNotEmpty) ...[
                           Wrap(
                             spacing: 6,
@@ -2627,8 +2773,8 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
       final found = teacherSlots.where(
         (s) => HierarchyAdapter.asInt(s['id']) == _selectedSlotId,
       );
-      selectedSlot = Map<String, dynamic>.from(
-          found.isNotEmpty ? found.first : teacherSlots.first);
+      if (found.isNotEmpty)
+        selectedSlot = Map<String, dynamic>.from(found.first);
     }
 
     final absentProfile =
@@ -2694,7 +2840,8 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
               }),
             ),
           const SizedBox(height: 12),
-          EduFlowFilterTabs<int>(
+          EduFlowFilterMenu<int>(
+            prefix: 'Day',
             items: List.generate(_dayNames.length, (i) => i),
             selectedItem: _subDay,
             labelBuilder: (i) => _dayNames[i],
@@ -2734,6 +2881,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Notification Engine'),
             items: const [
+              DropdownMenuItem(value: 'none', child: Text('No notification')),
               DropdownMenuItem(
                 value: 'chat_and_notice',
                 child: Text('Faculty Chat + Notice Broadcast'),
@@ -2744,7 +2892,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
               ),
             ],
             onChanged: (v) =>
-                setState(() => _notificationChannel = v ?? 'chat_and_notice'),
+                setState(() => _notificationChannel = v ?? 'none'),
           ),
         ],
       ),
@@ -2818,13 +2966,37 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                                         '${selectedSlot['start_time']}–${selectedSlot['end_time']}';
                                     final classLabel =
                                         '${selectedSlot['class_name'] ?? 'Class #${selectedSlot['class_id']}'}';
-                                    final channelLabel = _notificationChannel ==
-                                            'chat_and_notice'
-                                        ? 'Chat + Notice'
-                                        : 'Faculty Chat';
+                                    final channelLabel =
+                                        switch (_notificationChannel) {
+                                      'chat_and_notice' => 'Chat + Notice',
+                                      'chat' => 'Faculty Chat',
+                                      _ => 'No notification'
+                                    };
                                     final msg =
                                         'Cover Assigned: ${c.profile.fullName} will cover $subName ($classLabel, $window on ${_dayNames[_subDay]}) for $absentName.';
 
+                                    final confirmed = await showDialog<bool>(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                                title: const Text(
+                                                    'Review cover assignment'),
+                                                content: Text(
+                                                    '$msg\nNotification: $channelLabel'),
+                                                actions: [
+                                                  TextButton(
+                                                      onPressed: () =>
+                                                          Navigator.pop(
+                                                              ctx, false),
+                                                      child:
+                                                          const Text('Cancel')),
+                                                  FilledButton(
+                                                      onPressed: () =>
+                                                          Navigator.pop(
+                                                              ctx, true),
+                                                      child: const Text(
+                                                          'Assign cover'))
+                                                ]));
+                                    if (confirmed != true || !mounted) return;
                                     if (hierarchy != null) {
                                       await hierarchy.logSubstitution(
                                         absentTeacher: absentName,
@@ -2854,17 +3026,21 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                                         channelLabel == 'Chat + Notice';
                                     final canPublishNotice =
                                         auth.hasPermission('notices.manage');
-                                    bool chatAccepted = false;
+                                    final wantsChat =
+                                        channelLabel != 'No notification';
+                                    bool chatAccepted = !wantsChat;
                                     bool noticeAccepted = false;
-                                    try {
-                                      final result = await ApiService()
-                                          .post('/chat/messages', {
-                                        'channel': 'teachers',
-                                        'message': msg,
-                                      });
-                                      chatAccepted = result is! Map ||
-                                          result['success'] != false;
-                                    } catch (_) {}
+                                    if (wantsChat &&
+                                        auth.hasPermission('chat.use'))
+                                      try {
+                                        final result = await ApiService()
+                                            .post('/chat/messages', {
+                                          'channel': 'teachers',
+                                          'message': msg,
+                                        });
+                                        chatAccepted = result is! Map ||
+                                            result['success'] != false;
+                                      } catch (_) {}
 
                                     if (wantsNotice && canPublishNotice) {
                                       try {
@@ -2883,9 +3059,12 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
 
                                     if (mounted) {
                                       final messages = <String>[
-                                        chatAccepted
-                                            ? 'Chat alert accepted by server.'
-                                            : 'Chat alert not sent.',
+                                        if (!wantsChat)
+                                          'No notification requested.'
+                                        else
+                                          chatAccepted
+                                              ? 'Chat alert accepted by server.'
+                                              : 'Chat alert not sent.',
                                         if (wantsNotice)
                                           !canPublishNotice
                                               ? 'No permission to publish notice.'
@@ -3017,6 +3196,14 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
               itemBuilder: (d) => Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: EduFlowCard(
+                      onTap: () => showReadOnlyRecord(context,
+                          heading: 'Duty details',
+                          title: (d['duty_title'] ?? 'Duty').toString(),
+                          icon: Icons.assignment_ind_rounded,
+                          fields: {
+                            'Faculty': d['faculty_name'],
+                            'Schedule': d['schedule_label']
+                          }),
                       padding: const EdgeInsets.all(14),
                       child: Row(
                         children: [
@@ -3066,10 +3253,16 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
         if (appraisals.isNotEmpty) ...[
           _StaffPagedList(
               key: const ValueKey('staff-paged-appraisals'),
+              adaptiveDirectory: true,
               items: appraisals,
               itemBuilder: (a) => Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: EduFlowCard(
+                      onTap: () => showReadOnlyRecord(context,
+                          heading: 'Evaluation details',
+                          title: (a['faculty_name'] ?? 'Faculty').toString(),
+                          icon: Icons.rate_review_outlined,
+                          fields: {'Score': a['score'], 'Notes': a['note']}),
                       padding: const EdgeInsets.all(14),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -3109,10 +3302,19 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
         if (surveys.isNotEmpty) ...[
           _StaffPagedList(
               key: const ValueKey('staff-paged-surveys'),
+              adaptiveDirectory: true,
               items: surveys,
               itemBuilder: (s) => Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: EduFlowCard(
+                      onTap: () => showReadOnlyRecord(context,
+                          heading: 'Survey details',
+                          title: (s['role'] ?? 'Survey').toString(),
+                          icon: Icons.forum_outlined,
+                          fields: {
+                            'Rating': s['rating'],
+                            'Feedback': s['comment']
+                          }),
                       padding: const EdgeInsets.all(12),
                       child: Row(
                         children: [
@@ -3194,12 +3396,10 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
     int? selectedUserId = faculty.isNotEmpty ? faculty.first.userId : null;
     String selectedName =
         faculty.isNotEmpty ? faculty.first.fullName : 'Senior Faculty';
-    double pedagogy = 4.5;
-    double punctuality = 4.5;
-    double collaboration = 4.5;
-    final noteCtrl = TextEditingController(
-      text: 'Strong multi-wing instructional delivery & assessment discipline.',
-    );
+    double pedagogy = 2.5;
+    double punctuality = 2.5;
+    double collaboration = 2.5;
+    final noteCtrl = TextEditingController();
 
     await showEduFlowModal<void>(
       context: context,
@@ -3307,7 +3507,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
 
   Future<void> _openSurveySheet(HierarchyProvider? hierarchy) async {
     String role = 'Department Peer';
-    int rating = 5;
+    int? rating;
     final commentCtrl = TextEditingController();
 
     await showEduFlowModal<void>(
@@ -3345,11 +3545,12 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                           child: Text('$n / 5 Stars'),
                         ))
                     .toList(),
-                onChanged: (v) => setModal(() => rating = v ?? 5),
+                onChanged: (v) => setModal(() => rating = v),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: commentCtrl,
+                onChanged: (_) => setModal(() {}),
                 maxLines: 2,
                 decoration:
                     const InputDecoration(labelText: 'Feedback Summary'),
@@ -3360,33 +3561,34 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                final text = commentCtrl.text.trim().isEmpty
-                    ? 'Positive institutional feedback'
-                    : commentCtrl.text.trim();
-                if (hierarchy != null) {
-                  await hierarchy.submitFeedbackSurvey(
-                    respondentRole: role,
-                    rating: rating,
-                    comment: text,
-                  );
-                } else {
-                  setState(() {
-                    _localSurveys.insert(0, {
-                      'role': role,
-                      'rating': rating,
-                      'comment': text,
-                    });
-                  });
-                }
-                if (mounted) {
-                  Navigator.pop(ctx);
-                  EduFlowToast.showSuccess(
-                      context, 'Feedback survey recorded.');
-                }
-              },
-              child: const Text('Submit Survey'),
+            FilledButton.icon(
+              icon: const EduFlowIcon(Icons.check_rounded),
+              onPressed: rating == null || commentCtrl.text.trim().isEmpty
+                  ? null
+                  : () async {
+                      final text = commentCtrl.text.trim();
+                      if (hierarchy != null) {
+                        await hierarchy.submitFeedbackSurvey(
+                          respondentRole: role,
+                          rating: rating!,
+                          comment: text,
+                        );
+                      } else {
+                        setState(() {
+                          _localSurveys.insert(0, {
+                            'role': role,
+                            'rating': rating,
+                            'comment': text,
+                          });
+                        });
+                      }
+                      if (mounted) {
+                        Navigator.pop(ctx);
+                        EduFlowToast.showSuccess(
+                            context, 'Feedback survey recorded.');
+                      }
+                    },
+              label: const Text('Submit Survey'),
             ),
           ],
         ),
@@ -3704,8 +3906,7 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
   }
 
   Future<void> _payPayslipDialog(int id) async {
-    final refCtrl = TextEditingController(
-        text: 'UTR-${DateTime.now().millisecondsSinceEpoch}');
+    final refCtrl = TextEditingController();
     await showEduFlowModal<void>(
       context: context,
       builder: (ctx) => EduFlowFormSheet(
@@ -3713,13 +3914,19 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
         icon: Icons.payments_rounded,
         body: TextField(
           controller: refCtrl,
-          decoration: const InputDecoration(labelText: 'Bank / UTR Reference'),
+          decoration:
+              const InputDecoration(labelText: 'Actual bank / UTR reference'),
         ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () async {
+              if (refCtrl.text.trim().isEmpty) {
+                EduFlowToast.showError(
+                    ctx, 'Enter the actual payment reference first.');
+                return;
+              }
               try {
                 await ApiService().post('/payroll/payslips/$id/pay', {
                   'payment_reference': refCtrl.text.trim(),

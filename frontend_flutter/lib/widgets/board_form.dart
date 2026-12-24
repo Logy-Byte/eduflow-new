@@ -1,3 +1,4 @@
+import 'student_form_controls.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'eduflow_form_sheet.dart';
@@ -6,7 +7,7 @@ import 'eduflow_edit_guard.dart';
 /// Edit the institution's board / affiliation. Returns the new text (1 to 100
 /// characters), or null if cancelled.
 Future<String?> showBoardForm(BuildContext context, {String? current}) {
-  return showEduFlowPage<String>(
+  return showEduFlowForm<String>(
     context: context,
     builder: (_) => _BoardForm(current: current),
   );
@@ -44,10 +45,11 @@ class _BoardFormState extends State<_BoardForm> {
             onChanged: (_) => setState(() {}),
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(
-              labelText: 'Board or university',
+              label: StudentFormLabel('Board or university', required: true),
               hintText: 'e.g. CBSE, ICSE, or State University',
               prefixIcon: EduFlowIcon(Icons.school_outlined, size: 20),
             ),
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             validator: (v) {
               final t = (v ?? '').trim();
               if (t.isEmpty) return 'Enter a board or affiliation';

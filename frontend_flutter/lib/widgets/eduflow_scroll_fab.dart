@@ -91,10 +91,34 @@ class EduFlowAdaptiveFab extends StatelessWidget {
             );
     }
 
-    return notifier == null
-        ? buildFab(false)
-        : ValueListenableBuilder<bool>(
-            valueListenable: notifier,
-            builder: (_, compact, __) => buildFab(compact));
+    return LayoutBuilder(builder: (context, constraints) {
+      final available = constraints.hasBoundedWidth
+          ? constraints.maxWidth
+          : MediaQuery.sizeOf(context).width;
+      // Parent width minus both 16dp edge gutters, plus room for icon and label.
+      final labelWidth = available - 32 - 80;
+      var needsCompact = labelWidth <= 0;
+      if (label is Text && !needsCompact) {
+        final text = label as Text;
+        final painter = TextPainter(
+          text: TextSpan(
+              text: text.data,
+              style: Theme.of(context)
+                      .floatingActionButtonTheme
+                      .extendedTextStyle ??
+                  Theme.of(context).textTheme.labelLarge),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout();
+        needsCompact = painter.width > labelWidth;
+        painter.dispose();
+      }
+      return notifier == null
+          ? buildFab(needsCompact)
+          : ValueListenableBuilder<bool>(
+              valueListenable: notifier,
+              builder: (_, compact, __) => buildFab(compact || needsCompact));
+    });
   }
 }

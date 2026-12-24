@@ -1,3 +1,11 @@
+import '../widgets/eduflow_content_width.dart';
+import '../widgets/read_only_record_page.dart';
+import '../widgets/eduflow_paginator.dart';
+import '../widgets/service_directory_controls.dart';
+import '../widgets/module_directory_row.dart';
+import '../widgets/eduflow_record_title.dart';
+import 'package:eduflow_app/widgets/eduflow_loading_indicator.dart';
+import '../widgets/eduflow_pull_refresh.dart';
 import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -19,6 +27,7 @@ import 'student_detail_screen.dart';
 class ClassDetailScreen extends StatefulWidget {
   final int classId;
   final String title;
+  final Object? titleHeroTag;
   final Future<bool> Function(Map<String, dynamic>)? onEdit, onDelete;
 
   const ClassDetailScreen({
@@ -26,6 +35,7 @@ class ClassDetailScreen extends StatefulWidget {
     required this.classId,
     required this.title,
     this.onEdit,
+    this.titleHeroTag,
     this.onDelete,
   });
 
@@ -42,6 +52,8 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
   int _recordRevision = 0;
   String? _error;
   String _studentQuery = '';
+  String _examQuery = '';
+  int _examPage = 0, _examPageSize = 20;
   final _studentSearch = TextEditingController();
   final Set<dynamic> _removing = {}, _pendingDelete = {};
 
@@ -201,27 +213,32 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
         : widget.title;
 
     return Scaffold(
-      appBar: AppBar(leading: EduFlowBackButton.maybe(context), 
-        title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      appBar: AppBar(
+        leading: EduFlowBackButton.maybe(context),
+        title: EduFlowRecordTitle(
+            title: label,
+            tag: widget.titleHeroTag,
+            maxLines: 1,
+            style: Theme.of(context)
+                .textTheme
+                .titleLarge!
+                .copyWith(fontWeight: FontWeight.w700)),
         actions: [
           if (canManage && widget.onEdit != null)
             IconButton(
                 tooltip: 'Edit class record',
+                style: eduFlowDetailActionStyle(context),
                 icon: const EduFlowIcon(Icons.edit_outlined),
                 onPressed:
                     ready ? () => _recordMutation(deleting: false) : null),
           if (canManage && widget.onDelete != null)
             IconButton(
                 tooltip: 'Delete class record',
+                style: eduFlowDetailActionStyle(context),
                 icon: EduFlowIcon(Icons.delete_outline_rounded,
                     color: Theme.of(context).colorScheme.error),
                 onPressed:
                     ready ? () => _recordMutation(deleting: true) : null),
-          IconButton(
-            onPressed: _recordAction ? null : _load,
-            icon: const EduFlowIcon(Icons.refresh_rounded),
-            tooltip: 'Refresh',
-          ),
         ],
         bottom: TabBar(
           controller: _tabs,
@@ -235,23 +252,27 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
           ],
         ),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: ApiErrorNotice(message: _error!, onRetry: _load),
-                )
-              : TabBarView(
-                  controller: _tabs,
-                  children: [
-                    _buildOverviewTab(isDark),
-                    _buildStudentsTab(isDark),
-                    _buildTeachersSubjectsTab(isDark),
-                    _buildExamsTab(isDark),
-                    _buildAttendanceFeesTab(isDark),
-                  ],
-                ),
+      body: EduFlowContentWidth(child: EduFlowPullRefresh(
+        onRefresh: _load,
+        enabled: !_recordAction,
+        child: _loading
+            ? const Center(child: EduFlowLoadingIndicator())
+            : _error != null
+                ? Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: ApiErrorNotice(message: _error!, onRetry: _load),
+                  )
+                : TabBarView(
+                    controller: _tabs,
+                    children: [
+                      _buildOverviewTab(isDark),
+                      _buildStudentsTab(isDark),
+                      _buildTeachersSubjectsTab(isDark),
+                      _buildExamsTab(isDark),
+                      _buildAttendanceFeesTab(isDark),
+                    ],
+                  ),
+      )),
     );
   }
 
@@ -264,139 +285,192 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
     final fees = (_data?['fees'] as Map?)?.cast<String, dynamic>() ?? {};
     final toppers = (_data?['overall_toppers'] as List?) ?? [];
     final ct = (info['class_teacher'] as Map?)?.cast<String, dynamic>();
+    final capacity = HierarchyAdapter.asInt(info['capacity']);
+    final overCapacity = capacity != null && students.length > capacity;
     final attRate = HierarchyAdapter.asDouble(att['rate_percent']);
     final attColor = EduFlowColorHelper.attendanceRateColor(attRate);
 
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        LayoutBuilder(builder: (context, bounds) {
+          final canSeeFees =
+              context.read<AuthProvider>().hasPermission('fees.view');
+          final scale = MediaQuery.textScalerOf(context).scale(1);
+          final available = bounds.maxWidth;
+          final count = canSeeFees ? 4 : 2;
+          final columns = available >= 680 * scale && count == 4
+              ? 4
+              : available >= 340 * scale
+                  ? 2
+                  : 1;
+          final tileWidth = (available - (columns - 1) * 10) / columns;
+          final metrics = <Widget>[
+            _kpiBox(
+              'Enrollment / capacity',
+              '${students.length} / ${info['capacity'] ?? '—'}',
+              Icons.groups_rounded,
+              overCapacity
+                  ? Theme.of(context).colorScheme.error
+                  : const Color(0xFF2563D8),
+              isDark,
+              valueColor:
+                  overCapacity ? Theme.of(context).colorScheme.error : null,
+            ),
+            _kpiBox(
+              'Attendance Rate',
+              attRate == null ? '—' : '${att['rate_percent']}%',
+              Icons.fact_check_rounded,
+              attColor,
+              isDark,
+              valueColor: attColor,
+            ),
+            if (canSeeFees)
+              _kpiBox(
+                'Fee Collected',
+                fees['total_paid'] == null ? '—' : '₹${fees['total_paid']}',
+                Icons.payments_rounded,
+                const Color(0xFF0284C7),
+                isDark,
+              ),
+            if (canSeeFees)
+              _kpiBox(
+                'Fee Pending',
+                fees['pending_amount'] == null
+                    ? '—'
+                    : '₹${fees['pending_amount']}',
+                Icons.pending_actions_rounded,
+                const Color(0xFFF59E0B),
+                isDark,
+              ),
+          ];
+          return Wrap(spacing: 10, runSpacing: 10, children: [
+            for (final metric in metrics)
+              SizedBox(width: tileWidth, child: metric),
+          ]);
+        }),
+        if (overCapacity) ...[
+          const SizedBox(height: 8),
+          Text('${students.length - capacity} students above class capacity',
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontWeight: FontWeight.w600)),
+        ],
+        const SizedBox(height: 16),
+        RecordFeedbackMotion(
+            key: const ValueKey('class-detail-record'),
+            shineRevision: _recordRevision,
+            child: EduFlowCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Class Details',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  const SizedBox(height: 10),
+                  _kv('Academic Year', '${info['academic_year'] ?? '—'}',
+                      isDark),
+                  _kv('Campus', '${info['campus_name'] ?? '—'}', isDark),
+                  _kv('Shift', '${info['shift_name'] ?? '—'}', isDark),
+                  _kv('Room', '${info['room_number'] ?? '—'}', isDark),
+                  _kv(
+                    'Class Teacher',
+                    ct != null
+                        ? (ct['full_name'] ?? ct['email'] ?? 'Not assigned')
+                            .toString()
+                        : 'Not assigned',
+                    isDark,
+                  ),
+                  _kv(
+                      'Subjects / Faculty',
+                      '${subjects.length} subjects · ${teachers.length} faculty',
+                      isDark),
+                ],
+              ),
+            )),
+        const SizedBox(height: 16),
+        EduFlowCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _kpiBox(
-                'Students',
-                '${students.length} / ${info['capacity'] ?? '-'}',
-                Icons.groups_rounded,
-                const Color(0xFF2563D8),
-                isDark,
-              ),
-              _kpiBox(
-                'Attendance Rate',
-                attRate == null ? '—' : '${att['rate_percent']}%',
-                Icons.fact_check_rounded,
-                attColor,
-                isDark,
-                valueColor: attColor,
-              ),
-              if (context.read<AuthProvider>().hasPermission('fees.view'))
-                _kpiBox(
-                  'Fee Collected',
-                  fees['total_paid'] == null ? '—' : '₹${fees['total_paid']}',
-                  Icons.payments_rounded,
-                  const Color(0xFF0284C7),
-                  isDark,
-                ),
-              if (context.read<AuthProvider>().hasPermission('fees.view'))
-                _kpiBox(
-                  'Fee Pending',
-                  fees['pending_amount'] == null
-                      ? '—'
-                      : '₹${fees['pending_amount']}',
-                  Icons.pending_actions_rounded,
-                  const Color(0xFFF59E0B),
-                  isDark,
-                ),
+              const Text('Highest Performers (Overall)',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              const SizedBox(height: 10),
+              if (toppers.isEmpty)
+                Text(
+                  'No exam grades recorded for this class yet.',
+                  style: TextStyle(
+                      fontSize: 13, color: TierPalette.textSecondary(isDark)),
+                )
+              else
+                ...toppers.take(5).toList().asMap().entries.map((entry) {
+                  final idx = entry.key;
+                  final t = entry.value as Map;
+                  final percent = _percentLabel(t['percentage']);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          CircleAvatar(
+                            radius: 15,
+                            backgroundColor: idx == 0
+                                ? const Color(0xFFF59E0B).withValues(alpha: 0.2)
+                                : const Color(0xFF2563D8)
+                                    .withValues(alpha: 0.14),
+                            child: Text('#${idx + 1}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: idx == 0
+                                      ? const Color(0xFFD97706)
+                                      : const Color(0xFF2563D8),
+                                )),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                              child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${t['student_name'] ?? 'Student'}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                  spacing: 10,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                        '${t['obtained'] ?? '—'} / ${t['max'] ?? '—'} marks' +
+                                            (t['exams_count'] == null
+                                                ? ''
+                                                : ' · ${t['exams_count']} papers'),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall),
+                                    Text(percent,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 14)),
+                                  ]),
+                            ],
+                          )),
+                        ]),
+                  );
+                }),
             ],
           ),
-          const SizedBox(height: 16),
-          RecordFeedbackMotion(
-              key: const ValueKey('class-detail-record'),
-              shineRevision: _recordRevision,
-              child: EduFlowCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Class Details',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 14)),
-                    const SizedBox(height: 10),
-                    _kv('Academic Year', '${info['academic_year'] ?? '—'}',
-                        isDark),
-                    _kv('Campus', '${info['campus_name'] ?? '—'}', isDark),
-                    _kv('Shift', '${info['shift_name'] ?? '—'}', isDark),
-                    _kv('Room', '${info['room_number'] ?? '—'}', isDark),
-                    _kv(
-                      'Class Teacher',
-                      ct != null
-                          ? '${ct['full_name']} (${ct['email'] ?? ''})'
-                          : 'Not assigned',
-                      isDark,
-                    ),
-                    _kv(
-                        'Subjects / Faculty',
-                        '${subjects.length} subjects · ${teachers.length} faculty',
-                        isDark),
-                  ],
-                ),
-              )),
-          const SizedBox(height: 16),
-          EduFlowCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Highest Performers (Overall)',
-                    style:
-                        TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                const SizedBox(height: 10),
-                if (toppers.isEmpty)
-                  Text(
-                    'No exam grades recorded for this class yet.',
-                    style: TextStyle(
-                        fontSize: 13, color: TierPalette.textSecondary(isDark)),
-                  )
-                else
-                  ...toppers.take(5).toList().asMap().entries.map((entry) {
-                    final idx = entry.key;
-                    final t = entry.value as Map;
-                    return ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        radius: 15,
-                        backgroundColor: idx == 0
-                            ? const Color(0xFFF59E0B).withValues(alpha: 0.2)
-                            : const Color(0xFF2563D8).withValues(alpha: 0.14),
-                        child: Text(
-                          '#${idx + 1}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: idx == 0
-                                ? const Color(0xFFD97706)
-                                : const Color(0xFF2563D8),
-                          ),
-                        ),
-                      ),
-                      title: Text('${t['student_name'] ?? ''}',
-                          style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text(
-                          '${t['obtained']} / ${t['max']} (${t['exams_count']} papers)'),
-                      trailing: Text(
-                        '${t['percentage']}%',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 14),
-                      ),
-                    );
-                  }),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
+  }
+
+  String _percentLabel(Object? raw) {
+    final n = num.tryParse('$raw');
+    if (n == null || !n.isFinite || n < 0 || n > 100) return '—';
+    final value = n.toStringAsFixed(1);
+    return '${value.endsWith('.0') ? value.substring(0, value.length - 2) : value}%';
   }
 
   Widget _buildStudentsTab(bool isDark) {
@@ -468,23 +542,12 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                                         fontWeight: FontWeight.w700)),
                                 Text(
                                   canOpen
-                                      ? 'Roll: ${s['roll_number'] ?? '—'} · Adm: ${s['admission_number'] ?? '—'}'
+                                      ? 'Roll: ${s['roll_number'] ?? '—'}'
                                       : 'Roll: ${s['roll_number'] ?? '—'}${s['shift_name'] != null ? ' · ${s['shift_name']}' : ''}',
                                   style: TextStyle(
                                       fontSize: 12,
                                       color: TierPalette.textSecondary(isDark)),
                                 ),
-                                if (canOpen &&
-                                    (s['parent_name'] ?? '')
-                                        .toString()
-                                        .isNotEmpty)
-                                  Text(
-                                    'Parent: ${s['parent_name']} (${s['parent_phone'] ?? s['phone'] ?? '—'})',
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        color:
-                                            TierPalette.textSecondary(isDark)),
-                                  ),
                               ],
                             ),
                           ),
@@ -497,6 +560,114 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                   },
                 ))
     ]);
+  }
+
+  bool _canManageSubjects() =>
+      mounted && context.read<AuthProvider>().hasPermission('subjects.manage');
+  Future<Map<String, dynamic>?> _fetchScopedSubject(Object? id) async {
+    if (id == null) return null;
+    final res = await ApiService()
+        .get('/subjects', queryParams: {'class_id': widget.classId});
+    if (res is! List) return null;
+    final subject = res
+        .whereType<Map>()
+        .where((s) => s['id'] == id && s['class_id'] == widget.classId)
+        .firstOrNull;
+    return subject == null ? null : Map<String, dynamic>.from(subject);
+  }
+
+  Future<bool> _saveScopedSubject({Map<String, dynamic>? existing}) async {
+    if (!_canManageSubjects()) return false;
+    try {
+      final info =
+          Map<String, dynamic>.from((_data?['class_info'] as Map?) ?? {});
+      final record =
+          existing == null ? null : await _fetchScopedSubject(existing['id']);
+      if (existing != null && record == null) {
+        if (mounted)
+          EduFlowToast.showError(
+              context, 'Subject no longer belongs to this class.');
+        return false;
+      }
+      final teachers = await ApiService().get('/teachers');
+      if (!_canManageSubjects()) return false;
+      final values = await showSubjectForm(context,
+          initial: record,
+          classes: [
+            {...info, 'id': widget.classId}
+          ],
+          teachers: teachers is List ? teachers : [],
+          fixedClassId: widget.classId,
+          supportsColor: ((_data?['subjects'] as List?) ?? [])
+              .whereType<Map>()
+              .any((s) => s.containsKey('color_key')));
+      if (values == null || !_canManageSubjects()) return false;
+      final body = {...values, 'class_id': widget.classId}..remove('class_ids');
+      if (record == null)
+        await ApiService().post('/subjects', body);
+      else
+        await ApiService().put('/subjects/${record['id']}', body);
+      if (mounted) {
+        EduFlowToast.showSuccess(
+            context, record == null ? 'Subject added' : 'Subject saved');
+        await _load();
+      }
+      return true;
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+      return false;
+    }
+  }
+
+  Future<bool> _deleteScopedSubject(Map<String, dynamic> row) async {
+    if (!_canManageSubjects()) return false;
+    final confirmed = await confirmDelete(context,
+        title: 'Delete subject?',
+        message:
+            'Delete "${row['name']}" for ${widget.title}? If timetable, assignments or exam schedules use it, the server blocks deletion.');
+    if (!confirmed || !_canManageSubjects()) return false;
+    try {
+      final exact = await _fetchScopedSubject(row['id']);
+      if (exact == null || !_canManageSubjects()) return false;
+      await ApiService().delete('/subjects/${exact['id']}');
+      if (mounted) {
+        EduFlowToast.showSuccess(context, 'Subject deleted');
+        await _load();
+      }
+      return true;
+    } catch (e) {
+      if (mounted) EduFlowToast.showError(context, friendlyError(e));
+      return false;
+    }
+  }
+
+  Future<void> _openScopedSubject(
+      Map<String, dynamic> row, Object? identity) async {
+    Map<String, dynamic>? record;
+    try {
+      record = await _fetchScopedSubject(row['id']);
+    } catch (_) {}
+    if (!mounted) return;
+    final exact = record ?? row;
+    final canChange = record != null && _canManageSubjects();
+    await showReadOnlyRecord(context,
+        heading: 'Subject details',
+        title: '${exact['name'] ?? 'Subject'}',
+        titleHeroTag: identity,
+        icon: Icons.menu_book_outlined,
+        fields: {
+          'Class': exact['class_name'] ?? widget.title,
+          'Code': exact['code'],
+          'Credits': exact['credits'],
+          'Teacher': exact['teacher_name'],
+          'Syllabus': exact['syllabus_description'],
+          if (exact.containsKey('color_key'))
+            'Color': exact['color_key'] ?? 'Automatic',
+        },
+        canEdit: canChange,
+        canDelete: canChange,
+        onEdit: canChange ? () => _saveScopedSubject(existing: exact) : null,
+        onDelete: canChange ? () => _deleteScopedSubject(exact) : null);
   }
 
   Widget _buildTeachersSubjectsTab(bool isDark) {
@@ -521,6 +692,16 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
               padding: const EdgeInsets.only(bottom: 8),
               child: EduFlowCard(
                 child: ListTile(
+                  onTap: () => showReadOnlyRecord(context,
+                      heading: 'Faculty details',
+                      title: '${t['full_name'] ?? 'Faculty'}',
+                      icon: Icons.person_outline,
+                      fields: {
+                        'Role': roles,
+                        'Subjects': subs,
+                        'Email': t['email']
+                      }),
+                  trailing: const EduFlowIcon(Icons.chevron_right),
                   contentPadding: EdgeInsets.zero,
                   leading: const CircleAvatar(
                       child: EduFlowIcon(Icons.person_rounded)),
@@ -537,48 +718,51 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
             );
           }),
         const SizedBox(height: 16),
-        const Text('Subjects',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+        Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            children: [
+              const Text('Subjects',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+              if (_canManageSubjects())
+                FilledButton.icon(
+                    onPressed: () => _saveScopedSubject(),
+                    icon: const EduFlowIcon(Icons.add),
+                    label: const Text('Add subject')),
+            ]),
         const SizedBox(height: 8),
         if (subjects.isEmpty)
           const EduFlowCard(
               child: Text('No subjects linked to this class yet.'))
         else
-          ...subjects.map((item) {
-            final sub = item as Map;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: EduFlowCard(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('${sub['name'] ?? ''}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700)),
-                          Text(
-                            'Code: ${sub['code'] ?? '—'} · Credits: ${sub['credits'] ?? 1}',
-                            style: TextStyle(
-                                fontSize: 12,
-                                color: TierPalette.textSecondary(isDark)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                        child: Text('${sub['teacher_name'] ?? 'Unassigned'}',
-                            textAlign: TextAlign.end,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w600))),
+          ...subjects.whereType<Map>().map((sub) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ModuleDirectoryRow(
+                  title: '${sub['name'] ?? 'Subject'}',
+                  menuTooltip: 'Subject actions',
+                  icon: Icons.menu_book_outlined,
+                  caption:
+                      'Code: ${sub['code'] ?? '—'} · Credits: ${sub['credits'] ?? '—'}',
+                  onOpenWithIdentity: (identity) => _openScopedSubject(
+                      Map<String, dynamic>.from(sub), identity),
+                  actions: [
+                    if (_canManageSubjects() && sub['id'] != null) ...[
+                      ModuleDirectoryAction(
+                          Icons.edit_outlined,
+                          'Edit subject',
+                          () => _saveScopedSubject(
+                              existing: Map<String, dynamic>.from(sub))),
+                      ModuleDirectoryAction(
+                          Icons.delete_outline,
+                          'Delete subject',
+                          () => _deleteScopedSubject(
+                              Map<String, dynamic>.from(sub)),
+                          destructive: true),
+                    ],
                   ],
                 ),
-              ),
-            );
-          }),
+              )),
         const SizedBox(height: 16),
         LayoutBuilder(builder: (context, constraints) {
           final title = const Text('Class Timetable (Table View)',
@@ -714,6 +898,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
     final subColor = EduFlowColorHelper.subjectColor(
       slot['subject_id'] ?? slot['subject_name'],
       isLeisure: isLeisure,
+      colorKey: slot['subject_color_key'],
     );
     return RecordFeedbackMotion(
         key: ValueKey('class-detail-slot-${slot['id']}'),
@@ -772,100 +957,86 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
 
   Widget _buildExamsTab(bool isDark) {
     final exams = (_data?['exams'] as List?) ?? [];
-    final toppers = (_data?['overall_toppers'] as List?) ?? [];
-    if (exams.isEmpty && toppers.isEmpty) {
-      return const Center(
-          child: Text('No exams scheduled for this class yet.'));
-    }
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (exams.isEmpty)
-          const EduFlowCard(child: Text('No exam schedules found.'))
-        else
-          ...exams.map((item) {
-            final ex = item as Map;
-            final highest = ex['highest_scorer'] as Map?;
-            final subjects = (ex['subjects'] as List?) ?? [];
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: EduFlowCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text('${ex['exam_name'] ?? ''}',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w700, fontSize: 15)),
-                        ),
-                        EduFlowStatusBadge(
-                            label: ex['is_published'] == true
-                                ? 'PUBLISHED'
-                                : 'DRAFT'),
-                      ],
-                    ),
-                    if (highest != null) ...[
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color:
-                              const Color(0xFFF59E0B).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            const EduFlowIcon(Icons.emoji_events_rounded,
-                                color: Color(0xFFD97706), size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Highest: ${highest['student_name']} · ${highest['obtained']}/${highest['max']} (${highest['percentage']}%)',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700, fontSize: 13),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    ...subjects.map((subItem) {
-                      final sub = subItem as Map;
-                      final sh = sub['highest'] as Map?;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                  '${sub['subject_name']} (${sub['exam_date'] ?? ''})'),
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                                child: Text(
-                              sh != null
-                                  ? 'Top: ${sh['student_name']} (${sh['marks_obtained']}/${sub['max_marks']})'
-                                  : 'Not graded (${sub['graded_count']})',
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  color: TierPalette.textSecondary(isDark)),
-                            )),
-                          ],
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-            );
-          }),
-      ],
-    );
+    final shown = exams
+        .whereType<Map>()
+        .where((r) => '${r['exam_name']}'
+            .toLowerCase()
+            .contains(_examQuery.toLowerCase()))
+        .toList();
+    final page = _examPage
+        .clamp(0, shown.isEmpty ? 0 : (shown.length - 1) ~/ _examPageSize)
+        .toInt();
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      ServiceDirectorySearch(
+          hint: 'Search class examinations…',
+          onChanged: (q) => setState(() {
+                _examQuery = q;
+                _examPage = 0;
+              })),
+      const SizedBox(height: 12),
+      if (shown.isEmpty) const Text('No matching scheduled exams.'),
+      for (final ex in shown.skip(page * _examPageSize).take(_examPageSize))
+        Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: ModuleDirectoryRow(
+                title: '${ex['exam_name'] ?? 'Exam'}',
+                menuTooltip: 'Exam actions',
+                icon: Icons.quiz_outlined,
+                caption: ex['is_published'] == true ? 'Published' : 'Draft',
+                onOpen: () {
+                  final highest = ex['highest_scorer'] as Map?;
+                  final subjects =
+                      (ex['subjects'] as List? ?? []).whereType<Map>();
+                  showReadOnlyRecord(context,
+                      heading: 'Class examination',
+                      title: '${ex['exam_name'] ?? 'Exam'}',
+                      icon: Icons.quiz_outlined,
+                      fields: {
+                        'Status':
+                            ex['is_published'] == true ? 'Published' : 'Draft',
+                        'Highest scorer': highest == null
+                            ? null
+                            : '${highest['student_name']} · ${highest['obtained']} / ${highest['max']} marks (${_percentLabel(highest['percentage'])})',
+                        'Papers': subjects.length,
+                      },
+                      supplementalBuilder: (ctx) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text('Subject results',
+                                    style: Theme.of(ctx).textTheme.titleMedium),
+                                for (final sub in subjects)
+                                  Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 8),
+                                      child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                                '${sub['subject_name'] ?? 'Subject'}',
+                                                style: const TextStyle(
+                                                    fontWeight:
+                                                        FontWeight.w700)),
+                                            Text(sub['highest'] is Map
+                                                ? 'Highest: ${sub['highest']['student_name']} · ${sub['highest']['marks_obtained']} / ${sub['max_marks']} marks'
+                                                : sub['graded_count'] == null
+                                                    ? 'Grading data unavailable'
+                                                    : '${sub['graded_count']} students graded'),
+                                            const Divider(height: 10),
+                                          ])),
+                              ]));
+                })),
+      if (shown.isNotEmpty)
+        EduFlowPaginator(
+            totalItems: shown.length,
+            page: page,
+            pageSize: _examPageSize,
+            onPageChanged: (p) => setState(() => _examPage = p),
+            onPageSizeChanged: (n) => setState(() {
+                  _examPageSize = n;
+                  _examPage = 0;
+                })),
+    ]);
   }
 
   Widget _buildAttendanceFeesTab(bool isDark) {
@@ -949,7 +1120,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
                                     fontWeight: FontWeight.w600))),
                         Flexible(
                             child: Text(
-                                'P: ${day['present']} · A: ${day['absent']} · L: ${day['late']}',
+                                'Present ${day['present']} · Absent ${day['absent']} · Late ${day['late']}',
                                 textAlign: TextAlign.end)),
                       ],
                     ),
@@ -999,25 +1170,22 @@ class _ClassDetailScreenState extends State<ClassDetailScreen>
   Widget _kpiBox(
       String label, String value, IconData icon, Color color, bool isDark,
       {Color? valueColor}) {
-    return SizedBox(
-      width: 160,
-      child: EduFlowCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            EduFlowIcon(icon, color: color, size: 20),
-            const SizedBox(height: 8),
-            Text(value,
-                style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: valueColor)),
-            const SizedBox(height: 2),
-            Text(label,
-                style: TextStyle(
-                    fontSize: 12, color: TierPalette.textSecondary(isDark))),
-          ],
-        ),
+    return EduFlowCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          EduFlowIcon(icon, color: color, size: 20),
+          const SizedBox(height: 8),
+          Text(value,
+              style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: valueColor)),
+          const SizedBox(height: 2),
+          Text(label,
+              style: TextStyle(
+                  fontSize: 12, color: TierPalette.textSecondary(isDark))),
+        ],
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'eduflow_record_title.dart';
 
 /// Short, intentional motion without resetting forms, scroll or navigation state.
 class EduFlowMotion extends StatefulWidget {
@@ -14,7 +15,7 @@ class _EduFlowMotionState extends State<EduFlowMotion>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 190),
+    duration: const Duration(milliseconds: 300),
     value: 1,
   );
   late final Animation<double> _opacity = Tween<double>(begin: 0.92, end: 1)
@@ -63,13 +64,13 @@ class _EduFlowMotionState extends State<EduFlowMotion>
 }
 
 /// One restrained page motion across platforms. The outgoing page remains
-/// covered, while incoming content translates a short distance and fades.
+/// covered, while incoming content translates a short distance.
 class EduFlowPageTransitions extends PageTransitionsBuilder {
   const EduFlowPageTransitions();
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 260);
+  Duration get transitionDuration => eduFlowIdentityForward;
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 220);
+  Duration get reverseTransitionDuration => eduFlowIdentityReverse;
   @override
   Widget buildTransitions<T>(
       PageRoute<T> route,
@@ -82,13 +83,15 @@ class EduFlowPageTransitions extends PageTransitionsBuilder {
     final direction =
         Directionality.of(context) == TextDirection.rtl ? -1.0 : 1.0;
     final eased = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+    // Do not fade the whole route over live content; doing that exposes two
+    // complete screens at once. The bounded slide keeps the overlap opaque;
+    // the shared identity hero and staggered sections handle content motion.
     return ClipRect(
-        child: FadeTransition(
-      opacity: animation.drive(CurveTween(curve: const Interval(0, .7))),
       child: SlideTransition(
-          position: eased.drive(
-              Tween(begin: Offset(.06 * direction, 0), end: Offset.zero)),
-          child: child),
-    ));
+        position: eased
+            .drive(Tween(begin: Offset(.04 * direction, 0), end: Offset.zero)),
+        child: child,
+      ),
+    );
   }
 }

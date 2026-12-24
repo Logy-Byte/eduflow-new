@@ -304,3 +304,87 @@ async def rotation_week(
     if not row:
         raise HTTPException(status_code=404, detail="No rotation set for this school")
     return week_for(day or date.today(), row)
+
+
+@router.put("/schedules/{schedule_id}")
+async def update_schedule(
+    schedule_id: int,
+    data: ScheduleIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not has_any_permission(user, "settings.manage", "students.manage"):
+        raise HTTPException(status_code=403, detail="You cannot set bell schedules")
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Give the schedule a name")
+    for period in data.periods:
+        if not period.label.strip() or any(
+            not (0 <= int(value[:2]) <= 23 and 0 <= int(value[3:]) <= 59)
+            for value in (period.start, period.end)
+        ):
+            raise HTTPException(status_code=422, detail=f"Invalid label or time in period {period.seq}")
+    periods = _clean_periods(data.periods)
+    rows = (await db.execute(select(BellSchedule).where(
+        BellSchedule.organization_id == user.organization_id
+    ).order_by(BellSchedule.id).with_for_update())).scalars().all()
+    row = next((r for r in rows if r.id == schedule_id), None)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Bell schedule not found")
+    # Existing shift assignment is not editable in this form.
+    if data.shift_id is not None and data.shift_id != row.shift_id:
+        raise HTTPException(status_code=422, detail="Changing the linked shift is not supported")
+    if data.is_default:
+        for other in rows:
+            other.is_default = False
+    row.name = name
+    row.periods = periods
+    row.is_default = data.is_default
+    await db.commit()
+    await db.refresh(row)
+    await record_activity(
+        db, user.organization_id, user.id, "settings.bell_schedule_updated",
+        entity_type="bell_schedule", entity_id=row.id,
+        details={"name": row.name, "periods": len(periods)},
+    )
+    await db.commit()
+    await db.refresh(row)
+    return _schedule_out(row)
+
+
+@router.put("/rotations/{rotation_id}")
+async def update_rotation(
+    rotation_id: int,
+    data: RotationIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not has_any_permission(user, "settings.manage", "students.manage"):
+        raise HTTPException(status_code=403, detail="You cannot set a rotation")
+    name = data.name.strip()
+    weeks = [w.strip() for w in data.weeks if w and w.strip()]
+    if not name or not weeks or len(set(weeks)) != len(weeks):
+        raise HTTPException(status_code=422, detail="Give a name and distinct week labels")
+    rows = (await db.execute(select(RotationCycle).where(
+        RotationCycle.organization_id == user.organization_id
+    ).order_by(RotationCycle.id).with_for_update())).scalars().all()
+    row = next((r for r in rows if r.id == rotation_id), None)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Rotation not found")
+    if data.is_default:
+        for other in rows:
+            other.is_default = False
+    row.name = name
+    row.weeks = weeks
+    row.starts_on = data.starts_on
+    row.is_default = data.is_default
+    await db.commit()
+    await db.refresh(row)
+    await record_activity(
+        db, user.organization_id, user.id, "settings.rotation_updated",
+        entity_type="rotation_cycle", entity_id=row.id,
+        details={"name": row.name, "weeks": weeks},
+    )
+    await db.commit()
+    await db.refresh(row)
+    return _rotation_out(row)
