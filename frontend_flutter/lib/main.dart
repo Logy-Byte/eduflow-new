@@ -51,6 +51,7 @@ import 'screens/accounting_screen.dart';
 import 'screens/admissions_screen.dart';
 import 'screens/id_cards_screen.dart';
 import 'screens/guardians_screen.dart';
+import 'screens/backups_screen.dart';
 import 'screens/library_scan_screen.dart';
 import 'screens/recruitment_screen.dart';
 import 'screens/staff_documents_screen.dart';
@@ -352,6 +353,8 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const AdmissionsScreen();
       case 49:
         return const IdCardsScreen();
+      case 50:
+        return const BackupsScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }

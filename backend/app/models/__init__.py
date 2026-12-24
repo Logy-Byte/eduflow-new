@@ -77,6 +77,7 @@ from app.models.models import (
     UdiseProfile,
     Substitution,
     StaffDocument,
+    BackupRun,
     Guardian,
     StudentGuardian,
     Vacancy,

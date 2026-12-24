@@ -269,6 +269,28 @@ class StudentProfile(Base):
     shift = relationship("Shift", foreign_keys=[shift_id])
 
 
+class BackupRun(Base):
+    """A database backup that was taken, and whether its restore was proved.
+
+    Platform-level, not per school: the dump is of the whole database. `restore_checked`
+    is the field that matters, because a copy nobody restored is a copy nobody knows works.
+    """
+    __tablename__ = "backup_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    kind = Column(String(20), default="manual")  # scheduled, manual
+    status = Column(String(20), default="ok")  # ok, failed
+    started_at = Column(DateTime(timezone=True), default=utcnow)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    size_bytes = Column(Integer, nullable=True)
+    sha256 = Column(String(64), nullable=True)
+    location = Column(String(300), nullable=True)
+    restore_checked = Column(Boolean, default=False)
+    note = Column(String(500), nullable=True)
+    recorded_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class Guardian(Base):
     """A parent or guardian as their own record, shared by every child they cover."""
     __tablename__ = "guardians"
