@@ -76,6 +76,7 @@ from app.models.models import (
     DocumentRequirement,
     UdiseProfile,
     Substitution,
+    StaffDocument,
     StudentDocument,
     EventSchoolInvite,
     CommunicationCampaign,

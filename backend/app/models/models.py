@@ -1607,6 +1607,27 @@ class StudentDocument(Base):
     verified_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     verified_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+class StaffDocument(Base):
+    """One document held on file for a member of staff: a contract, a certificate, a check.
+
+    `expires_on` is what makes the reminder possible: a police verification or a
+    medical certificate that lapses is a compliance failure, not a filing detail.
+    """
+    __tablename__ = "staff_documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    kind = Column(String(30), nullable=False, default="contract")
+    title = Column(String(150), nullable=False)
+    issued_on = Column(Date, nullable=True)
+    expires_on = Column(Date, nullable=True)
+    notes = Column(String(600), nullable=True)
+    file_name = Column(String(255), nullable=True)
+    file_url = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class EventSchoolInvite(Base):
     """One school inviting another to an event, or recording an outside school.
 
