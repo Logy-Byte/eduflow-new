@@ -8,6 +8,7 @@ every line, moving pending -> received -> verified, or rejected with a reason
 """
 import csv
 import io
+import secrets
 import os
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -26,6 +27,8 @@ from app.models import (
     AdmissionApplication,
     AdmissionEnquiry,
     DocumentRequirement,
+    FeeInvoice,
+    Role,
     SchoolClass,
     StudentDocument,
     StudentProfile,
@@ -671,6 +674,180 @@ async def decide_application(
     await db.commit()
     await db.refresh(row)
     return _application_row(row)
+
+
+class AdmitIn(BaseModel):
+    """Confirm the seat and raise the first fee, in one action."""
+    class_id: Optional[int] = None
+    email: Optional[str] = None
+    admission_number: Optional[str] = None
+    roll_number: Optional[str] = None
+    fee_amount: float = Field(gt=0)
+    fee_title: str = "Admission fee"
+    fee_due_date: Optional[date] = None
+
+
+@router.post("/applications/{application_id}/admit")
+async def admit_application(
+    application_id: int,
+    data: AdmitIn,
+    user: User = Depends(require_permission("students.manage")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Confirm the seat, create the student and raise the admission fee together.
+
+    Doing it in one action is the point: an admitted child with no invoice is a
+    seat the school forgets to charge for, and an invoice with no student is a
+    payment nobody can trace. The student account is created **inactive** with a
+    random password, so admitting a child never hands out a login; the office sets
+    the password when the family collects it.
+    """
+    application = (
+        await db.execute(
+            select(AdmissionApplication).where(
+                AdmissionApplication.id == application_id,
+                AdmissionApplication.organization_id == user.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+    if application.student_id:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "That application already has a student. The seat was confirmed earlier "
+                f"(student {application.student_id})."
+            ),
+        )
+
+    class_id = data.class_id or application.class_applied_id
+    if not class_id:
+        raise HTTPException(
+            status_code=422, detail="Say which class the child is joining before confirming the seat")
+    school_class = (
+        await db.execute(
+            select(SchoolClass).where(
+                SchoolClass.id == class_id, SchoolClass.organization_id == user.organization_id
+            )
+        )
+    ).scalar_one_or_none()
+    if not school_class:
+        raise HTTPException(status_code=404, detail="That class is not at this school")
+
+    email = (data.email or application.email or "").strip().lower()
+    if not email:
+        raise HTTPException(
+            status_code=422, detail="An email address is needed for the student account")
+    taken = (
+        await db.execute(
+            select(User.id).where(
+                User.organization_id == user.organization_id, func.lower(User.email) == email
+            )
+        )
+    ).scalar_one_or_none()
+    if taken:
+        raise HTTPException(status_code=409, detail="Someone at this school already uses that email")
+
+    role = (
+        await db.execute(
+            select(Role).where(Role.organization_id == user.organization_id, Role.key == "student")
+        )
+    ).scalars().first()
+
+    from app.core.security import get_password_hash
+
+    person = User(
+        organization_id=user.organization_id,
+        campus_id=user.campus_id,
+        role_id=role.id if role else None,
+        email=email,
+        hashed_password=get_password_hash(secrets.token_urlsafe(32)),
+        full_name=application.student_name,
+        phone=application.phone,
+        user_type="student",
+        is_active=False,
+    )
+    db.add(person)
+    await db.flush()
+
+    profile = StudentProfile(
+        user_id=person.id,
+        organization_id=user.organization_id,
+        campus_id=user.campus_id,
+        class_id=class_id,
+        roll_number=data.roll_number,
+        admission_number=data.admission_number,
+        dob=application.date_of_birth,
+        parent_name=application.guardian_name,
+        parent_phone=application.phone,
+        status="active",
+    )
+    db.add(profile)
+    await db.flush()
+
+    # The invoice number follows the same per-institution monthly sequence as fees.
+    prefix = f"INV-{datetime.now().strftime('%Y%m')}-"
+    existing = set(
+        (
+            await db.execute(
+                select(FeeInvoice.invoice_number).where(
+                    FeeInvoice.organization_id == user.organization_id,
+                    FeeInvoice.invoice_number.like(f"{prefix}%"),
+                )
+            )
+        ).scalars().all()
+    )
+    seq = len(existing) + 1
+    number = f"{prefix}{seq:04d}"
+    while number in existing:
+        seq += 1
+        number = f"{prefix}{seq:04d}"
+
+    invoice = FeeInvoice(
+        organization_id=user.organization_id,
+        student_id=profile.id,
+        invoice_number=number,
+        title=data.fee_title.strip() or "Admission fee",
+        total_amount=round(float(data.fee_amount), 2),
+        paid_amount=0.0,
+        due_date=data.fee_due_date or (date.today() + timedelta(days=14)),
+        status="unpaid",
+    )
+    db.add(invoice)
+
+    application.status = "admitted"
+    application.seat_status = "allotted"
+    application.student_id = profile.id
+    await db.commit()
+    await db.refresh(invoice)
+
+    from app.api.deps import record_activity
+    await record_activity(
+        db, user.organization_id, user.id, "admissions.seat_confirmed",
+        entity_type="admission_application", entity_id=application.id,
+        details={"student_id": profile.id, "invoice_id": invoice.id,
+                 "fee_amount": invoice.total_amount},
+    )
+    await db.commit()
+    return {
+        "application_id": application.id,
+        "application_number": application.application_number,
+        "student_id": profile.id,
+        "student_name": application.student_name,
+        "class_id": class_id,
+        "seat_status": application.seat_status,
+        "status": application.status,
+        "invoice_id": invoice.id,
+        "invoice_number": invoice.invoice_number,
+        "fee_amount": invoice.total_amount,
+        "fee_due_date": invoice.due_date,
+        "account_active": False,
+        "next_step": (
+            "The student record and the admission fee are both created. The student's "
+            "login is inactive until the office sets a password for the family."
+        ),
+    }
 
 
 @router.get("/merit")
