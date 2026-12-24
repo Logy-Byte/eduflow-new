@@ -1607,6 +1607,43 @@ class StudentDocument(Base):
     verified_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     verified_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+class Vacancy(Base):
+    """A post the school is recruiting for."""
+    __tablename__ = "vacancies"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    title = Column(String(120), nullable=False)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
+    subjects = Column(String(200), nullable=True)
+    qualification = Column(String(150), nullable=True)
+    positions = Column(Integer, default=1)
+    description = Column(String(1000), nullable=True)
+    opens_on = Column(Date, nullable=True)
+    closes_on = Column(Date, nullable=True)
+    status = Column(String(20), default="open")  # open, closed, on_hold
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class Applicant(Base):
+    """Someone who applied for a vacancy, and where they got to."""
+    __tablename__ = "applicants"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    vacancy_id = Column(Integer, ForeignKey("vacancies.id"), nullable=False, index=True)
+    full_name = Column(String(120), nullable=False)
+    phone = Column(String(40), nullable=False)
+    email = Column(String(150), nullable=True)
+    qualification = Column(String(150), nullable=True)
+    experience_years = Column(Float, nullable=True)
+    # applied | shortlisted | interviewed | offered | hired | rejected
+    status = Column(String(20), default="applied")
+    notes = Column(String(600), nullable=True)
+    hired_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
 class StaffDocument(Base):
     """One document held on file for a member of staff: a contract, a certificate, a check.
 
