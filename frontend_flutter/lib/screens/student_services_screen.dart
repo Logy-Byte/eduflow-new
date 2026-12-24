@@ -4,6 +4,7 @@ import 'package:eduflow_app/widgets/eduflow_icon.dart';
 import '../widgets/app_shell.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
@@ -1176,6 +1177,20 @@ class _StudentServicesScreenState extends State<StudentServicesScreen> {
                                 fontSize: 11.5,
                                 color: TierPalette.textSecondary(isDark),
                               ),
+                            ),
+                            TextButton(
+                              onPressed: () async {
+                                final code =
+                                    '${c['verification_code'] ?? ''}'.trim();
+                                if (code.isEmpty) return;
+                                final link = '${Uri.base.origin}/?verify=$code';
+                                await Clipboard.setData(
+                                    ClipboardData(text: link));
+                                if (!context.mounted) return;
+                                EduFlowToast.showSuccess(
+                                    context, 'Verify link copied: $link');
+                              },
+                              child: const Text('Verify link'),
                             ),
                             if (!revoked &&
                                 auth.hasPermission('certificates.manage'))
