@@ -269,6 +269,37 @@ class StudentProfile(Base):
     shift = relationship("Shift", foreign_keys=[shift_id])
 
 
+class Guardian(Base):
+    """A parent or guardian as their own record, shared by every child they cover."""
+    __tablename__ = "guardians"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    full_name = Column(String(120), nullable=False)
+    relation = Column(String(20), default="guardian")  # father, mother, guardian, other
+    phone = Column(String(40), nullable=False)
+    email = Column(String(150), nullable=True)
+    occupation = Column(String(120), nullable=True)
+    address = Column(String(400), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class StudentGuardian(Base):
+    """Which adult is responsible for which child, and who the school calls first."""
+    __tablename__ = "student_guardians"
+
+    id = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("student_profiles.id"), nullable=False, index=True)
+    guardian_id = Column(Integer, ForeignKey("guardians.id"), nullable=False, index=True)
+    is_primary = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("student_id", "guardian_id", name="uq_eduflow_student_guardian"),
+    )
+
+
 class TeacherProfile(Base):
     """Detailed profile of a faculty member."""
     __tablename__ = "teacher_profiles"

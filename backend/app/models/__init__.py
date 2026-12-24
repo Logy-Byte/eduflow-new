@@ -77,6 +77,8 @@ from app.models.models import (
     UdiseProfile,
     Substitution,
     StaffDocument,
+    Guardian,
+    StudentGuardian,
     Vacancy,
     Applicant,
     StudentDocument,
