@@ -48,6 +48,7 @@ import 'screens/compliance_screen.dart';
 import 'screens/board_import_screen.dart';
 import 'screens/public_application_screen.dart';
 import 'screens/accounting_screen.dart';
+import 'screens/admissions_screen.dart';
 import 'screens/guardians_screen.dart';
 import 'screens/library_scan_screen.dart';
 import 'screens/recruitment_screen.dart';
@@ -346,6 +347,8 @@ class _MainNavigationHubState extends State<MainNavigationHub> {
         return const LibraryScanScreen();
       case 47:
         return const GuardiansScreen();
+      case 48:
+        return const AdmissionsScreen();
       default:
         return DashboardScreen(onNavigate: _onNavigate);
     }
