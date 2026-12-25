@@ -11,7 +11,9 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_user, has_any_permission, require_permission
 from app.core.db import get_db
 from app.core.notifications.comms_service import comms_service
-from app.models import LeaveRequest, SalaryPayslip, StaffAttendance, StaffSalaryStructure, User
+from app.models import LeaveRequest, Organization, SalaryPayslip, StaffAttendance, StaffSalaryStructure, User
+from app.services.payslip_pdf import build_payslip_pdf
+from fastapi import Response
 
 router = APIRouter(prefix="/payroll", tags=["Staff Salary & Payroll"])
 
@@ -318,6 +320,42 @@ async def list_payslips(
         q = q.where(SalaryPayslip.status == status_filter)
     rows = (await db.execute(q.order_by(SalaryPayslip.month.desc(), SalaryPayslip.id.desc()))).scalars().all()
     return [_payslip_out(r) for r in rows]
+
+
+@router.get("/payslips/{payslip_id}/pdf")
+async def download_payslip_pdf(
+    payslip_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The payslip as a PDF the staff member can keep.
+
+    Whoever runs payroll can download any payslip in the school; anyone else can download only
+    their own. Nothing is recalculated here: the figures are the ones the payroll run stored.
+    """
+    p = (
+        await db.execute(
+            select(SalaryPayslip)
+            .options(selectinload(SalaryPayslip.user))
+            .where(SalaryPayslip.id == payslip_id, SalaryPayslip.organization_id == user.organization_id)
+        )
+    ).scalar_one_or_none()
+    if not p:
+        raise HTTPException(status_code=404, detail="Payslip not found")
+    if p.user_id != user.id and not has_any_permission(user, "payroll.manage", "payroll.approve"):
+        raise HTTPException(status_code=403, detail="You can only download your own payslip")
+    org = (
+        await db.execute(select(Organization).where(Organization.id == user.organization_id))
+    ).scalars().first()
+    pdf = build_payslip_pdf(p, org)
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="payslip-{p.month}.pdf"',
+            "Content-Length": str(len(pdf)),
+        },
+    )
 
 
 @router.post("/payslips/{payslip_id}/approve")
