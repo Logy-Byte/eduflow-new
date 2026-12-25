@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_service.dart';
 import '../core/constants.dart';
 import '../core/friendly_error.dart';
+import '../core/save_bytes_file.dart';
 import '../core/hierarchy_adapter.dart';
 import '../core/tier_theme.dart';
 import '../state/auth_provider.dart';
@@ -1879,6 +1880,13 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
                                       size: 16),
                                   label: const Text('Disburse / Mark Paid'),
                                 ),
+                              TextButton.icon(
+                                onPressed: () => _downloadPayslip(pid, ps),
+                                icon: const EduFlowIcon(
+                                    Icons.picture_as_pdf_rounded,
+                                    size: 16),
+                                label: const Text('Payslip PDF'),
+                              ),
                             ],
                           ),
                         ],
@@ -3893,6 +3901,24 @@ class _StaffOperationsScreenState extends State<StaffOperationsScreen> {
         ],
       ),
     );
+  }
+
+  /// The payslip as a document the staff member can keep. Figures come from the payroll run.
+  Future<void> _downloadPayslip(int payslipId, Map ps) async {
+    try {
+      final bytes = await ApiService().getBytes('/payroll/payslips/$payslipId/pdf');
+      final name = '${ps['staff_name'] ?? 'staff'}-${ps['month'] ?? 'payslip'}'
+          .toString()
+          .replaceAll(RegExp(r'[^A-Za-z0-9-]+'), '-')
+          .toLowerCase();
+      final saved =
+          await saveBytesFile('payslip-$name.pdf', bytes, 'application/pdf');
+      if (!mounted) return;
+      EduFlowToast.showSuccess(context, 'Saved $saved');
+    } catch (e) {
+      if (!mounted) return;
+      EduFlowToast.showError(context, friendlyError(e));
+    }
   }
 
   Future<void> _approvePayslip(int id) async {
