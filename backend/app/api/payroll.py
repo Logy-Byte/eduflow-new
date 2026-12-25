@@ -250,10 +250,28 @@ async def generate_monthly_payroll(
                 )
             )
         ).scalars().all()
-        approved_leave_days = sum(float(lv.total_days or 0.0) for lv in leaves)
+        # Count only the part of each approved leave that falls inside this month. A leave from
+        # 20 Dec to 10 Jan used to count all of its days in both December and January, which put
+        # more paid days on a payslip than the month has.
+        approved_leave_days = 0.0
+        for lv in leaves:
+            overlap_start = max(lv.start_date, month_start)
+            overlap_end = min(lv.end_date, month_end)
+            if overlap_end < overlap_start:
+                continue
+            overlap_days = (overlap_end - overlap_start).days + 1
+            span_days = (lv.end_date - lv.start_date).days + 1
+            recorded = float(lv.total_days or 0.0)
+            approved_leave_days += recorded if span_days <= 0 else recorded * overlap_days / span_days
+        approved_leave_days = round(approved_leave_days, 2)
 
+        # The three day counts must add up to the working days printed on the same payslip: cap
+        # leave against the month, then absences against what is left, so present can never go
+        # negative and the sheet never shows more days than the month contains.
         unpaid_days = round(absent_days + half_days, 2)
         paid_leave_days = round(max(approved_leave_days, leave_att_days), 2)
+        paid_leave_days = min(paid_leave_days, float(working_days))
+        unpaid_days = min(unpaid_days, max(0.0, float(working_days) - paid_leave_days))
         present_days = round(max(0.0, working_days - unpaid_days - paid_leave_days), 2)
 
         allowances_total = round(float(st.hra or 0.0) + sum(float(v or 0.0) for v in (st.allowances or {}).values()), 2)
