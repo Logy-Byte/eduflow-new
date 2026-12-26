@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import record_activity, require_permission
+from app.api.platform_admin import require_platform_admin
 from app.core.db import get_db
 from app.models import BackupRun, User
 
@@ -59,7 +60,7 @@ def _out(row: BackupRun) -> dict:
 @router.get("")
 async def list_backups(
     limit: int = 30,
-    user: User = Depends(require_permission("settings.manage")),
+    user: User = Depends(require_platform_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """The recent runs, and the one fact that matters: how old the last proved copy is."""
@@ -95,7 +96,7 @@ async def list_backups(
 @router.post("")
 async def record_backup(
     data: BackupIn,
-    user: User = Depends(require_permission("settings.manage")),
+    user: User = Depends(require_platform_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Records a run, so a person or a job can leave proof that a copy exists."""
@@ -117,13 +118,13 @@ async def record_backup(
         location=data.location,
         restore_checked=data.restore_checked,
         note=data.note,
-        recorded_by=user.id,
+        recorded_by=getattr(user, "id", None),
     )
     db.add(row)
     await db.commit()
     await db.refresh(row)
     await record_activity(
-        db, user.organization_id, user.id, "ops.backup_recorded",
+        db, user.organization_id, getattr(user, "id", None), "ops.backup_recorded",
         entity_type="backup_run", entity_id=row.id,
         details={"status": row.status, "restore_checked": row.restore_checked},
     )
@@ -134,7 +135,7 @@ async def record_backup(
 @router.delete("/{run_id}")
 async def delete_backup(
     run_id: int,
-    user: User = Depends(require_permission("settings.manage")),
+    user: User = Depends(require_platform_admin),
     db: AsyncSession = Depends(get_db),
 ):
     row = (
