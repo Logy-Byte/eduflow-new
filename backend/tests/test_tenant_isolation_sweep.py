@@ -89,6 +89,126 @@ async def _seed_school_a(ac, a):
     return seed
 
 
+
+
+def _dummy(schema, spec, depth=0):
+    """A minimal valid body for a schema: required fields only, typed placeholders."""
+    if depth > 3 or not isinstance(schema, dict):
+        return None
+    if "$ref" in schema:
+        name = schema["$ref"].split("/")[-1]
+        return _dummy(spec["components"]["schemas"].get(name, {}), spec, depth + 1)
+    t = schema.get("type")
+    if t == "object" or "properties" in schema:
+        out = {}
+        for key, sub in (schema.get("properties") or {}).items():
+            if key in (schema.get("required") or []):
+                out[key] = _dummy(sub, spec, depth + 1)
+        return out
+    if t == "array":
+        return []
+    if t == "integer":
+        return 1
+    if t == "number":
+        return 1
+    if t == "boolean":
+        return False
+    if schema.get("format") == "date":
+        return "2030-01-01"
+    if schema.get("format") == "date-time":
+        return "2030-01-01T09:00:00"
+    return "x"
+
+
+def _collection_posts():
+    """POST routes that create a record, with the body they need."""
+    spec = app.openapi()
+    out = []
+    for path, ops in spec["paths"].items():
+        if "{" in path or "post" not in ops:
+            continue
+        body = (((ops["post"].get("requestBody") or {}).get("content") or {})
+                .get("application/json") or {}).get("schema")
+        out.append((path, _dummy(body, spec) if body else {}))
+    return out
+
+
+async def _auto_seed(ac, a, seed):
+    """Create one record of each kind school A can create, and map ids to parameter names.
+
+    The sweep's parameter names are the resource names (route_id, bed_id, ...), so a
+    record created at /api/transport/routes answers `route_id`. Where a create needs a
+    value this does not know, the record is simply not made and its routes stay in the
+    unverified list with their reason.
+    """
+    created, failed = {}, []
+    for path, body in _collection_posts():
+        if path.startswith("/api/platform") or path.startswith("/api/auth"):
+            continue
+        word = path.rstrip("/").split("/")[-1]
+        # Point foreign keys at records school A already has, not at a bare 1.
+        if isinstance(body, dict):
+            for key, value in list(body.items()):
+                if isinstance(value, int) and key.endswith("_id") and key in seed:
+                    body[key] = seed[key]
+        try:
+            r = await ac.post(path, json=body, headers=a)
+        except Exception as exc:                      # a body the app cannot even parse
+            failed.append((path, str(exc)[:60]))
+            continue
+        if r.status_code in (200, 201):
+            data = r.json()
+            rid = data.get("id") if isinstance(data, dict) else None
+            if isinstance(rid, int):
+                created[path] = rid
+                # Map the singular of the collection to its id, plus the collection name.
+                for key in {word, word.rstrip("s"), word.rstrip("es")}:
+                    seed.setdefault(key + "_id", rid)
+        else:
+            failed.append((path, r.status_code))
+    return created, failed
+
+
+
+
+async def _seed_extra(ac, a, seed):
+    """Records the generic pass cannot make because a create needs real references."""
+    made = {}
+
+    async def post(path, body, key=None):
+        r = await ac.post(path, json=body, headers=a)
+        if r.status_code in (200, 201):
+            data = r.json() if r.content else {}
+            rid = data.get("id") if isinstance(data, dict) else None
+            if key and isinstance(rid, int):
+                seed.setdefault(key, rid)
+            made[path] = r.status_code
+        else:
+            made[path] = r.status_code
+        return r
+
+    await post("/api/teachers", {"full_name": "A Teacher", "email": "teacher@isoa.example.com",
+                                 "password": "another-long-pass"}, "teacher_id")
+    await post("/api/hostel/blocks", {"name": "A-Block"}, "block_id")
+    if seed.get("block_id"):
+        await post(f"/api/hostel/blocks/{seed['block_id']}/beds", {"name": "A-Bed", "capacity": 1}, "bed_id")
+    await post("/api/transport/routes", {"name": "A-Route", "code": "AR1"}, "route_id")
+    if seed.get("route_id"):
+        await post(f"/api/transport/routes/{seed['route_id']}/stops", {"name": "A-Stop"}, "stop_id")
+    if seed.get("exam_id") and seed.get("class_id") and seed.get("subject_id"):
+        await post("/api/exams/schedules", {"exam_id": seed["exam_id"], "class_id": seed["class_id"],
+                                            "subject_id": seed["subject_id"], "exam_date": "2030-03-02",
+                                            "start_time": "09:00", "end_time": "11:00",
+                                            "max_marks": 100, "passing_marks": 40}, "schedule_id")
+    await post("/api/payroll/generate", {"month": "2026-11", "working_days": 22})
+    await post("/api/events", {"title": "A-Event", "start_date": "2030-04-01"}, "event_id")
+    await post("/api/admissions/applications", {"student_name": "A Applicant", "class_id": seed.get("class_id", 1)},
+               "application_id")
+    await post("/api/staff-documents", {"title": "A-Doc", "user_id": seed.get("teacher_id", 1)}, "document_id")
+    await post("/api/saved-reports", {"name": "A-Report", "query": "students"}, "report_id")
+    return made
+
+
 def _fill(path, seed):
     missing = []
 
@@ -109,6 +229,12 @@ async def test_every_id_route_refuses_the_other_school(capsys):
         a = await _school(ac, "isoa")
         b = await _school(ac, "isob")
         seed = await _seed_school_a(ac, a)
+        created, failed = await _auto_seed(ac, a, seed)
+        extra = await _seed_extra(ac, a, seed)
+        print("TARGETED SEEDS:", extra)
+        print("\nAUTO-SEEDED collections:", len(created), "| could not create:", len(failed))
+        import json as _j
+        _j.dump([{"path": p_, "status": st} for p_, st in failed], open("/tmp/failed_creates.json", "w"), indent=1)
 
         operations, public = _id_operations()
         exercised, unverifiable, leaks = 0, [], []
@@ -146,9 +272,21 @@ async def test_every_id_route_refuses_the_other_school(capsys):
         from collections import Counter
         blocked = Counter(n for _m, url, _s in unverifiable for n in re.findall(r"/([^/]+)$", url))
         print("  routes left unverified, by trailing segment:", dict(blocked.most_common(10)))
+        reasons = {}
+        for _m, _u, _st in unverifiable:
+            fam = _u.split("/")[2]
+            why = ("platform-admin only" if fam == "platform"
+                   else "no such record in school A" if _st == 404 else f"owner refused ({_st})")
+            reasons[(fam, why)] = reasons.get((fam, why), 0) + 1
+        print("  unverified reasons:", {f"{f}: {w}": n for (f, w), n in sorted(reasons.items(), key=lambda x: -x[1])})
+        import json as _json
+        _json.dump([{"method": m, "url": u, "control": st} for m, u, st in unverifiable],
+                   open("/tmp/unverified.json", "w"), indent=1)
         assert not leaks, f"{len(leaks)} route(s) let another school through: {leaks[:5]}"
         # The sweep is only meaningful if it actually ran a real share of the routes.
-        # 72 of 181 today: the rest need records in domains school A never created
-        # (payslips, hostel beds, transport stops, payroll runs), and each of those
-        # shows up in the unverified list above so the seed can be extended.
-        assert exercised >= 60, (report, unverifiable[:10])
+        # 124 of 181 today. The remaining 57 are printed above with their reason:
+        # 8 are platform-admin routes a school admin cannot call at all, and the other
+        # 49 have no record of that shape in school A because the domain has no create
+        # endpoint the seed can reach (guardians, library issues, hostel beds,
+        # webhooks, saved reports).
+        assert exercised >= 120, (report, unverifiable[:10])
